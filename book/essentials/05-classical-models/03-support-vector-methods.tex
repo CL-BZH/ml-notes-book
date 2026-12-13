@@ -1,0 +1,263 @@
+% Essentials of the chapter "Support Vector Methods for Regression and
+% Novelty Detection"
+\esschapter{ch:support-vector-methods}{Support Vector Methods for
+Regression and Novelty Detection}{The ingredients of the SVM (a norm to
+minimize, slacks for violations, a dual in inner products) also give a
+regression method, where the slack measures how far a target lies
+outside a tube around the prediction, and two novelty detectors: the
+one-class SVM, which separates the data from the origin in feature
+space, and SVDD, which encloses them in a ball. The last two coincide
+for kernels of constant diagonal such as the Gaussian.}
+
+\esssection{Support vector regression}
+
+\begin{essdef}[3]{$\varepsilon$-insensitive loss, support vector
+regression}{support-vector-methods:sec:svr}
+Let $(x_i,y_i)$, $i=1,\dots,n$, with real targets $y_i$, a feature map
+$\varphi$ with kernel $k(x,x')=\varphi(x)^\top\varphi(x')$, and the
+prediction $f(x)=w^\top\varphi(x)+b$. For $\varepsilon\ge0$ the
+\emph{$\varepsilon$-insensitive loss} ignores errors smaller than
+$\varepsilon$ and grows linearly beyond:
+$\abs{y-f(x)}_\varepsilon=\max(0,\abs{y-f(x)}-\varepsilon)$.
+\emph{Support vector regression} (SVR) is, for $C>0$,
+\[
+  \min_{w,b,\xi,\xi^*}\ \frac12\norm w^2+C\sum_{i=1}^n(\xi_i+\xi_i^*)
+  \quad\text{subject to}\quad
+  \begin{cases}y_i-f(x_i)\le\varepsilon+\xi_i,\\
+  f(x_i)-y_i\le\varepsilon+\xi_i^*,\\ \xi_i,\xi_i^*\ge0 .\end{cases}
+\]
+The slack $\xi_i$ measures how far $y_i$ lies above the tube
+$\{\abs{y-f(x)}\le\varepsilon\}$, $\xi_i^*$ how far below; at the
+optimum $\xi_i+\xi_i^*=\abs{y_i-f(x_i)}_\varepsilon$, so SVR minimizes
+$\frac12\norm w^2+C\sum_i\abs{y_i-f(x_i)}_\varepsilon$: an
+$L_2$-regularized robust regression.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=8cm, height=4.2cm, xmin=-2, xmax=2, ymin=0,
+  ymax=2.2, axis lines=middle, xlabel={$y-f(x)$}, ylabel={loss},
+  xtick={-1,-0.5,0.5,1}, xticklabels={$-1$,$-\varepsilon$,
+  $\varepsilon$,$1$}, ytick={1,2}, tick label style={font=\scriptsize},
+  legend style={at={(1.02,0.5)}, anchor=west, font=\scriptsize}]
+  \addplot[very thick, bookaccent] coordinates
+    {(-2,1.5) (-0.5,0) (0.5,0) (2,1.5)};
+  \addlegendentry{$\varepsilon$-insensitive, $\varepsilon=0.5$}
+  \addplot[thick, dashed, bookpitfall, domain=-1.48:1.48, samples=60]
+    {x^2};
+  \addlegendentry{squared}
+\end{axis}
+\end{tikzpicture}}{The $\varepsilon$-insensitive loss
+$\max(0,\abs r-\varepsilon)$ of the residual $r=y-f(x)$, drawn for
+$\varepsilon=0.5$ (solid), against the squared loss $r^2$ of ridge
+regression (dashed): small errors cost nothing and large ones cost
+linearly.}
+
+\begin{essthm}[2]{Dual of SVR, sparsity}{support-vector-methods:sec:svr}
+With the notation of the box above and multipliers
+$\alpha_i,\alpha_i^*\ge0$ for the two tube constraints, stationarity
+gives $w=\sum_i(\alpha_i-\alpha_i^*)\varphi(x_i)$ and the dual
+\[
+  \max_{\alpha,\alpha^*}\
+  -\frac12\sum_{i,j}(\alpha_i-\alpha_i^*)(\alpha_j-\alpha_j^*)\,
+  k(x_i,x_j)-\varepsilon\sum_i(\alpha_i+\alpha_i^*)
+  +\sum_iy_i(\alpha_i-\alpha_i^*)
+\]
+subject to $0\le\alpha_i,\alpha_i^*\le C$ and
+$\sum_i(\alpha_i-\alpha_i^*)=0$. The prediction is
+$f(x)=\sum_{i=1}^n(\alpha_i-\alpha_i^*)\,k(x_i,x)+b$. By complementary
+slackness, $\alpha_i>0$ only if $y_i-f(x_i)\ge\varepsilon$ and
+$\alpha_i^*>0$ only if $f(x_i)-y_i\ge\varepsilon$: points strictly
+inside the tube have $\alpha_i=\alpha_i^*=0$ and do not appear in the
+prediction. When $\varepsilon>0$, $\alpha_i\alpha_i^*=0$ for every $i$.
+The bias follows from a point on the border of the tube:
+$b=y_i-\varepsilon-\sum_j(\alpha_j-\alpha_j^*)k(x_j,x_i)$ if
+$0<\alpha_i<C$, and
+$b=y_i+\varepsilon-\sum_j(\alpha_j-\alpha_j^*)k(x_j,x_i)$ if
+$0<\alpha_i^*<C$.
+\esswords{the width $\varepsilon$ controls sparsity: the wider the
+tube, the fewer support vectors.}
+\end{essthm}
+
+\begin{essex}[1]{SVR on a noisy sine}{support-vector-methods:fig:svr}
+Gaussian kernel ($\gamma=0.5$), $C=10$, $\varepsilon=0.2$, on $25$ noisy
+samples of $\sin x$: only $7$ of the $25$ points are support vectors,
+those outside the tube and some on its border; the others could be
+removed without changing the fit. The variant \emph{$\nu$-SVR} replaces
+$\varepsilon$ by a parameter $\nu\in(0,1]$ that bounds the fraction of
+support vectors from below and the fraction of points outside the tube
+from above, and learns $\varepsilon$ (quoted in the book).
+\end{essex}
+
+\esssection{The one-class SVM}
+
+\begin{essdef}[3]{One-class SVM}{support-vector-methods:sec:ocsvm}
+In novelty (anomaly) detection the training points $x_1,\dots,x_n$ come
+from a single class, and one must decide whether a new point resembles
+them. With a feature map $\varphi$ of kernel $k$ and a parameter
+$\nu\in(0,1]$, the \emph{one-class SVM} separates the data from the
+origin of the feature space:
+\[
+  \min_{w,\xi,\rho}\ \frac12\norm w^2+\frac1{\nu n}\sum_{i=1}^n\xi_i
+  -\rho\quad\text{subject to}\quad
+  w^\top\varphi(x_i)\ge\rho-\xi_i,\quad\xi_i\ge0 .
+\]
+A new point $x$ is declared normal if
+$f(x)=w^\top\varphi(x)-\rho\ge0$. The hyperplane
+$\{w^\top\varphi=\rho\}$ is at distance $\rho/\norm w$ from the origin;
+the term $-\rho$ pushes it away from the origin, the slacks pull it
+back.
+\end{essdef}
+
+\begin{essthm}[2]{Dual of the one-class SVM}%
+{support-vector-methods:sec:ocsvm}
+With the notation of the box above, $w=\sum_i\alpha_i\varphi(x_i)$,
+where $\alpha$ solves
+\[
+  \min_\alpha\ \frac12\sum_{i,j}\alpha_i\alpha_jk(x_i,x_j)
+  \quad\text{subject to}\quad0\le\alpha_i\le\frac1{\nu n},\quad
+  \sum_i\alpha_i=1 ,
+\]
+the decision function is $f(x)=\sum_i\alpha_ik(x_i,x)-\rho$, and
+$\rho=\sum_j\alpha_jk(x_j,x_i)$ for any $i$ with
+$0<\alpha_i<\frac1{\nu n}$. With a Gaussian kernel, all feature vectors
+have norm $1$ and positive pairwise inner products, so the data are
+always separated from the origin by a hyperplane with $\rho>0$, and the
+region $\{f\ge0\}$ is a union of bumps around the support vectors.
+\end{essthm}
+
+\begin{essthm}[3]{The $\nu$-property}{support-vector-methods:prop:nu}
+At the optimum of the one-class SVM with parameter $\nu$ on $n$ points,
+the fraction of \emph{outliers} (points with $\xi_i>0$) is at most
+$\nu$, and the fraction of support vectors (points with $\alpha_i>0$)
+is at least $\nu$.
+\esswords{$\nu$ is not a regularization constant to tune blindly: it is
+the expected fraction of training points to be treated as anomalies.}
+\end{essthm}
+
+\begin{essproof}[2]{Count the multipliers}%
+{support-vector-methods:prop:nu}
+An outlier has $\xi_i>0$, hence by complementary slackness
+$\alpha_i=\frac1{\nu n}$, the upper bound; since the $\alpha_i$ sum to
+$1$, there are at most $\nu n$ outliers. Each $\alpha_i$ is at most
+$\frac1{\nu n}$, so at least $\nu n$ of them must be positive to sum to
+$1$.
+\end{essproof}
+
+\begin{essex}[1]{Two clusters, $\nu=0.1$}%
+{support-vector-methods:fig:ocsvm}
+Gaussian kernel ($\gamma=0.5$), $\nu=0.1$, $90$ points from two
+clusters: the region $\{f\ge0\}$ follows both clusters, $6$ points
+($6.7\%$) fall outside it and $15$ ($16.7\%$, the six outliers
+included) are support vectors: $0.067\le\nu=0.1\le0.167$. Extreme case
+$\nu=1$: all $\alpha_i=\frac1n$, every point is a support vector and
+$f(x)=\frac1n\sum_ik(x_i,x)-\rho$ is a kernel density estimate minus a
+threshold (\exr{support-vector-methods:exr:2}).
+\end{essex}
+
+\esssection{Support vector data description}
+
+\begin{essdef}[2]{Support vector data description (SVDD)}%
+{support-vector-methods:sec:svdd}
+For points $x_1,\dots,x_n$, a feature map $\varphi$ of kernel $k$ and
+$C>0$, SVDD looks for the smallest ball, of centre $a$ in feature space
+and radius $R$, that contains most of the data:
+\[
+  \min_{R,a,\xi}\ R^2+C\sum_{i=1}^n\xi_i\quad\text{subject to}\quad
+  \norm{\varphi(x_i)-a}^2\le R^2+\xi_i,\quad\xi_i\ge0 .
+\]
+\end{essdef}
+
+\begin{essthm}[2]{Dual and decision rule of SVDD}%
+{support-vector-methods:sec:svdd}
+With the notation of the box above, the centre is a convex combination
+of the feature vectors, $a=\sum_i\alpha_i\varphi(x_i)$, where $\alpha$
+solves
+\[
+  \max_\alpha\ \sum_i\alpha_ik(x_i,x_i)
+  -\sum_{i,j}\alpha_i\alpha_jk(x_i,x_j)\quad\text{subject to}\quad
+  0\le\alpha_i\le C,\quad\sum_i\alpha_i=1 .
+\]
+A new point $x$ is accepted if
+\[
+  \norm{\varphi(x)-a}^2=k(x,x)-2\sum_i\alpha_ik(x_i,x)
+  +\sum_{i,j}\alpha_i\alpha_jk(x_i,x_j)\le R^2,
+\]
+where $R^2$ is this squared distance for any support vector with
+$0<\alpha_i<C$, which lies on the sphere. The dual is feasible only if
+$C\ge\frac1n$, and $\frac1{Cn}$ plays the role of $\nu$.
+\end{essthm}
+
+\begin{essthm}[3]{SVDD and the one-class SVM coincide}%
+{support-vector-methods:prop:equiv}
+If the kernel has a constant diagonal, $k(x,x)=\kappa$ for all $x$
+(Gaussian, Laplacian, any kernel of the form $g(x-x')$), the SVDD with
+$C=\frac1{\nu n}$ and the one-class SVM with parameter $\nu$ have the
+same optimal $\alpha$ and the same decision regions (assuming, as both
+methods do to compute $R^2$ and $\rho$, that there is a support vector
+with $0<\alpha_i<C$). For a polynomial kernel, whose $k(x,x)$ varies,
+the two methods differ.
+\end{essthm}
+
+\begin{essproof}[2]{Same dual, same threshold}%
+{support-vector-methods:prop:equiv}
+Under $\sum_i\alpha_i=1$ the first term of the SVDD dual is the constant
+$\kappa$, so the SVDD dual minimizes
+$\sum_{i,j}\alpha_i\alpha_jk(x_i,x_j)$ under the constraints of the
+one-class SVM. With $c=\sum_{i,j}\alpha_i\alpha_jk(x_i,x_j)$, SVDD
+accepts $x$ iff $\sum_i\alpha_ik(x_i,x)\ge(\kappa+c-R^2)/2$ and the
+one-class SVM iff $\sum_i\alpha_ik(x_i,x)\ge\rho$: two thresholds on the
+same function, and writing both at a margin support vector shows that
+they are equal.
+\end{essproof}
+
+\esstikz{\begin{tikzpicture}[scale=1.05, font=\small]
+  \draw[gray] (0,0) circle (2);
+  \draw[line width=2.2pt, bookdef] (53.13:2) arc (53.13:-53.13:2);
+  \draw[thick, bookaccent] (1.2,-2.25) -- (1.2,2.25)
+    node[above] {$a^\top\varphi=\rho$};
+  \draw[thick, dashed, bookexample] (0.9,0) circle (1.628);
+  \fill (0,0) circle (1.3pt) node[below left] {$0$};
+  \draw[->, thick] (0,0) -- (0.9,0);
+  \fill (0.9,0) circle (1.3pt) node[below] {$a$};
+  \draw[<->, thin, bookexample] (0.9,0) -- (1.2,1.6)
+    node[midway, left] {$R$};
+  \node[gray, anchor=east] at (135:2) {$\norm\varphi=\sqrt\kappa$};
+  \node[bookdef] at (1.6,0.3) {cap};
+\end{tikzpicture}}{Why the two methods coincide, in a planar section of
+the feature space ($\sqrt\kappa=2$, $\norm a=0.9$, $R^2=2.65$, hence
+$\rho=(\kappa+\norm a^2-R^2)/2=1.08$). The feature vectors lie on the
+grey circle of radius $\sqrt\kappa$. The solid vertical line is the
+hyperplane of the one-class SVM, the dashed circle the SVDD sphere of
+centre $a$ and radius $R$: both cut the grey circle at the same two
+points and select the same cap (thick green arc) (book,
+Figure~\bk{support-vector-methods:fig:caps}).}
+
+\begin{esspitfall}
+\begin{tight}
+  \item In the primal SVDD the centre $a$ is a free point of the
+        feature space; the kernel expression of the distance belongs to
+        the decision function, not to the constraints.
+  \item A point on the SVDD sphere may have $\alpha_i=0$ (a degenerate
+        support vector): for $(0,0)$, $(2,0)$, $(0,2)$ with the linear
+        kernel and $C\ge1$, the ball has centre $(1,1)$, $R=\sqrt2$ and
+        $\alpha=(0,\frac12,\frac12)$
+        (\exr{support-vector-methods:exr:3}).
+  \item The bias of SVR, the threshold $\rho$ and the radius $R$ are
+        computed from multipliers strictly between their bounds, not
+        from any support vector.
+  \item Points on the border of the SVR tube may or may not be support
+        vectors; only points strictly inside are certainly not.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{support-vector-methods:exr:1}: the dual of SVR, and
+        $\alpha_i\alpha_i^*=0$ when $\varepsilon>0$ (Lagrangian
+        technique).
+  \item \exr{support-vector-methods:exr:2}: the dual of the one-class
+        SVM; the case $\nu=1$ (kernel density estimate).
+  \item \exr{support-vector-methods:exr:3}: SVDD with a linear kernel:
+        the smallest enclosing ball of three points.
+\end{tight}
+\end{essexercises}

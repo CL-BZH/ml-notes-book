@@ -1,0 +1,314 @@
+% Essentials of the chapter "Output Distributions and Their Losses"
+\esschapter{ch:output-distributions}{Output Distributions and Their
+Losses}{Designing a loss is choosing a conditional distribution for the
+target and an output unit that maps the unconstrained outputs of the
+network to valid parameters; the loss is the negative log-likelihood.
+Gaussian noise gives the squared error, Laplace noise the absolute
+error, Bernoulli and categorical models the cross-entropies, Poisson
+counts the Poisson loss. For an exponential family with its canonical
+output unit the loss is convex in the network output and its gradient is
+``predicted mean minus observation''. Multimodal targets need a
+mixture.}
+
+\esssection{The recipe}
+
+\begin{essmethod}[3]{design a loss from a distribution}
+\begin{steps}
+  \item Choose a family of distributions $p(y\mid\omega)$ for the target
+        $Y$ given the input, with parameters $\omega$ (a mean, a
+        variance, class probabilities, a rate).
+  \item Let the network compute unconstrained real numbers
+        $z=g_\theta(x)$, and choose an \emph{output unit}: a fixed map
+        $\omega=u(z)$ onto the valid parameters (a probability in
+        $(0,1)$, a positive variance, probabilities summing to $1$).
+  \item Take as loss of one example the negative log-likelihood
+        $\ell(z,y)=-\log p\bigl(y\mid u(z)\bigr)$, and minimize its
+        average over the data: this is maximum likelihood
+        (\bk{cross-entropy:thm:mle}).
+\end{steps}
+Three choices are involved: the family, the output unit, the network.
+\end{essmethod}
+
+\esssection{Real-valued targets}
+
+\begin{essthm}[3]{Gaussian with fixed variance: squared error}%
+{output-distributions:sec:real}
+With $p(y\mid\mu)=\mathcal N(y;\mu,\sigma^2)$, the standard deviation
+$\sigma$ fixed, and the identity output unit $\mu=z$,
+\[
+  \ell(z,y)=\frac{(y-z)^2}{2\sigma^2}+\frac12\log(2\pi\sigma^2),\qquad
+  \frac{\partial\ell}{\partial z}=\frac{z-y}{\sigma^2}.
+\]
+Least squares is maximum likelihood under Gaussian noise of constant
+variance. The value of $\sigma$ does not change the minimizer in $\mu$;
+once $\mu$ is fitted, the likelihood is maximized by the mean squared
+residual $\hat\sigma^2=\frac1n\sum_i(y_i-\hat\mu(x_i))^2$, and the
+maximal value of $\frac1n\log\mathcal L$ is
+$-\frac12\log(2\pi e\hat\sigma^2)$ (\exr{output-distributions:exr:1}).
+\end{essthm}
+
+\begin{essthm}[2]{Gaussian with learned variance}%
+{output-distributions:sec:real}
+When the noise level depends on $x$ (\emph{heteroscedasticity}), the
+network outputs $z=(z_1,z_2)$ with $\mu=z_1$ and $\sigma^2=e^{z_2}$ (the
+exponential guarantees a positive variance). Then
+\[
+  \ell=\frac12z_2+\frac{(y-z_1)^2}{2e^{z_2}}+\frac12\log2\pi,\qquad
+  \frac{\partial\ell}{\partial z_1}=\frac{z_1-y}{\sigma^2},\qquad
+  \frac{\partial\ell}{\partial z_2}
+  =\frac12\Bigl(1-\frac{(y-\mu)^2}{\sigma^2}\Bigr).
+\]
+The second gradient vanishes when the predicted variance equals the
+squared residual: the network learns to predict its own error, and
+points with a large predicted variance weigh less in the gradient of the
+mean. The loss is convex in $z_2$ for fixed $z_1$ but not jointly
+convex in $(z_1,z_2)$: the determinant of its Hessian is
+$-\frac12(y-z_1)^2e^{-2z_2}<0$ whenever $y\neq z_1$
+(\exr{output-distributions:exr:4}).
+\end{essthm}
+
+\begin{essthm}[2]{Laplace: absolute error}{output-distributions:sec:real}
+With $p(y\mid\mu)=\frac1{2b}e^{-\abs{y-\mu}/b}$, the scale $b>0$ fixed,
+and $\mu=z$,
+\[
+  \ell(z,y)=\frac{\abs{y-z}}b+\log(2b),\qquad
+  \frac{\partial\ell}{\partial z}=\frac{\sign(z-y)}b\quad(z\neq y).
+\]
+Maximum likelihood is least absolute deviations, and the best constant
+prediction is a median of the targets.
+\esswords{the gradient of each point has the same size however far away
+it is, whereas under the Gaussian it grows with the residual: the
+Laplace model is insensitive to outliers.}
+\end{essthm}
+
+\begin{essex}[2]{Mean against median}{output-distributions:exr:2}
+For the data $1,2,3,4,100$ and a constant prediction, the Gaussian model
+gives the mean, $22$, the Laplace model the median, $3$. Moving the
+outlier from $100$ to $10^6$ changes the first enormously and the second
+not at all.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=4.6cm, xmin=-4, xmax=4, ymin=0, ymax=6,
+  xlabel={residual $y-z$}, ylabel={loss, up to a constant},
+  grid=major, grid style={gray!15},
+  legend style={font=\footnotesize, draw=none, at={(0.5,0.98)},
+    anchor=north}, legend cell align=left]
+  \addplot[very thick, bookaccent, domain=-4:4, samples=101] {x^2/2};
+  \addlegendentry{Gaussian, $\sigma=1$}
+  \addplot[very thick, bookexample, dashed, domain=-4:4, samples=201]
+    {abs(x)};
+  \addlegendentry{Laplace, $b=1$}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=4.6cm, xmin=-6, xmax=3, ymin=-3.2,
+  ymax=3, xlabel={$z_2=\log\sigma^2$},
+  ylabel={$\frac12z_2+\frac12r^2e^{-z_2}$}, grid=major,
+  grid style={gray!15}]
+  \addplot[very thick, bookaccent, domain=-6:3, samples=181]
+    {x/2 + 0.5*exp(-x)};
+  \addplot[very thick, bookexample, dashed, domain=-6:3, samples=181]
+    {x/2 + 0.5*0.09*exp(-x)};
+  \addplot[very thick, bookpitfall, densely dotted, domain=-6:3,
+    samples=2] {x/2};
+  \addplot[only marks, mark=*, mark size=1.5pt, black]
+    coordinates {(0,0.5) (-2.408,-0.704)};
+\end{axis}
+\end{tikzpicture}}{Left: the losses of the Gaussian (blue) and Laplace
+(orange, dashed) models as functions of the residual; the first grows
+quadratically, the second linearly, so a large residual costs less under
+the Laplace model. Right: the loss of the Gaussian with learned
+variance as a function of $z_2=\log\sigma^2$, for a residual
+$r=y-z_1$ equal to $1$ (blue), $0.3$ (orange, dashed) and $0$ (red,
+dotted), without the constant $\frac12\log2\pi$. The black dots are the
+minima, at $\sigma^2=r^2$; for $r=0$ the loss is unbounded below.}
+
+\esssection{Discrete targets}
+
+\begin{essthm}[3]{Bernoulli, categorical, Poisson}%
+{output-distributions:sec:discrete}
+\begin{tight}
+  \item \emph{Bernoulli}, $y\in\{0,1\}$,
+        $p(y\mid\pi)=\pi^y(1-\pi)^{1-y}$ with $\pi=\sigma(z)
+        =1/(1+e^{-z})$, the sigmoid function. The loss is the
+        \emph{binary cross-entropy}
+        \[
+          \ell(z,y)=-y\log\sigma(z)-(1-y)\log\bigl(1-\sigma(z)\bigr)
+          =\log(1+e^z)-yz,\qquad
+          \frac{\partial\ell}{\partial z}=\sigma(z)-y .
+        \]
+  \item \emph{Categorical}, $y\in\{1,\dots,K\}$, $p(y\mid\pi)=\pi_y$
+        with $\pi=\softmax(z)$, $\pi_k=e^{z_k}/\sum_je^{z_j}$. The loss
+        is the \emph{categorical cross-entropy}
+        \[
+          \ell(z,y)=-\log\softmax(z)_y=\log\sum_{j=1}^Ke^{z_j}-z_y,
+          \qquad
+          \frac{\partial\ell}{\partial z_k}=\softmax(z)_k-\bbone[k=y].
+        \]
+  \item \emph{Poisson}, counts $y\in\{0,1,2,\dots\}$,
+        $p(y\mid\lambda)=\lambda^ye^{-\lambda}/y!$ with a positive rate
+        $\lambda=e^z$:
+        \[
+          \ell(z,y)=e^z-yz+\log y!,\qquad
+          \frac{\partial\ell}{\partial z}=e^z-y=\lambda-y,\qquad
+          \frac{\partial^2\ell}{\partial z^2}=e^z>0 .
+        \]
+        The term $\log y!$ is dropped in practice. With $z=w^\top x$
+        this is Poisson regression, convex in $w$.
+\end{tight}
+\end{essthm}
+
+\begin{essex}[2]{A Poisson step}{output-distributions:ex:poisson}
+A shop has $y=7$ visitors in an hour and the model predicts $z=\log5$,
+i.e.\ $\lambda=5$. Then
+$\ell=5-7\log5+\log7!\approx5-11.266+8.525=2.259$ and
+$\partial\ell/\partial z=5-7=-2$: gradient descent increases $z$, hence
+the predicted rate. At $\lambda=7$ the gradient vanishes: the minimizer
+of the loss over $\lambda$ is the observed count.
+\end{essex}
+
+\esssection{Why the gradients look alike: the exponential family}
+
+\begin{essdef}[2]{Exponential family}{output-distributions:def:expfam}
+A family of distributions is an \emph{exponential family} with
+\emph{natural parameter} $\eta\in\R^m$ and \emph{sufficient statistic}
+$T(y)\in\R^m$ if
+\[
+  p(y\mid\eta)=h(y)\exp\bigl(\eta^\top T(y)-A(\eta)\bigr),\qquad
+  A(\eta)=\log\int h(y)e^{\eta^\top T(y)}\,dy
+\]
+(a sum for discrete $y$). The \emph{log-partition function} $A$ makes
+$p$ integrate to $1$; the family is defined for $\eta$ in the
+\emph{natural parameter space} $\Xi=\{\eta\in\R^m:A(\eta)<\infty\}$.
+\end{essdef}
+
+\begin{essthm}[3]{Gradient of the negative log-likelihood}%
+{output-distributions:prop:expfam}
+For an exponential family with natural parameter $\eta$, sufficient
+statistic $T$ and log-partition function $A$, the loss is
+$\ell(\eta,y)=-\log p(y\mid\eta)=A(\eta)-\eta^\top T(y)-\log h(y)$, and
+for $\eta$ in the interior of the natural parameter space $\Xi$,
+\[
+  \nabla_\eta\ell=\nabla A(\eta)-T(y)=\E_\eta[T(Y)]-T(y),\qquad
+  \nabla^2_\eta\ell=\nabla^2A(\eta)=\Cov_\eta\bigl(T(Y)\bigr)\succeq0 .
+\]
+In particular $\ell$ is convex in the natural parameter on every convex
+subset of the interior of $\Xi$.
+\esswords{the gradient is ``expected statistic minus observed
+statistic'': it vanishes exactly when the model's prediction matches the
+data on average (moment matching).}
+\end{essthm}
+
+\begin{essproof}[2]{Differentiate the log-partition function}%
+{output-distributions:prop:expfam}
+With $Z(\eta)=e^{A(\eta)}=\int h(y)e^{\eta^\top T(y)}\,dy$,
+differentiating under the integral sign (legitimate in the interior of
+$\Xi$, where the moment generating function of $T(Y)$ is finite near
+$0$; quoted from Almudevar) gives $\nabla A=\nabla Z/Z=\E_\eta[T(Y)]$
+and $\nabla^2A=\nabla^2Z/Z-\nabla Z\nabla Z^\top/Z^2
+=\E_\eta[TT^\top]-\E_\eta[T]\E_\eta[T]^\top=\Cov_\eta(T(Y))$, and a
+covariance matrix is positive semi-definite.
+\end{essproof}
+
+\begin{essdef}[3]{Canonical link}{output-distributions:sec:expfam}
+The output unit is the \emph{canonical link} of an exponential family
+when the network output \emph{is} the natural parameter, $\eta=z$. Then
+the loss is convex in $z$ (the last pre-activation of the network), with
+gradient $\E[T(Y)]-T(y)$, ``predicted mean minus observed statistic''.
+\begin{center}\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+distribution & $T(y)$ & natural parameter $\eta$ & $A(\eta)$
+  & output unit (mean) \\
+\midrule
+Gaussian, $\sigma=1$ & $y$ & $\mu$ & $\eta^2/2$ & identity \\
+Bernoulli & $y$ & $\log\frac\pi{1-\pi}$ (logit) & $\log(1+e^\eta)$
+  & sigmoid \\
+Poisson & $y$ & $\log\lambda$ & $e^\eta$ & exponential \\
+categorical & $e_y$ (one-hot) & logits $z$ & $\log\sum_ke^{z_k}$
+  & softmax \\
+\bottomrule
+\end{tabular}
+\end{center}
+Check for the Bernoulli family: $A'(\eta)=\sigma(\eta)=\pi=\E[Y]$ and
+$A''(\eta)=\pi(1-\pi)=\Var(Y)$; for the Poisson family
+$A'(\eta)=A''(\eta)=\lambda$ (\exr{output-distributions:exr:3}). The
+Gaussian with learned variance is also an exponential family, with
+$T(y)=(y,y^2)$, but $(\mu,\log\sigma^2)$ is not its natural
+parametrization.
+\end{essdef}
+
+\esssection{Multimodal targets: mixture density networks}
+
+\begin{essdef}[2]{Mixture density network}{output-distributions:sec:mdn}
+A single Gaussian per input, fitted by maximum likelihood, predicts the
+average of the modes of a multimodal target, which may be an impossible
+value. A \emph{mixture density network} outputs the parameters of
+\[
+  p(y\mid x)=\sum_{k=1}^K\pi_k(x)\,\mathcal N\bigl(y;\mu_k(x),
+  \sigma_k^2(x)\bigr),\qquad
+  \pi=\softmax(z^\pi),\quad\mu_k=z^\mu_k,\quad\sigma_k=e^{z^\sigma_k}.
+\]
+Its loss is $\ell=-\log\sum_k\exp\bigl(\log\pi_k
++\log\mathcal N(y;\mu_k,\sigma_k^2)\bigr)$, computed with the
+log-sum-exp trick. With the \emph{responsibilities} (the posterior
+probability that $y$ came from component $k$),
+\[
+  r_k=\frac{\pi_k\,\mathcal N(y;\mu_k,\sigma_k^2)}
+  {\sum_j\pi_j\,\mathcal N(y;\mu_j,\sigma_j^2)},\qquad
+  \frac{\partial\ell}{\partial\mu_k}=r_k\,\frac{\mu_k-y}{\sigma_k^2},
+  \qquad
+  \frac{\partial\ell}{\partial z^\pi_k}=\pi_k-r_k .
+\]
+\esswords{each component is pulled towards $y$ in proportion to how much
+it claims the point, as in the EM algorithm.}
+\end{essdef}
+
+\begin{essex}[1]{Other targets}{output-distributions:sec:mdn}
+The same recipe applies to any family: a Beta distribution for targets
+in $(0,1)$, with shape parameters $e^{z_1}$, $e^{z_2}$; a von Mises
+distribution for angles; a negative binomial for overdispersed counts.
+For \emph{structured} outputs (a sentence, an image, a graph) the joint
+distribution is factorized by the chain rule,
+$p(y_1,\dots,y_T\mid x)=\prod_tp(y_t\mid y_{<t},x)$, each factor
+typically a categorical over a vocabulary: the loss is a sum of
+cross-entropies, one per position.
+\end{essex}
+
+\begin{esspitfall}
+\begin{tight}
+  \item With a learned variance the loss of a single example is
+        unbounded below: if $\mu=y$ exactly, $\sigma^2\to0$ sends
+        $\ell\to-\infty$. Guard against this collapse with a lower bound
+        on $\sigma^2$, weight decay, fitting the mean first, or a prior
+        on the variance. Mixture density networks inherit it, per
+        component.
+  \item The letter $\sigma$ has two meanings: the standard deviation of
+        a Gaussian, and the sigmoid function, always written with its
+        argument, $\sigma(z)$.
+  \item ``Prediction minus target'' is the gradient with respect to the
+        output that sets the mean, and it is what the canonical output
+        unit gives; for the mixture, the gradient with respect to the
+        mixture logits is $\pi_k-r_k$.
+  \item The logits of a categorical model are defined only up to an
+        additive constant.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{output-distributions:exr:1}: the maximum-likelihood
+        variance is the mean squared residual, and the maximal
+        log-likelihood depends on the fit through its logarithm.
+  \item \exr{output-distributions:exr:2}: the Laplace model with a
+        constant prediction gives a median; mean against median with an
+        outlier.
+  \item \exr{output-distributions:exr:3}: Bernoulli and Poisson as
+        exponential families; mean and variance from $A'$ and $A''$.
+  \item \exr{output-distributions:exr:4}: the learned-variance loss is
+        convex in $\log\sigma^2$, not jointly convex.
+  \item \exr{output-distributions:exr:5}: the gradients of the mixture
+        density loss, with the responsibilities.
+\end{tight}
+\end{essexercises}

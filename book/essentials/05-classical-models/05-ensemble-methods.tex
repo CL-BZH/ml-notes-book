@@ -1,0 +1,272 @@
+% Essentials of the chapter "Ensembles: Bagging, Random Forests and
+% AdaBoost"
+\esschapter{ch:ensemble-methods}{Ensembles: Bagging, Random Forests and
+AdaBoost}{Averaging models trained on perturbed data reduces their
+variance, not their bias, down to a floor set by their correlation;
+bagging and random forests do this with deep trees. Boosting trains
+weak learners one after the other, each correcting the current
+combination, which reduces bias. AdaBoost is forward stagewise
+minimization of the exponential loss, and its training error decreases
+exponentially when every learner beats chance.}
+
+\esssection{Why averaging helps}
+
+\begin{essthm}[3]{Variance of an average of correlated models}%
+{ensemble-methods:sec:averaging}
+Let $f_1,\dots,f_B$ be regression functions obtained from random
+perturbations of the training procedure, and
+$\bar f=\frac1B\sum_bf_b$. At a fixed input $x$, suppose that each
+$f_b(x)$ has variance $\sigma^2$ and that any two have correlation
+$\rho$. Then
+\[
+  \Var\bigl(\bar f(x)\bigr)=\rho\sigma^2+\frac{1-\rho}B\,\sigma^2 ,
+\]
+and the bias is unchanged: $\E[\bar f(x)]=\E[f_b(x)]$.
+\esswords{averaging removes the part of the variance that the models do
+not share; the shared part $\rho\sigma^2$ is a floor. Such ensembles
+want models of low bias (deep trees), high variance and \emph{low
+correlation}.}
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=8.4cm, height=4.4cm, xmin=1, xmax=50, ymin=0,
+  ymax=1.05, xlabel={number of models $B$},
+  ylabel={$\Var\bar f(x)$}, tick label style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(1.03,0.5)}, anchor=west}]
+  \addplot[very thick, bookaccent, domain=1:50, samples=50]
+    {0.3+0.7/x};
+  \addlegendentry{$\rho=0.3$}
+  \addplot[thick, dashed, bookpitfall, domain=1:50, samples=50] {1/x};
+  \addlegendentry{$\rho=0$}
+  \addplot[thin, gray, domain=1:50, samples=2] {0.3};
+  \addlegendentry{floor $\rho\sigma^2=0.3$}
+  \addplot[only marks, mark=*, mark size=1.8pt, black]
+    coordinates {(24,0.32917)};
+\end{axis}
+\end{tikzpicture}}{The variance $\rho\sigma^2+(1-\rho)\sigma^2/B$ of an
+average of $B$ models with $\sigma^2=1$: for correlation $\rho=0.3$
+(solid) it decreases to the floor $0.3$ (grey line), for uncorrelated
+models (dashed) to $0$. The black dot marks $B=24$, the first value at
+which the solid curve is within $10\%$ of its limit
+(\exr{ensemble-methods:exr:1}).}
+
+\begin{essex}[2]{Majority vote of independent classifiers}%
+{ensemble-methods:sec:averaging}
+$B$ classifiers, each right with probability $0.6$,
+\emph{independently}: their majority is right with probability $0.683$
+for $B=5$, $0.846$ for $B=25$ and $0.979$ for $B=101$ (a binomial tail).
+Real models trained on the same data are far from independent; this is
+the whole difficulty.
+\end{essex}
+
+\esssection{Bagging and random forests}
+
+\begin{essdef}[3]{Bagging (Breiman, 1996)}{ensemble-methods:sec:bagging}
+From a training set of $n$ points, for $b=1,\dots,B$: draw a
+\emph{bootstrap sample} of $n$ points uniformly \emph{with replacement}
+and fit a model $f_b$ to it. Predict with the average
+$\frac1B\sum_bf_b(x)$ (regression) or the majority vote
+(classification). A given point is absent from a bootstrap sample with
+probability $(1-\frac1n)^n\to e^{-1}\approx0.368$, so each sample
+contains about $63.2\%$ of the distinct training points, some several
+times.
+\end{essdef}
+
+\begin{essmethod}[2]{estimate the test error out of bag}
+\begin{steps}
+  \item For each training point $i$, collect the models whose bootstrap
+        sample did not contain $i$ (about $0.368B$ of them).
+  \item Average (or vote) their predictions at $x_i$ and compare with
+        $y_i$.
+  \item The resulting \emph{out-of-bag error} estimates the test error
+        of the ensemble without a separate validation set, much like
+        cross-validation; use it to choose hyperparameters and to
+        compute permutation importances.
+\end{steps}
+\end{essmethod}
+
+\begin{essdef}[3]{Random forest (Breiman, 2001)}{ensemble-methods:sec:rf}
+Bagging of fully grown (or nearly so) decision trees in which each
+split is chosen among a random subset of $m$ of the $p$ features, drawn
+anew at each node. With $m=p$ this is bagging; a smaller $m$
+decorrelates the trees (lowers $\rho$), at the price of a small
+increase of each tree's variance and bias. Usual defaults:
+$m=\lfloor\sqrt p\rfloor$ for classification, $m=\lfloor p/3\rfloor$
+for regression; $B$ is taken large enough for the out-of-bag error to
+stabilize.
+\end{essdef}
+
+\esssection{AdaBoost}
+
+\begin{essdef}[3]{AdaBoost (Freund and Schapire)}%
+{ensemble-methods:def:adaboost}
+Training points $(x_i,y_i)$, $i=1,\dots,n$, with labels
+$y_i\in\{-1,+1\}$; \emph{weak learners} $h$ with values in
+$\{-1,+1\}$. Start with weights $w_i=\frac1n$. For $t=1,\dots,T$:
+\begin{steps}
+  \item fit $h_t$ to the weighted data and compute its weighted error
+        $\varepsilon_t=\sum_iw_i\bbone[h_t(x_i)\neq y_i]$;
+  \item set $\alpha_t=\frac12\ln\frac{1-\varepsilon_t}{\varepsilon_t}$;
+  \item update $w_i\leftarrow w_i\,e^{-\alpha_ty_ih_t(x_i)}$ and
+        normalize the weights to sum to $1$.
+\end{steps}
+Predict $\sign F_T(x)$ with $F_T=\sum_{t=1}^T\alpha_th_t$.
+\esswords{the update multiplies the weights of the misclassified points
+by $e^{\alpha_t}$ and the others by $e^{-\alpha_t}$; after
+normalization the misclassified points carry exactly half of the total
+weight, so $h_t$ is no better than chance on the new weights and the
+next learner must look elsewhere. $\alpha_t>0$ iff
+$\varepsilon_t<\frac12$, and it is large when $\varepsilon_t$ is
+small.}
+\end{essdef}
+
+\begin{essthm}[3]{AdaBoost is stagewise minimization of the exponential
+loss}{ensemble-methods:sec:adaboost}
+With the notation of the definition of AdaBoost, each round adds to
+$F_{t-1}$ the term $\alpha h$ that most decreases the exponential loss
+$\sum_ie^{-y_iF(x_i)}$, without revising the earlier terms
+(\emph{forward stagewise additive modelling}). The population minimizer
+of the exponential loss is $F^*=\frac12\log\frac\eta{1-\eta}$ with
+$\eta(x)=P(Y=1\mid x)$: AdaBoost estimates half the log-odds, and
+$\sigma(2F_T(x))$ estimates $P(Y=1\mid x)$ ($\sigma$ the sigmoid).
+\end{essthm}
+
+\begin{essproof}[3]{The loss of a point is its weight}%
+{ensemble-methods:sec:adaboost}
+$\sum_ie^{-y_i(F_{t-1}(x_i)+\alpha h(x_i))}
+=\sum_iw_i^{(t)}e^{-\alpha y_ih(x_i)}$ with
+$w_i^{(t)}=e^{-y_iF_{t-1}(x_i)}$. With normalized weights and weighted
+error $\varepsilon$ of $h$, the sum is
+$e^{-\alpha}(1-\varepsilon)+e^{\alpha}\varepsilon$: for $\alpha>0$ it
+increases with $\varepsilon$, so the best $h$ minimizes the weighted
+error (step 1); the derivative in $\alpha$ vanishes at
+$\alpha=\frac12\ln\frac{1-\varepsilon}\varepsilon$ (step 2); the new
+weights $e^{-y_iF_t(x_i)}=w_i^{(t)}e^{-\alpha_ty_ih_t(x_i)}$ are
+step 3.
+\end{essproof}
+
+\begin{essthm}[3]{Training error of AdaBoost}%
+{ensemble-methods:thm:training}
+Run AdaBoost for $T$ rounds and assume $0<\varepsilon_t<1$ for all
+$t$, so that every $\alpha_t$ is defined. Write
+$\varepsilon_t=\frac12-\gamma_t$ ($\gamma_t$ is the \emph{edge} of
+$h_t$ over chance). Then
+\[
+  \frac1n\sum_{i=1}^n\bbone[y_iF_T(x_i)\le0]\ \le\
+  \prod_{t=1}^T2\sqrt{\varepsilon_t(1-\varepsilon_t)}
+  =\prod_{t=1}^T\sqrt{1-4\gamma_t^2}\ \le\
+  \exp\Bigl(-2\sum_{t=1}^T\gamma_t^2\Bigr).
+\]
+If every weak learner has an edge $\gamma_t\ge\gamma>0$, the training
+error decreases exponentially in $T$ and is zero after
+$T>\ln n/(2\gamma^2)$ rounds.
+\end{essthm}
+
+\begin{essproof}[2]{The product of the normalizers}%
+{ensemble-methods:thm:training}
+Since $\bbone[m\le0]\le e^{-m}$, the training error is at most
+$\frac1n\sum_ie^{-y_iF_T(x_i)}$. Let $Z_t$ be the normalizing constant
+of step 3. Unrolling the updates,
+$w_i^{(T+1)}=\frac1ne^{-y_iF_T(x_i)}/\prod_tZ_t$; summing over $i$,
+$\frac1n\sum_ie^{-y_iF_T(x_i)}=\prod_tZ_t$. With the optimal
+$\alpha_t$,
+$Z_t=e^{-\alpha_t}(1-\varepsilon_t)+e^{\alpha_t}\varepsilon_t
+=2\sqrt{\varepsilon_t(1-\varepsilon_t)}$. Then
+$\varepsilon_t(1-\varepsilon_t)=\frac14-\gamma_t^2$ and
+$1-u\le e^{-u}$.
+\end{essproof}
+
+\begin{essex}[3]{Three stumps}{ensemble-methods:ex:adaboost}
+Ten points $x=1,\dots,10$ with labels $(+,+,+,-,-,-,+,+,+,-)$; weak
+learners are the stumps $h(x)=\pm\sign(s-x)$. No single stump fits.
+\begin{center}\small
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+$t$ & stump & $\varepsilon_t$ & $\alpha_t$ & $Z_t$
+  & training error of $\sign F_t$ \\
+\midrule
+1 & $+1$ if $x\le3.5$ & $0.300$ & $0.424$ & $0.917$ & $0.3$ \\
+2 & $+1$ if $x\le9.5$ & $0.214$ & $0.650$ & $0.821$ & $0.3$ \\
+3 & $-1$ if $x\le6.5$ & $0.182$ & $0.752$ & $0.771$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+After round 1 the three misclassified points $x=7,8,9$ carry half the
+weight ($\frac16$ each, against $\frac1{14}$ for the others), so round 2
+chooses a stump that gets them right, at the cost of $x=4,5,6$
+($\varepsilon_2=\frac3{14}$). After round 3,
+$F_3=0.424h_1+0.650h_2+0.752h_3$ takes the values $0.321$, $-0.526$,
+$0.978$, $-0.321$ on the four blocks, with the right signs. The bound
+$\prod_tZ_t\approx0.580$ is the average exponential loss; the training
+error is already $0$.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=10cm, height=4.4cm, xmin=0.5, xmax=10.5,
+  ymin=-1.25, ymax=1.25, xlabel={$x$}, ylabel={$F_3(x)$},
+  xtick={1,...,10}, ytick={-1,-0.5,0,0.5,1},
+  tick label style={font=\scriptsize}]
+  \addplot[gray, thin] coordinates {(0.5,0) (10.5,0)};
+  \addplot[very thick, bookaccent, const plot] coordinates
+    {(0.5,0.3212) (3.5,-0.5260) (6.5,0.9780) (9.5,-0.3212)
+     (10.5,-0.3212)};
+  \addplot[thin, dashed, gray] coordinates {(3.5,-1.25) (3.5,1.25)};
+  \addplot[thin, dashed, gray] coordinates {(9.5,-1.25) (9.5,1.25)};
+  \addplot[thin, dashed, gray] coordinates {(6.5,-1.25) (6.5,1.25)};
+  \node[font=\scriptsize, anchor=north west] at (axis cs:3.5,1.22)
+    {$h_1$};
+  \node[font=\scriptsize, anchor=south east] at (axis cs:9.5,-1.22)
+    {$h_2$};
+  \node[font=\scriptsize, anchor=north west] at (axis cs:6.5,-0.8)
+    {$h_3$};
+  \addplot[only marks, mark=*, mark size=2.2pt, bookdef]
+    coordinates {(1,0) (2,0) (3,0) (7,0) (8,0) (9,0)};
+  \addplot[only marks, mark=square*, mark size=2.2pt, bookpitfall]
+    coordinates {(4,0) (5,0) (6,0) (10,0)};
+\end{axis}
+\end{tikzpicture}}{The three stumps: the ten points on the horizontal
+axis (label $+1$: green discs; label $-1$: red squares), the thresholds
+of $h_1$, $h_2$, $h_3$ (dashed vertical lines) and the combination
+$F_3$ (thick piecewise-constant curve), positive on the discs and
+negative on the squares (book,
+Figure~\bk{ensemble-methods:fig:adaboost}).}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Averaging does not reduce bias, and it does little for a stable
+        procedure (linear regression, $k$-nearest neighbours with large
+        $k$): the bagged models are nearly identical.
+  \item Bagged trees are strongly correlated when one feature dominates
+        (it is at the root of almost every tree): hence the random
+        feature subsets of random forests.
+  \item Adding trees never increases the variance, so a random forest
+        does not overfit by having too many trees; it can still overfit
+        through deep trees on noisy data.
+  \item The bound $\prod_tZ_t$ is the average exponential loss, not the
+        training error; continuing after zero training error keeps
+        increasing the margins $y_iF_T(x_i)$, and the test error often
+        keeps decreasing.
+  \item The exponential loss is AdaBoost's weak point: mislabelled
+        points receive exponentially growing weights and can dominate
+        the later rounds. Losses that grow linearly (logistic) are more
+        robust and need gradient boosting.
+  \item $\varepsilon_t=0$ gives $\alpha_t=+\infty$ (stop, or clip
+        $\varepsilon_t$); $\varepsilon_t>\frac12$ gives $\alpha_t<0$,
+        which is the same as using $-h_t$
+        (\exr{ensemble-methods:exr:3}).
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{ensemble-methods:exr:1}: the number of trees for the
+        variance to be within $10\%$ of its floor ($24$ for
+        $\rho=0.3$).
+  \item \exr{ensemble-methods:exr:2}: after reweighting, the
+        misclassified points carry weight exactly $\frac12$.
+  \item \exr{ensemble-methods:exr:3}: the degenerate cases
+        $\varepsilon_t=0$ and $\varepsilon_t>\frac12$.
+  \item \exr{ensemble-methods:exr:4}: the weights and $\varepsilon_2$
+        of the three-stump example, by hand.
+\end{tight}
+\end{essexercises}

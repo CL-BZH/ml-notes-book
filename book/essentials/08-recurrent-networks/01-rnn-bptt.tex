@@ -1,0 +1,447 @@
+% Essentials of the chapter "Recurrent Networks and Backpropagation
+% Through Time"
+\esschapter{ch:rnn-bptt}{Recurrent Networks and Backpropagation Through
+Time}{An RNN applies the same affine map and activation at every time
+step and carries a hidden state, a fixed-size summary of the past.
+Unrolled, it is a computational graph with shared weights;
+backpropagation on it (BPTT) is a backward recursion in time, with
+parameter gradients that are sums over the steps. The loss at a later
+step reaches an earlier state through a product of Jacobians, which
+vanishes or explodes geometrically: singular values control it.
+Clipping and truncation are the practical remedies within this
+architecture.}
+
+\esssection{The recurrence}
+
+\begin{essdef}[3]{Simple (Elman) recurrent network}{rnn-bptt:def:rnn}
+Let $x_1,\dots,x_T\in\R^n$ be an input sequence and $h_0\in\R^m$ an
+initial state (usually $h_0=0$). The \emph{simple} or \emph{Elman} RNN
+computes, for $t=1,\dots,T$,
+\begin{align*}
+  z_t&=W_{hh}h_{t-1}+W_{xh}x_t+b_h
+    &&\text{(pre-activation, }\R^m\text{)}\\
+  h_t&=\phi(z_t)&&\text{(hidden state, }\R^m\text{)}\\
+  o_t&=W_{ho}h_t+b_o&&\text{(output scores, }\R^K\text{)}\\
+  \hat y_t&=\softmax(o_t)&&\text{(predicted class probabilities)}
+\end{align*}
+with a coordinatewise activation $\phi$ (usually $\tanh$),
+$W_{hh}\in\R^{m\times m}$, $W_{xh}\in\R^{m\times n}$, $b_h\in\R^m$,
+$W_{ho}\in\R^{K\times m}$, $b_o\in\R^K$. For targets
+$y_1,\dots,y_T\in\{1,\dots,K\}$ the loss is
+$L=\sum_{t=1}^T\ell_t$ with $\ell_t=-\log\hat y_{t,y_t}$.
+\esswords{the weights carry no index $t$: the number of parameters,
+$m^2+mn+m+Km+K$, does not depend on $T$. The state
+$h_t=F_t(x_1,\dots,x_t;h_0)$ is a function of the whole prefix,
+computed incrementally: a \emph{summary of the past} of fixed size $m$.
+The RNN shares its weights across time as a convolution does across
+space.}
+\end{essdef}
+
+\begin{essdef}[2]{Task shapes}{rnn-bptt:sec:recurrence}
+\emph{Many-to-many}: a loss at every step (tagging every word).
+\emph{Many-to-one}: only the last output matters, $L=\ell_T$
+(classifying a sequence). \emph{One-to-many}: one input followed by a
+generated sequence, the outputs being fed back as the next inputs. The
+gradient computation below covers all cases: a step without a loss has
+$\ell_t=0$.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[
+  st/.style={draw, circle, minimum size=8mm, inner sep=0pt,
+    fill=bookaccent!12},
+  io/.style={draw, rectangle, rounded corners=2pt, minimum size=7mm,
+    inner sep=1pt},
+  ar/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1pt}, y=0.85cm]
+  \node[io] (x) at (0,0) {$x_t$};
+  \node[st] (h) at (0,1.6) {$h_t$};
+  \node[io] (o) at (0,3.1) {$o_t$};
+  \node[io, fill=bookpitfall!10] (l) at (0,4.5) {$\ell_t$};
+  \draw[ar] (x) -- node[lab, right]{$W_{xh}$} (h);
+  \draw[ar] (h) -- node[lab, right]{$W_{ho}$} (o);
+  \draw[ar] (o) -- (l);
+  \draw[ar] (h.west) .. controls +(-1.3,0.7) and +(-1.3,-0.7) ..
+    node[lab, left]{$W_{hh}$} (h.west);
+  \node[font=\small] at (0,-0.9) {rolled};
+  \node at (1.5,1.6) {\Large$=$};
+  \foreach \t/\xx in {1/4.4,2/6.4,3/8.4} {
+    \node[io] (x\t) at (\xx,0) {$x_{\t}$};
+    \node[st] (h\t) at (\xx,1.6) {$h_{\t}$};
+    \node[io] (o\t) at (\xx,3.1) {$o_{\t}$};
+    \node[io, fill=bookpitfall!10] (l\t) at (\xx,4.5) {$\ell_{\t}$};
+    \draw[ar] (x\t) -- node[lab, right]{$W_{xh}$} (h\t);
+    \draw[ar] (h\t) -- node[lab, right]{$W_{ho}$} (o\t);
+    \draw[ar] (o\t) -- (l\t);
+  }
+  \node[st, fill=white] (h0) at (2.6,1.6) {$h_0$};
+  \draw[ar] (h0) -- node[lab, above]{$W_{hh}$} (h1);
+  \draw[ar] (h1) -- node[lab, above]{$W_{hh}$} (h2);
+  \draw[ar] (h2) -- node[lab, above]{$W_{hh}$} (h3);
+  \node (dots) at (9.9,1.6) {$\cdots$};
+  \draw[ar] (h3) -- (dots);
+  \node[font=\small] at (6.4,-0.9) {unrolled for $T=3$};
+\end{tikzpicture}}{The simple RNN (book,
+Figure~\bk{rnn-bptt:fig:unrolled}). Left: the loop on $h_t$ means that
+$h_{t-1}$ is an input of the computation of $h_t$. Right: the same
+network unrolled in time; every arrow labelled $W_{hh}$ carries the
+\emph{same} matrix. In the unrolled graph $h_t$ has two children, $o_t$
+(the current loss) and $z_{t+1}$ (everything later). The biases, the
+softmax and the sum $L=\sum_t\ell_t$ are not drawn.}
+
+\esssection{Backpropagation through time}
+
+Notation for the boxes of this section: for an intermediate quantity
+$u$, $\bar u=\nabla_uL$ is the gradient of the total loss $L$ with
+respect to $u$, and $\delta_t=\bar z_t=\nabla_{z_t}L\in\R^m$ is the
+\emph{error signal} at time $t$.
+
+\begin{essthm}[3]{BPTT}{rnn-bptt:thm:bptt}
+In the simple RNN ($z_t=W_{hh}h_{t-1}+W_{xh}x_t+b_h$, $h_t=\phi(z_t)$,
+$o_t=W_{ho}h_t+b_o$, $\hat y_t=\softmax(o_t)$,
+$L=-\sum_t\log\hat y_{t,y_t}$), let $\bar o_t=\hat y_t-e_{y_t}$, where
+$e_y\in\R^K$ is the one-hot vector of the class $y$. The gradients of
+$L$ satisfy the backward recursion
+\begin{align*}
+  \bar h_T&=W_{ho}^\top\bar o_T,\\
+  \bar h_t&=W_{ho}^\top\bar o_t+W_{hh}^\top\delta_{t+1}
+    \qquad(t=T-1,\dots,1),\\
+  \delta_t&=\bar h_t\odot\phi'(z_t)\qquad(t=T,\dots,1),
+\end{align*}
+and the parameter gradients are sums over time:
+\begin{gather*}
+  \nabla_{W_{hh}}L=\sum_{t=1}^T\delta_t\,h_{t-1}^\top,\qquad
+  \nabla_{W_{xh}}L=\sum_{t=1}^T\delta_t\,x_t^\top,\qquad
+  \nabla_{b_h}L=\sum_{t=1}^T\delta_t,\\
+  \nabla_{W_{ho}}L=\sum_{t=1}^T\bar o_t\,h_t^\top,\qquad
+  \nabla_{b_o}L=\sum_{t=1}^T\bar o_t.
+\end{gather*}
+\esswords{each use of a shared weight contributes (error signal at the
+output of the use) $\times$ (input of the use)$^\top$, computed as if
+that use were the only one, and the contributions are added. The
+coupling between time steps is entirely contained in the error signals
+$\delta_t$, which carry the effect of all the future losses.}
+\end{essthm}
+
+\begin{essproof}[3]{Two children, and shared parameters}%
+{rnn-bptt:thm:bptt}
+The unrolled network is a computational graph in which each parameter
+feeds $T$ nodes. \emph{Outputs}: $o_t$ influences $L$ only through
+$\ell_t$, and softmax with cross-entropy gives $\hat y_t-e_{y_t}$.
+\emph{Hidden states}: $h_t$ has two children; the child $o_t$
+contributes $W_{ho}^\top\bar o_t$ and the child $z_{t+1}$ contributes
+$W_{hh}^\top\bar z_{t+1}$ (affine rule), and the gradient at a node is
+the sum over its children. For $t=T$ there is no child $z_{T+1}$.
+\emph{Pre-activations}: $z_t$ has the single child $h_t=\phi(z_t)$
+(activation rule). \emph{Parameters}: for the node $z_t$ alone, with
+$h_{t-1}$ held fixed, the affine rule gives $\delta_th_{t-1}^\top$; sum
+over the $T$ nodes that share $W_{hh}$. Likewise for the others.
+\end{essproof}
+
+\begin{essthm}[3]{Contributions of the future losses}%
+{rnn-bptt:prop:unrolled}
+In the simple RNN, let
+$J_r=\partial h_r/\partial h_{r-1}=\diag(\phi'(z_r))\,W_{hh}$ be the
+Jacobian of one step and, for $s\ge t$,
+$\partial h_s/\partial h_t=J_sJ_{s-1}\cdots J_{t+1}$ (the identity for
+$s=t$). With $\bar h_t=\nabla_{h_t}L$ and
+$\bar o_s=\hat y_s-e_{y_s}$,
+\[
+  \bar h_t=\sum_{s=t}^T\Bigl(\frac{\partial h_s}{\partial h_t}
+  \Bigr)^{\!\top}W_{ho}^\top\,\bar o_s.
+\]
+\esswords{the loss at time $s$ reaches the state at time $t$ through a
+product of $s-t$ Jacobians. In a many-to-one network only $s=T$
+remains: every gradient signal travels from the last step
+(\exr{rnn-bptt:exr:2}).}
+\end{essthm}
+
+\begin{essthm}[2]{From one weight to the matrix $W_{hh}$}%
+{rnn-bptt:sec:weight}
+The weight $(W_{hh})_{kl}$ connects unit $l$ of $h_{t-1}$ to unit $k$
+of $z_t$, at every $t$. With $\delta_t=\nabla_{z_t}L$,
+\[
+  \frac{\partial L}{\partial(W_{hh})_{kl}}
+  =\sum_{t=1}^T\sum_{i=1}^m\delta_{t,i}\,
+  \frac{\partial z_{t,i}}{\partial(W_{hh})_{kl}}
+  =\sum_{t=1}^T\delta_{t,k}\,(h_{t-1})_l,
+\]
+because the local derivative, with $h_{t-1}$ held fixed, is
+$[i=k]\,(h_{t-1})_l$: $z_{t,i}$ depends only on row $i$ of $W_{hh}$.
+In matrix form, with $\Delta\in\R^{m\times T}$ storing the error
+signals as columns and $H_-\in\R^{m\times T}$ the states
+$h_0,\dots,h_{T-1}$,
+\[
+  \nabla_{W_{hh}}L=\sum_{t=1}^T\delta_t\,h_{t-1}^\top=\Delta H_-^\top:
+\]
+one matrix product after the backward pass instead of $T$ outer
+products.
+\end{essthm}
+
+\begin{essmethod}[3]{BPTT for one sequence}
+\begin{steps}
+  \item \emph{Forward}, for $t=1,\dots,T$:
+        $z_t=W_{hh}h_{t-1}+W_{xh}x_t+b_h$, $h_t=\phi(z_t)$,
+        $\hat y_t=\softmax(W_{ho}h_t+b_o)$; store every $h_t$ and
+        $\phi'(z_t)$.
+  \item Set $q=0\in\R^m$ (the gradient arriving from the future,
+        $q=W_{hh}^\top\delta_{t+1}$).
+  \item \emph{Backward}, for $t=T,\dots,1$:
+        $\bar o_t=\hat y_t-e_{y_t}$, $\bar h_t=W_{ho}^\top\bar o_t+q$,
+        $\delta_t=\bar h_t\odot\phi'(z_t)$; add
+        $\bar o_th_t^\top$ to $\nabla_{W_{ho}}$, $\bar o_t$ to
+        $\nabla_{b_o}$, $\delta_th_{t-1}^\top$ to $\nabla_{W_{hh}}$,
+        $\delta_tx_t^\top$ to $\nabla_{W_{xh}}$, $\delta_t$ to
+        $\nabla_{b_h}$; then $q=W_{hh}^\top\delta_t$.
+\end{steps}
+Both passes cost $O(T(m^2+mn+Km))$ operations, as for an MLP of depth
+$T$; the memory is $O(Tm)$ for the stored states. The time steps
+cannot be computed in parallel: $h_t$ needs $h_{t-1}$.
+\end{essmethod}
+
+\begin{essex}[3]{BPTT with $m=2$, $T=3$}{rnn-bptt:ex:numbers}
+$\phi=\tanh$, scalar input, $K=2$ classes, $h_0=0$, zero biases,
+\[
+  W_{hh}=\begin{bmatrix}0.5&-0.3\\0.2&0.4\end{bmatrix},\quad
+  W_{xh}=\begin{bmatrix}1\\-0.5\end{bmatrix},\quad
+  W_{ho}=\begin{bmatrix}1&-1\\0.5&0.5\end{bmatrix},\quad
+  x=(1,\ 0.5,\ -1),\quad y=(1,\ 2,\ 1).
+\]
+\begin{center}\small
+\begin{tabular}{c|ccc}
+$t$ & $h_t$ & $\hat y_t$ & $\ell_t$\\\hline
+$1$ & $(0.7616,\ -0.4621)$ & $(0.7454,\ 0.2546)$ & $0.2939$\\
+$2$ & $(0.7696,\ -0.2752)$ & $(0.6895,\ 0.3105)$ & $1.1695$\\
+$3$ & $(-0.4874,\ 0.4959)$ & $(0.2714,\ 0.7286)$ & $1.3041$
+\end{tabular}
+
+\smallskip
+\begin{tabular}{c|ccc}
+$t$ & $\bar o_t=\hat y_t-e_{y_t}$ & $\bar h_t$ & $\delta_t$\\\hline
+$3$ & $(-0.7286,\ 0.7286)$ & $(-0.3643,\ 1.0929)$
+  & $(-0.2778,\ 0.8242)$\\
+$2$ & $(0.6895,\ -0.6895)$ & $(0.3707,\ -0.6212)$
+  & $(0.1511,\ -0.5742)$\\
+$1$ & $(-0.2546,\ 0.2546)$ & $(-0.1666,\ 0.1070)$
+  & $(-0.0700,\ 0.0841)$
+\end{tabular}
+\end{center}
+$L=2.7675$. The backward table is filled from $t=3$, with
+$\phi'(z_t)=1-h_t^2$. At $t=2$ the two children contribute
+$W_{ho}^\top\bar o_2=(0.3447,-1.0342)$ (current loss) and
+$W_{hh}^\top\delta_3=(0.0259,0.4130)$ (future loss): on the second
+coordinate the future term is about $40\%$ of the direct one, with the
+opposite sign. Then
+\[
+  \nabla_{W_{hh}}L=\underbrace{\delta_1h_0^\top}_{0}
+  +\begin{bmatrix}0.1151&-0.0698\\-0.4373&0.2653\end{bmatrix}
+  +\begin{bmatrix}-0.2138&0.0765\\0.6343&-0.2268\end{bmatrix}
+  =\begin{bmatrix}-0.0987&0.0066\\0.1970&0.0385\end{bmatrix}.
+\]
+The first contribution vanishes because $h_0=0$. Automatic
+differentiation (PyTorch) returns the same numbers.
+\end{essex}
+
+\esssection{Vanishing and exploding gradients}
+
+\begin{essthm}[3]{A bound on the Jacobian product}{rnn-bptt:prop:bound}
+In the simple RNN with activation $\phi$ and recurrent matrix $W_{hh}$,
+let $\gamma=\sup_{z\in\R}\abs{\phi'(z)}$ ($\gamma=1$ for $\tanh$,
+$\gamma=\frac14$ for the logistic sigmoid) and let
+$\sigma_1=\norm{W_{hh}}_2$ be the largest singular value of $W_{hh}$.
+Then, for $s\ge t$,
+\[
+  \Bigl\|\frac{\partial h_s}{\partial h_t}\Bigr\|_2
+  \le(\gamma\sigma_1)^{s-t}.
+\]
+Consequences:
+\begin{tight}
+  \item \emph{Vanishing.} If $\gamma\sigma_1<1$, the contribution of
+        the loss at time $s$ to $\bar h_t$ decreases at least
+        geometrically with the distance $s-t$, whatever the inputs: the
+        gradient contains almost no information about long-range
+        dependencies.
+  \item \emph{Exploding.} The contributions can grow exponentially only
+        if $\gamma\sigma_1>1$: this condition is \emph{necessary}, not
+        sufficient, because the factors $\phi'(z_r)$ can be much
+        smaller than $\gamma$ when the units saturate.
+\end{tight}
+\esswords{proof in one line: the spectral norm is submultiplicative and
+the norm of a diagonal matrix is its largest absolute entry, so each
+factor $\diag(\phi'(z_r))W_{hh}$ has norm at most $\gamma\sigma_1$.}
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.56\textwidth, height=5.4cm,
+  xlabel={distance $d=T-t$},
+  ylabel={$\log_{10}\norm{\partial h_T/\partial h_{T-d}}_2$},
+  xmin=0, xmax=60, ymin=-12, ymax=3, grid=major,
+  grid style={gray!20}, legend pos=south west,
+  legend style={font=\scriptsize},
+  tick label style={font=\scriptsize}, label style={font=\small}]
+\addplot[thick, bookpitfall, mark=none] coordinates {(0,0.00)
+  (3,0.59) (6,0.74) (9,0.86) (12,0.94) (15,1.02) (18,1.04) (21,1.12)
+  (24,1.14) (27,1.22) (30,1.27) (33,1.35) (36,1.41) (39,1.44)
+  (42,1.49) (45,1.52) (48,1.58) (51,1.62) (54,1.69) (57,1.77)
+  (60,2.07)};
+\addlegendentry{$\sigma_1=2$}
+\addplot[thick, bookexample, mark=none] coordinates {(0,0.00)
+  (3,-0.05) (6,-0.36) (9,-0.68) (12,-1.07) (15,-1.44) (18,-1.76)
+  (21,-2.09) (24,-2.58) (27,-2.98) (30,-3.41) (33,-3.84) (36,-4.26)
+  (39,-4.67) (42,-5.14) (45,-5.53) (48,-5.92) (51,-6.37) (54,-6.77)
+  (57,-7.18) (60,-7.56)};
+\addlegendentry{$\sigma_1=1.1$}
+\addplot[thick, bookaccent, mark=none] coordinates {(0,0.00)
+  (3,-0.28) (6,-0.77) (9,-1.37) (12,-1.91) (15,-2.47) (18,-3.04)
+  (21,-3.63) (24,-4.28) (27,-4.90) (30,-5.52) (33,-6.14) (36,-6.73)
+  (39,-7.38) (42,-8.02) (45,-8.63) (48,-9.27) (51,-9.89) (54,-10.50)
+  (57,-11.08) (60,-11.64)};
+\addlegendentry{$\sigma_1=0.9$}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.44\textwidth, height=5.4cm,
+  xlabel={power $d$}, ylabel={largest entry of $W^d$},
+  xmin=0.5, xmax=10.5, ymin=0, ymax=3.4, grid=major,
+  grid style={gray!20}, legend pos=north east,
+  legend style={font=\scriptsize},
+  tick label style={font=\scriptsize}, label style={font=\small}]
+\addplot[thick, bookpitfall, mark=*, mark size=1.2pt, samples at=
+  {1,...,10}] {6*x*0.5^x};
+\addlegendentry{$6d\,0.5^d$}
+\addplot[thick, bookaccent, mark=square*, mark size=1.2pt,
+  samples at={1,...,10}] {0.5^x};
+\addlegendentry{$\rho^d=0.5^d$}
+\addplot[gray, dashed, domain=0.5:10.5, samples=2] {1};
+\end{axis}
+\end{tikzpicture}}{Left: norm of the Jacobian product for a $\tanh$
+RNN with $m=50$ units, $W_{hh}=\sigma_1Q$ with $Q$ a random orthogonal
+matrix, random scalar inputs, $T=60$; average of $\log_{10}$ over $20$
+networks (book, Figure~\bk{rnn-bptt:fig:vanishing}, its data). With
+$\sigma_1=0.9$ (blue) the decay is guaranteed by the bound; with
+$\sigma_1=1.1$ (brown) the bound allows growth, but saturation makes
+the product vanish anyway; with $\sigma_1=2$ (red) it grows. Right: the
+non-normal matrix of the example below; the largest entry of $W^d$
+(red) stays above $1$ (dashed line) for four steps although
+$\rho^d=0.5^d$ (blue) decays from the start.}
+
+\begin{essex}[2]{Eigenvalues do not control the transient}%
+{rnn-bptt:exr:nonnormal}
+$W=\begin{bmatrix}0.5&3\\0&0.5\end{bmatrix}$ in the linear RNN
+$h_t=Wh_{t-1}$, so that $\partial h_s/\partial h_t=W^{s-t}$. Both
+eigenvalues are $0.5$ (spectral radius $\rho=0.5$), yet
+$W^d=\begin{bmatrix}0.5^d&6d\,0.5^d\\0&0.5^d\end{bmatrix}$ (write
+$W=0.5(I+N)$ with $N^2=0$), whose largest entry is
+$3,\ 3,\ 2.25,\ 1.5,\ 0.9375$ for $d=1,\dots,5$. The singular values of
+$W$ are $3.081$ and $0.081$: $\sigma_1>1$, and the bound allows the
+growth. For a general matrix only $\rho\le\sigma_1$ holds; for a normal
+(for instance symmetric) matrix $\rho=\sigma_1$ and the eigenvalue and
+singular-value statements coincide.
+\end{essex}
+
+\begin{essmethod}[3]{gradient norm clipping}
+\begin{steps}
+  \item After \texttt{backward()}, compute the norm $\norm G$ of the
+        full gradient $G$ (all parameters together).
+  \item If $\norm G>c$ for a threshold $c$, replace $G$ by
+        $c\,G/\norm G$: the direction is kept, only the step length is
+        bounded.
+  \item Then call \texttt{step()}. In PyTorch:
+        \texttt{clip\_grad\_norm\_(model.parameters(), c)}.
+\end{steps}
+Clipping handles exploding gradients; it does nothing against vanishing
+contributions, for which the architecture must change (gated networks
+add a path through time whose Jacobian is not a product of
+$\diag(\phi')\,W_{hh}$).
+\end{essmethod}
+
+\esssection{Truncated BPTT}
+
+\begin{essmethod}[3]{truncated BPTT}
+For a sequence too long to store all the states, cut it into
+consecutive chunks of length $\tau$ and, for each chunk in order:
+\begin{steps}
+  \item start the forward pass from the last hidden state of the
+        previous chunk, \emph{detached}: its value is kept, its history
+        is cut (\texttt{h = h.detach()});
+  \item run the forward pass of the chunk and sum its losses;
+  \item run the backward pass, which stops at the beginning of the
+        chunk (the incoming state is a constant input);
+  \item clip the gradient and update the parameters.
+\end{steps}
+The gradient of a chunk is the exact gradient of the chunk's losses
+with respect to the parameters \emph{used inside the chunk}, with the
+initial state fixed: it ignores the effect of the parameters on the
+initial state, so dependencies longer than $\tau$ steps receive no
+gradient. Memory: $O(\tau m)$ per chunk instead of $O(Tm)$. With
+$\tau=1$ only the term $s=t$ of the sum over future losses is kept
+(\exr{rnn-bptt:exr:5}).
+\end{essmethod}
+
+\esssection{Appendix: a proof of the chain rule}
+
+\begin{essthm}[2]{Chain rule}{rnn-bptt:thm:chain}
+Let $f:\R^n\to\R^m$ be differentiable at $x$ and $g:\R^m\to\R^p$
+differentiable at $y=f(x)$, with Jacobians $A=J_f(x)$ and $B=J_g(y)$.
+Then $g\circ f$ is differentiable at $x$ and $J_{g\circ f}(x)=BA$.
+\end{essthm}
+
+\begin{essproof}[2]{A remainder defined at $0$ too}{rnn-bptt:thm:chain}
+Write $f(x+v)=f(x)+Av+\eta(v)$ with $\norm{\eta(v)}/\norm v\to0$. For
+$g$, set $\varepsilon(w)=(g(y+w)-g(y)-Bw)/\norm w$ for $w\ne0$ and
+$\varepsilon(0)=0$: then $g(y+w)=g(y)+Bw+\norm w\,\varepsilon(w)$ for
+\emph{every} $w$, and $\varepsilon$ is continuous at $0$. With
+$\kappa(v)=f(x+v)-f(x)=Av+\eta(v)$,
+\[
+  g(f(x+v))=g(y)+BAv+B\eta(v)
+  +\norm{\kappa(v)}\,\varepsilon(\kappa(v)).
+\]
+The term $B\eta(v)$ is $o(\norm v)$. The ratio
+$\norm{\kappa(v)}/\norm v\le\norm A+\norm{\eta(v)}/\norm v$ is
+\emph{bounded} for small $v$ (it need not converge), and
+$\varepsilon(\kappa(v))\to0$ since $\kappa(v)\to0$: bounded times
+vanishing vanishes.
+\end{essproof}
+
+\begin{esspitfall}
+\begin{tight}
+  \item $\partial L/\partial h_t$ has two meanings. The \emph{partial}
+        derivative, every other variable held fixed, is
+        $W_{ho}^\top\bar o_t$ and ignores that $h_{t+1},h_{t+2},\dots$
+        depend on $h_t$. The \emph{total} derivative through the graph,
+        $\bar h_t$, contains the effect on all future losses: it is the
+        one gradient descent needs. Mixing them is the most common
+        source of wrong BPTT formulas.
+  \item ``The gradient vanishes'' is loose: $\nabla_{W_{hh}}L$ is a sum
+        over pairs $t\le s$; the long-range terms become negligible and
+        the short-range ones, possibly large, dominate. The gradient
+        becomes \emph{blind to long-range dependencies}.
+  \item The condition for the bound is on the largest singular value of
+        $W_{hh}$, not on its spectral radius.
+  \item Without \texttt{detach()}, the second \texttt{backward()} of
+        truncated BPTT tries to go back through the freed graph of the
+        previous chunk.
+  \item The usual proof of the chain rule divides by
+        $\norm{\kappa(v)}$, which can be $0$ for $v\ne0$ arbitrarily
+        close to $0$: for instance $f(v)=(v^2\sin(1/v),0)$ at
+        $v=1/(j\pi)$ (\exr{rnn-bptt:exr:6}). And
+        $\norm{\kappa(v)}/\norm v$ does not converge in general: only
+        its boundedness is needed.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{rnn-bptt:exr:1}: parameters of an RNN ($30\,602$) against
+        an MLP reading $50$ words at once ($704\,628$).
+  \item \exr{rnn-bptt:exr:2}: the BPTT recursion of a many-to-one
+        network.
+  \item \exr{rnn-bptt:exr:3}: one backward step of the worked example
+        by hand.
+  \item \exr{rnn-bptt:exr:nonnormal}: powers of a non-normal matrix;
+        spectral radius against largest singular value.
+  \item \exr{rnn-bptt:exr:5}: truncated BPTT with $\tau=1$ keeps only
+        the direct term.
+  \item \exr{rnn-bptt:exr:6}: a function that defeats the usual proof
+        of the chain rule.
+\end{tight}
+\end{essexercises}

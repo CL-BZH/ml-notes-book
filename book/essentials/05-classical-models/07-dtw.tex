@@ -1,0 +1,238 @@
+% Essentials of the chapter "Dynamic Time Warping"
+\esschapter{ch:dtw}{Dynamic Time Warping}{Dynamic time warping compares
+two sequences that run at different speeds: it first aligns them,
+letting one wait while the other advances, then sums the costs of the
+aligned samples. The best alignment is found by dynamic programming in
+time $O(nm)$. DTW is not a metric. Soft-DTW replaces the minimum by a
+smooth minimum and is differentiable; its gradient is an expected
+alignment.}
+
+\esssection{Alignments}
+
+\begin{essdef}[3]{Alignment path, DTW}{dtw:sec:alignment}
+Let $x=(x_1,\dots,x_n)$ and $y=(y_1,\dots,y_m)$ be sequences of vectors
+of $\R^d$ (the lengths may differ) and $c(a,b)=\norm{a-b}^q$ a local
+cost, usually with $q=2$. An \emph{alignment path} is a sequence of
+index pairs $\pi=((i_1,j_1),\dots,(i_K,j_K))$ such that
+\begin{tight}
+  \item $(i_1,j_1)=(1,1)$ and $(i_K,j_K)=(n,m)$ (the ends are matched);
+  \item each step is $(1,0)$, $(0,1)$ or $(1,1)$: $x$ advances, $y$
+        advances, or both.
+\end{tight}
+The \emph{DTW cost} is the smallest total cost over all paths, and the
+DTW distance its $q$-th root:
+\[
+  \mathrm{DTW}_q(x,y)
+  =\Bigl(\min_\pi\sum_{(i,j)\in\pi}c(x_i,y_j)\Bigr)^{1/q}.
+\]
+\esswords{time runs forward in both sequences, no sample is skipped,
+and a sample may be matched with several consecutive samples of the
+other sequence to absorb a difference of speed.}
+\end{essdef}
+
+\begin{essthm}[3]{DTW recursion}{dtw:prop:recursion}
+With $x$, $y$, $c$ as above, let $D(i,j)$ be the minimal cost of a path
+from $(1,1)$ to $(i,j)$. With $D(0,0)=0$ and
+$D(i,0)=D(0,j)=+\infty$ otherwise,
+\[
+  D(i,j)=c(x_i,y_j)
+  +\min\bigl(D(i-1,j),\ D(i,j-1),\ D(i-1,j-1)\bigr),
+\]
+and $\mathrm{DTW}_q(x,y)^q=D(n,m)$. The table is filled row by row in
+$O(nm)$ time and memory.
+\end{essthm}
+
+\begin{essproof}[2]{Optimal substructure}{dtw:prop:recursion}
+The last step of an optimal path to $(i,j)$ comes from one of the three
+predecessors, and the part of the path before it is optimal for that
+predecessor (otherwise replacing it would lower the total). The
+infinite borders forbid paths that do not start at $(1,1)$.
+\end{essproof}
+
+\begin{essmethod}[3]{compute a DTW distance and an optimal alignment}
+\begin{steps}
+  \item Compute the local costs $C_{ij}=c(x_i,y_j)$.
+  \item Fill the table $D$ with the recursion, from an infinite border
+        with $D(0,0)=0$.
+  \item The distance is $D(n,m)^{1/q}$.
+  \item Walk back from $(n,m)$ to $(1,1)$, moving at each step to the
+        predecessor of smallest $D$. When two predecessors tie, either
+        choice gives an optimal path (the book's code prefers the
+        diagonal, then $(i-1,j)$).
+\end{steps}
+\end{essmethod}
+
+\begin{essex}[3]{A worked table}{dtw:ex:table}
+$x=(1,3,4,2)$, $y=(1,2,4,3,2)$ (scalars, $q=2$). Local costs
+$(x_i-y_j)^2$ and cumulative costs:
+\[
+  C=\begin{pmatrix}0&1&9&4&1\\4&1&1&0&1\\9&4&0&1&4\\1&0&4&1&0
+  \end{pmatrix},\qquad
+  D=\begin{pmatrix}\mathbf0&1&10&14&15\\4&\mathbf1&2&2&3\\
+  13&5&\mathbf1&\mathbf2&6\\14&5&5&2&\mathbf2\end{pmatrix}.
+\]
+For instance $D(2,3)=1+\min(10,1,1)=2$. The cost is $D(4,5)=2$ and
+$\mathrm{DTW}_2=\sqrt2$. Walking back along the bold entries gives the
+path $(1,1),(2,2),(3,3),(3,4),(4,5)$: $x_3=4$ is matched with both
+$y_3=4$ and $y_4=3$, and the cost $0+1+0+1+0=2$ comes from the pairs of
+values $(3,2)$ and $(4,3)$. The path is not unique: $(3,4)$ and $(4,4)$
+tie as predecessors of $(4,5)$, and $(1,1),(2,2),(3,3),(4,4),(4,5)$
+also costs $2$. The Euclidean distance is not even defined here, since
+the lengths differ.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=7.6cm, height=5cm, xmin=0.5, xmax=5.5, ymin=-0.3,
+  ymax=11.3, xlabel={index}, xtick={1,...,5}, ytick=\empty,
+  tick label style={font=\scriptsize}, clip=false]
+  \addplot[thin, gray] coordinates {(1,7) (1,1)};
+  \addplot[thin, gray] coordinates {(2,9) (2,2)};
+  \addplot[thin, gray] coordinates {(3,10) (3,4)};
+  \addplot[thin, gray] coordinates {(3,10) (4,3)};
+  \addplot[thin, gray] coordinates {(4,8) (5,2)};
+  \addplot[very thick, bookaccent, mark=*, mark size=2pt]
+    coordinates {(1,7) (2,9) (3,10) (4,8)};
+  \addplot[very thick, bookexample, dashed, mark=square*,
+    mark size=2pt, mark options={solid}]
+    coordinates {(1,1) (2,2) (3,4) (4,3) (5,2)};
+  \node[font=\scriptsize, above left] at (axis cs:1,7) {$1$};
+  \node[font=\scriptsize, above left] at (axis cs:2,9) {$3$};
+  \node[font=\scriptsize, above left] at (axis cs:3,10) {$4$};
+  \node[font=\scriptsize, above left] at (axis cs:4,8) {$2$};
+  \node[font=\scriptsize, below right] at (axis cs:1,1) {$1$};
+  \node[font=\scriptsize, below right] at (axis cs:2,2) {$2$};
+  \node[font=\scriptsize, below right] at (axis cs:3,4) {$4$};
+  \node[font=\scriptsize, below right] at (axis cs:4,3) {$3$};
+  \node[font=\scriptsize, below right] at (axis cs:5,2) {$2$};
+  \node[bookaccent, anchor=west] at (axis cs:4.2,8.4) {$x$};
+  \node[bookexample, anchor=west] at (axis cs:5.1,2.6) {$y$};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[x=0.85cm, y=0.72cm, font=\small]
+  % cells of the optimal path
+  \foreach \i/\j in {1/1,2/2,3/3,3/4,4/5}
+    \fill[bookaccent!25] (\j-0.5,-\i-0.5) rectangle (\j+0.5,-\i+0.5);
+  \foreach \i/\j/\v in {1/1/0,1/2/1,1/3/10,1/4/14,1/5/15,
+    2/1/4,2/2/1,2/3/2,2/4/2,2/5/3,
+    3/1/13,3/2/5,3/3/1,3/4/2,3/5/6,
+    4/1/14,4/2/5,4/3/5,4/4/2,4/5/2}
+    \node at (\j,-\i) {$\v$};
+  \foreach \j in {0.5,1.5,...,5.5} \draw[gray] (\j,-4.5) -- (\j,-0.5);
+  \foreach \i in {0.5,1.5,...,4.5} \draw[gray] (0.5,-\i) -- (5.5,-\i);
+  \foreach \j/\v in {1/1,2/2,3/4,4/3,5/2}
+    \node[bookexample] at (\j,0) {$\v$};
+  \foreach \i/\v in {1/1,2/3,3/4,4/2}
+    \node[bookaccent] at (0,-\i) {$\v$};
+  \node[bookexample] at (3,0.7) {$y_j$};
+  \node[bookaccent] at (-0.7,-2.5) {$x_i$};
+\end{tikzpicture}}{The worked table. Left: $x=(1,3,4,2)$ (solid, discs)
+drawn $6$ units above $y=(1,2,4,3,2)$ (dashed, squares), each value
+written next to its sample; the grey segments join the five pairs of the
+optimal path (book, Figure~\bk{dtw:fig:alignment}). Right: the table
+$D(i,j)$, rows indexed by the values of $x$ and columns by those of
+$y$; the shaded cells are the same optimal path, from $D(1,1)=0$ (top
+left) to $D(4,5)=2$ (bottom right).}
+
+\esssection{Cost and constraints}
+
+\begin{essthm}[2]{Making DTW practical}{dtw:sec:implementation}
+Time and memory are $O(nm)$, too much for long sequences, and
+unconstrained paths may give pathological alignments (one sample
+matched with half of the other sequence).
+\begin{tight}
+  \item The \emph{Sakoe--Chiba band} restricts paths to
+        $\abs{i-j}\le w$ (sequences of equal length): cost $O(nw)$, and
+        a limit on how far one sequence may run ahead.
+  \item The \emph{Itakura parallelogram} limits the local slope
+        instead.
+  \item Lower bounds such as LB\_Keogh, cheap to compute, let a
+        nearest-neighbour search discard most candidates without
+        computing their DTW.
+\end{tight}
+\end{essthm}
+
+\begin{essex}[3]{DTW is not a metric}{dtw:sec:implementation}
+DTW is symmetric and non-negative, but: (i) two different sequences can
+be at distance $0$: $(1,2,3,4)$ and $(1,1,2,3,4)$ differ by a repeated
+first sample, which DTW matches twice; (ii) the triangle inequality
+fails: with $q=1$, $u=(0,0)$, $v=(0,1)$, $w=(0,1,1)$ give
+$\mathrm{DTW}(u,v)=1$, $\mathrm{DTW}(v,w)=0$ and
+$\mathrm{DTW}(u,w)=2>1+0$ (\exr{dtw:exr:2}).
+\end{essex}
+
+\esssection{Soft-DTW}
+
+\begin{essdef}[2]{Soft minimum, soft-DTW}{dtw:sec:soft}
+For $\gamma>0$, the \emph{soft minimum} of $a_1,\dots,a_k$ is
+\[
+  \operatorname{min}^\gamma(a_1,\dots,a_k)
+  =-\gamma\log\sum_{l=1}^ke^{-a_l/\gamma},\qquad
+  \min_la_l-\gamma\log k\le\operatorname{min}^\gamma(a_1,\dots,a_k)
+  \le\min_la_l .
+\]
+It tends to the minimum as $\gamma\to0$, and its gradient with respect
+to $a$ is $\softmax(-a/\gamma)$. \emph{Soft-DTW} uses
+$\operatorname{min}^\gamma$ instead of $\min$ in the DTW recursion;
+$\mathrm{sDTW}_\gamma(x,y)=D_\gamma(n,m)$ is the last entry of the
+resulting table $D_\gamma$. It is differentiable, whereas the DTW cost
+is not where two paths tie.
+\end{essdef}
+
+\begin{essthm}[2]{Soft-DTW as a sum over paths}{dtw:prop:soft}
+With $C_{ij}=c(x_i,y_j)$ and
+$\mathrm{cost}(\pi)=\sum_{(i,j)\in\pi}C_{ij}$ for an alignment path
+$\pi$ of $x$ and $y$,
+\begin{gather*}
+  \mathrm{sDTW}_\gamma(x,y)=-\gamma\log\sum_\pi
+  \exp\Bigl(-\frac{\mathrm{cost}(\pi)}\gamma\Bigr),\\
+  \frac{\partial\,\mathrm{sDTW}_\gamma}{\partial C_{ij}}
+  =\frac{\sum_{\pi\ni(i,j)}e^{-\mathrm{cost}(\pi)/\gamma}}
+        {\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}}
+  =P_\gamma\bigl((i,j)\in\pi\bigr),
+\end{gather*}
+the sums being over all alignment paths, and $P_\gamma$ the Gibbs
+distribution $P_\gamma(\pi)\propto\exp(-\mathrm{cost}(\pi)/\gamma)$
+over paths.
+\esswords{soft-DTW is a soft minimum over \emph{all} paths, and its
+gradient is the \emph{expected alignment matrix}, computed in $O(nm)$
+by a backward recursion. As $\gamma\to0$ it concentrates on the optimal
+path; for larger $\gamma$ it spreads over near-optimal ones.}
+\end{essthm}
+
+\begin{essproof}[1]{Exponentiate the table}{dtw:prop:soft}
+$V(i,j)=e^{-D_\gamma(i,j)/\gamma}$ satisfies
+$V(i,j)=e^{-C_{ij}/\gamma}(V(i-1,j)+V(i,j-1)+V(i-1,j-1))$, so by
+induction it is the sum of $e^{-\mathrm{cost}(\pi)/\gamma}$ over the
+paths from $(1,1)$ to $(i,j)$. A path visits each cell at most once, so
+$\partial\,\mathrm{cost}(\pi)/\partial C_{ij}=\bbone[(i,j)\in\pi]$.
+\end{essproof}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Algorithms that rely on the triangle inequality (metric trees,
+        some clustering guarantees) do not apply to DTW as such.
+  \item $\mathrm{sDTW}_\gamma(x,x)$ is not $0$: it is negative as soon
+        as $n\ge2$ (the diagonal path contributes $e^0=1$ to the sum
+        and every other path a positive term). Minimizing
+        $\mathrm{sDTW}_\gamma(x,y)$ over $y$ need not return $y=x$.
+  \item The \emph{soft-DTW divergence}
+        $\mathrm{sDTW}_\gamma(x,y)-\frac12\mathrm{sDTW}_\gamma(x,x)
+        -\frac12\mathrm{sDTW}_\gamma(y,y)$ repairs this; it is proved
+        non-negative and zero iff $x=y$ for two modified costs only,
+        and conjectured for the plain squared Euclidean cost (quoted in
+        the book).
+  \item The number of alignment paths is at least
+        $\binom{n+m-2}{n-1}$ (\exr{dtw:exr:1}): never enumerate them.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{dtw:exr:1}: a lower bound on the number of alignment
+        paths.
+  \item \exr{dtw:exr:2}: filling a DTW table by hand; the
+        counterexample to the triangle inequality.
+  \item \exr{dtw:exr:3}: the gradient of the soft minimum is a softmax;
+        $\operatorname{min}^\gamma(a,a)=a-\gamma\log2$.
+\end{tight}
+\end{essexercises}

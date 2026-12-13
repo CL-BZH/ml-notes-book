@@ -1,0 +1,285 @@
+% Essentials of the chapter "Computational Graphs"
+\esschapter{ch:computational-graphs}{Computational Graphs}{On any
+directed acyclic graph of differentiable operations, the derivative of
+one node with respect to another is a sum over paths of products of
+local derivatives. Reverse accumulation is the dynamic programme that
+computes all these sums for one target with one multiply-add per edge.
+For a scalar loss, one reverse pass gives the whole gradient for a
+constant multiple of the cost of the function, at the price of storing
+the forward values.}
+
+\esssection{Computational graphs and sums over paths}
+
+\begin{essdef}[3]{Computational graph}{computational-graphs:def:graph}
+A \emph{computational graph} is a directed acyclic graph whose nodes
+$1,\dots,N$ carry values $y_i$. A node without incoming edges is an
+\emph{input}; every other node $j$ computes
+$y_j=f_j(y_{i_1},\dots,y_{i_k})$ from its \emph{parents}
+$i_1,\dots,i_k$, with $f_j$ differentiable. An edge $(i,j)$ carries the
+\emph{local derivative} $z_{ij}=\partial f_j/\partial y_i$, evaluated
+at the current values. $\mathcal A(i)$ is the set of \emph{children} of
+$i$, the nodes that use $y_i$. The nodes can be numbered in a
+\emph{topological order}, in which every edge goes from a smaller to a
+larger number; the forward pass evaluates the nodes in this order.
+\end{essdef}
+
+\begin{essthm}[3]{Path sum}{computational-graphs:lem:paths}
+In a computational graph with local derivatives $z_{ij}$, let
+$S(s,t)=\partial y_t/\partial y_s$ be the derivative of $y_t$ with
+respect to $y_s$ in the graph where node $s$ is turned into an input
+(its incoming edges are removed, $y_s$ becomes a free variable, the
+other inputs keep their values), with $S(t,t)=1$. Then
+\[
+  S(s,t)=\sum_{P\in\mathcal P(s,t)}\ \prod_{(i,j)\in P}z_{ij},
+\]
+where $\mathcal P(s,t)$ is the set of directed paths from $s$ to $t$
+(an empty sum is $0$; for $s=t$ the only path is empty, with product
+$1$). Moreover, with $\mathcal A(i)$ the set of children of $i$, for
+every node $i\ne t$,
+\[
+  S(i,t)=\sum_{j\in\mathcal A(i)}z_{ij}\,S(j,t).
+\]
+\end{essthm}
+
+\begin{essproof}[2]{Induction in reverse topological order}%
+{computational-graphs:lem:paths}
+As a function of $y_s$, the value $y_t$ depends on $y_s$ only through
+the children of $s$, because every path out of $s$ starts with an edge
+to a child. The chain rule gives the recursion
+$S(s,t)=\sum_{j\in\mathcal A(s)}S(j,t)\,z_{sj}$. The children come
+after $s$, so by induction each $S(j,t)$ is a sum over paths from $j$
+to $t$; a path from $s$ to $t$ is exactly an edge $(s,j)$ followed by a
+path from $j$ to $t$.
+\end{essproof}
+
+\esssection{Reverse accumulation}
+
+\begin{essmethod}[3]{reverse accumulation of $\partial y_t/\partial
+y_i$ for all nodes $i$}
+\begin{steps}
+  \item Forward pass: evaluate all $y_j$ in topological order, and the
+        local derivatives $z_{ij}$.
+  \item Set $S(t)=1$ and $S(i)=0$ for $i\ne t$.
+  \item For $j=t,t-1,\dots,1$ (reverse topological order) and for each
+        parent $i$ of $j$: $S(i)\gets S(i)+z_{ij}\,S(j)$.
+\end{steps}
+When node $j$ is processed, all its children have been processed, so
+$S(j)$ is final. Each edge is used once. Any order in which children
+precede parents gives the same result. The algorithm treats \emph{one}
+target; for $p$ outputs it is run $p$ times (or with $p$ accumulators
+per node). In training the target is the scalar loss: one pass.
+\end{essmethod}
+
+\begin{essex}[3]{Crossing paths}{computational-graphs:ex:deep}
+$y_{11}=x^2$, $y_{12}=x$; $y_{21}=y_{11}-y_{12}^3$,
+$y_{22}=y_{11}+y_{12}^2$; $y_{31}=y_{21}^2-y_{22}$,
+$y_{32}=y_{21}^2+y_{22}$; $o=y_{31}y_{32}$. At $x=2$ the forward pass
+gives $4,\ 2,\ -4,\ 8,\ 8,\ 24$ and $o=192$. Backward:
+$S(y_{31})=y_{32}=24$, $S(y_{32})=y_{31}=8$,
+$S(y_{21})=2y_{21}(24+8)=-256$, $S(y_{22})=-24+8=-16$,
+$S(y_{11})=-256-16=-272$,
+$S(y_{12})=-3y_{12}^2(-256)+2y_{12}(-16)=3008$, and
+$S(x)=2x\,(-272)+3008=1920$. Check: $o=(x^2-x^3)^4-4x^4$ has derivative
+$1920$ at $x=2$. There are $2\cdot2\cdot2=8$ paths from $x$ to $o$; the
+dynamic programme never enumerates them.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}[>=Stealth, x=2.55cm, y=1.2cm,
+  nd/.style={circle, draw=bookaccent, thick, fill=bookaccent!10,
+    minimum size=8mm, inner sep=0pt},
+  g/.style={->, thick, bookpitfall, dashed},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[nd] (x) at (0,0) {$x$};
+  \node[nd] (a) at (1,1) {$y_{11}$};
+  \node[nd] (b) at (1,-1) {$y_{12}$};
+  \node[nd] (c) at (2,1) {$y_{21}$};
+  \node[nd] (d) at (2,-1) {$y_{22}$};
+  \node[nd] (e) at (3,1) {$y_{31}$};
+  \node[nd] (f) at (3,-1) {$y_{32}$};
+  \node[nd] (o) at (4,0) {$o$};
+  \draw[g] (o) -- (e) node[lab, pos=0.5] {24};
+  \draw[g] (o) -- (f) node[lab, pos=0.5] {8};
+  \draw[g] (e) -- (c) node[lab, pos=0.5] {$-192$};
+  \draw[g] (f) -- (c) node[lab, pos=0.3] {$-64$};
+  \draw[g] (e) -- (d) node[lab, pos=0.3] {$-24$};
+  \draw[g] (f) -- (d) node[lab, pos=0.5] {8};
+  \draw[g] (c) -- (a) node[lab, pos=0.5] {$-256$};
+  \draw[g] (c) -- (b) node[lab, pos=0.3] {3072};
+  \draw[g] (d) -- (a) node[lab, pos=0.3] {$-16$};
+  \draw[g] (d) -- (b) node[lab, pos=0.5] {$-64$};
+  \draw[g] (a) -- (x) node[lab, pos=0.5] {$-1088$};
+  \draw[g] (b) -- (x) node[lab, pos=0.5] {3008};
+  \node[font=\scriptsize, align=center, below=1mm of b]
+    {$y_{12}=2$\\[-2pt]$S=3008$};
+  \node[font=\scriptsize, align=center, above=1mm of a]
+    {$y_{11}=4$\\[-2pt]$S=-272$};
+  \node[font=\scriptsize, align=center, above=1mm of c]
+    {$y_{21}=-4$\\[-2pt]$S=-256$};
+  \node[font=\scriptsize, align=center, below=1mm of d]
+    {$y_{22}=8$\\[-2pt]$S=-16$};
+  \node[font=\scriptsize, align=center, above=1mm of e]
+    {$y_{31}=8$\\[-2pt]$S=24$};
+  \node[font=\scriptsize, align=center, below=1mm of f]
+    {$y_{32}=24$\\[-2pt]$S=8$};
+  \node[font=\scriptsize, align=center, below=1mm of x]
+    {$x=2$\\[-2pt]$S=1920$};
+  \node[font=\scriptsize, align=center, right=1mm of o]
+    {$o=192$\\[-2pt]$S=1$};
+\end{tikzpicture}}{The graph of the example, traversed backwards (book,
+Figure~\bk{computational-graphs:fig:deep}). Each dashed red arrow
+carries the message $z_{ij}S(j)$ from a child $j$ to a parent $i$; each
+node adds the messages it receives. The forward edges go the other way
+and are not drawn.}
+
+\begin{essex}[2]{Two paths}{computational-graphs:ex:diamond}
+$o=\sin(x^2)+\cos(x^3)$ with $y_1=x^2$, $y_2=x^3$. At $x=1$:
+$S(y_1)=\cos1=0.5403$, $S(y_2)=-\sin1=-0.8415$, and the two paths add:
+$S(x)=2\cdot0.5403+3\cdot(-0.8415)=-1.4438$.
+\end{essex}
+
+\esssection{Parameters, losses and vector nodes}
+
+\begin{essthm}[3]{Gradient at a parameter}%
+{computational-graphs:sec:params}
+Parameters are input nodes like the others. Take the loss as the target
+node, and write $\Delta(i)=\partial\ell/\partial y_i$. One run of
+reverse accumulation gives $\Delta$ at every node. If a parameter $w$
+is used by a single node $j$, then
+$\partial\ell/\partial w=\Delta(j)\,\partial f_j/\partial w$: the
+gradient at the node that uses $w$ times the local derivative. If $w$
+is used by several nodes (shared weights, as in convolutional and
+recurrent networks), the contributions are \emph{added}.
+\end{essthm}
+
+\begin{essex}[2]{Four weights}{computational-graphs:ex:weights}
+$y_1=w_1x$, $y_2=w_2x$, $o=w_3y_1+w_4y_2$, $\ell=\frac12(o-y)^2$, with
+$x=2$, $w=(0.5,-0.3,1.2,0.8)$, target $y=1$. Forward: $y_1=1$,
+$y_2=-0.6$, $o=0.72$, $\ell=0.0392$. Backward: $\Delta(o)=o-y=-0.28$,
+$\Delta(y_1)=w_3\Delta(o)=-0.336$, $\Delta(y_2)=w_4\Delta(o)=-0.224$.
+Weights: $\partial\ell/\partial w_1=\Delta(y_1)x=-0.672$,
+$\partial\ell/\partial w_2=\Delta(y_2)x=-0.448$,
+$\partial\ell/\partial w_3=\Delta(o)y_1=-0.28$,
+$\partial\ell/\partial w_4=\Delta(o)y_2=0.168$. A step with $\eta=0.1$
+gives the output $0.9933$ and the loss $2.2\times10^{-5}$; $w_4$
+decreases because it multiplies the negative value $y_2$.
+\end{essex}
+
+\begin{essex}[1]{A nearly saturated node}{computational-graphs:ex:tanh}
+A node $y=\tanh(wx+b)$ with $x=1.5$, $w=2$, $b=-1$ and incoming
+$\Delta(y)=0.4$: $u=wx+b=2$, $y=0.9640$, $1-y^2=0.0707$, so
+$\partial\ell/\partial w=0.4\cdot0.0707\cdot1.5=0.0424$ and
+$\partial\ell/\partial b=0.0283$. The node passes back only $7\%$ of
+its gradient.
+\end{essex}
+
+\begin{essthm}[3]{Vector nodes}{computational-graphs:cor:vector}
+Let the nodes of a computational graph carry vectors $y_i\in\R^{d_i}$,
+let $z_{ij}\in\R^{d_j\times d_i}$ be the Jacobian of $f_j$ with respect
+to $y_i$, let $\mathcal A(i)$ be the set of children of $i$, and let
+the target $\ell$ be a scalar node. Then the gradients
+$\Delta(i)=\nabla_{y_i}\ell\in\R^{d_i}$ satisfy, for every node
+$i\ne\ell$,
+\[
+  \Delta(i)=\sum_{j\in\mathcal A(i)}z_{ij}^\top\,\Delta(j).
+\]
+\esswords{each edge applies a transposed Jacobian (a vector--Jacobian
+product). The MLP is the chain
+$a^{(0)}\to z^{(1)}\to a^{(1)}\to\dots\to\ell$ with Jacobians $W^{(l)}$
+and $\diag(\phi'(z^{(l)}))$. Software never forms the Jacobians: each
+operation provides a function computing $z^\top\Delta$ directly
+($W^\top\Delta$, or $\Delta\odot\phi'(z)$).}
+\end{essthm}
+
+\esssection{Cost: forward mode, reverse mode, memory}
+
+\begin{essthm}[3]{Forward mode against reverse mode}%
+{computational-graphs:sec:cost}
+Let $F:\R^n\to\R^m$ be computed by a graph, with Jacobian $J$.
+\emph{Forward mode} fixes an input direction $v$, sets $\dot y_i=v_i$
+at the inputs and propagates
+$\dot y_j=\sum_{i\text{ parent of }j}z_{ij}\dot y_i$ in topological
+order: one pass computes the Jacobian--vector product $Jv$.
+\emph{Reverse mode} computes $u^\top J$ in one pass.
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+& one pass computes & full Jacobian\\
+\midrule
+forward mode & $Jv$ (one combination of columns) & $n$ passes\\
+reverse mode & $u^\top J$ (one combination of rows) & $m$ passes\\
+\bottomrule
+\end{tabular}
+\end{center}
+A loss has $m=1$ and $n$ in the millions: one reverse pass gives the
+whole gradient. The cost of a reverse pass is a constant multiple of
+the cost of evaluating the function, independent of the number of
+inputs (the \emph{cheap gradient principle}; quoted in the book from
+Baur and Strassen for arithmetic circuits, and Griewank and Walther for
+programs).
+\end{essthm}
+
+\begin{essex}[2]{Paths against edges}{computational-graphs:sec:cost}
+One input, $D$ hidden layers of width $w$ fully connected to each
+other, one output: $w^D$ paths against $2w+(D-1)w^2$ edges. For $w=2$,
+$D=4$: $16$ paths ($64$ multiplications) against $16$ edges. For
+$w=1000$, $D=100$: $10^{300}$ paths against about $10^8$ edges.
+\end{essex}
+
+\begin{essdef}[1]{Memory and checkpointing}%
+{computational-graphs:sec:cost}
+Reverse mode needs the values of the forward pass, so its memory grows
+with the number of nodes; for a network it is proportional to depth
+times batch size times width, and is often the limiting resource.
+\emph{Checkpointing} stores only some layers and recomputes the others
+during the backward pass: storing every $\sqrt D$-th layer of a chain
+of $D$ layers costs $O(\sqrt D)$ memory for about one extra forward
+pass (quoted from Chen, Xu, Zhang and Guestrin, 2016).
+\end{essdef}
+
+\begin{essmethod}[2]{write a reverse-mode differentiator}
+\begin{steps}
+  \item Each operation creates a node that records its value, its
+        parents and the local derivative towards each parent (for a
+        product $uv$: $v$ towards $u$ and $u$ towards $v$).
+  \item \texttt{backward}: sort the recorded graph topologically by a
+        depth-first search from the output.
+  \item Set the gradient of the output to $1$, then go through the
+        nodes in reverse topological order and add, to each parent,
+        the node's gradient times the local derivative.
+\end{steps}
+The book's fifty-line Python class does this and reproduces $o=192$,
+$\partial o/\partial x=1920$ of the example above; PyTorch works the
+same way at the level of tensors.
+\end{essmethod}
+
+\begin{esspitfall}
+\begin{tight}
+  \item A value used by several nodes receives the \emph{sum} of the
+        messages of its children; a node must not send its gradient to
+        its parents before all its children have been processed.
+  \item Reverse accumulation handles one target per pass; it is the
+        right mode only when there are few outputs and many inputs.
+        For a full Jacobian with $n=10$ inputs and $m=1000$ outputs,
+        forward mode needs $10$ passes and reverse mode $1000$.
+  \item The recursive depth-first search is fine for small graphs;
+        deep graphs need an iterative version.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{computational-graphs:exr:1}: derivatives by the path sum
+        on the six-node graph, checked directly.
+  \item \exr{computational-graphs:exr:2}: dual numbers
+        ($\varepsilon^2=0$) carry out forward mode; the two-path
+        example gives $1.3818-1.4438\,\varepsilon$ in one pass.
+  \item \exr{computational-graphs:exr:3}: paths against edges in a
+        $784$--$1000$--$1000$--$10$ MLP ($10^6$ paths between one input
+        and one output, $1\,794\,000$ edges).
+  \item \exr{computational-graphs:exr:4}: adding \texttt{exp} and
+        \texttt{log} to the differentiator; the gradient of
+        $\log(1+e^{-wx})$ is $-x\sigma(-wx)$.
+  \item \exr{computational-graphs:exr:5}: choosing the mode from the
+        numbers of inputs and outputs.
+\end{tight}
+\end{essexercises}

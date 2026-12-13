@@ -1,0 +1,344 @@
+% Essentials of the chapter "Empirical Risk Minimization"
+\esschapter{ch:erm}{Empirical Risk Minimization}{Learning algorithms
+replace the unknown distribution by the sample and choose, in a class
+fixed in advance, the model of smallest training error. The excess risk
+of that model is an estimation error plus an approximation error, which
+pull in opposite directions as the class grows. Its training error is
+optimistic, so the risk is measured on independent data. ERM works when
+the empirical risk is close to the risk uniformly over the class; for a
+finite class, Hoeffding's inequality and the union bound give a rate
+$\sqrt{\log\abs{\Hs}/n}$.}
+
+\esssection{The ERM principle}
+
+\begin{essdef}[3]{Hypothesis class, empirical risk minimizer}%
+{erm:def:erm}
+A \emph{hypothesis class} $\Hs$ is a set of predictors $\Xs\to\Ys$ fixed
+before seeing the data. For a loss $\ell$ and a sample
+$D_n=((X_i,Y_i))_{i\le n}$, the \emph{empirical risk minimizer} (ERM)
+over $\Hs$ is
+\[
+  \hat f_n\in\argmin_{f\in\Hs}\ERisk(f),\qquad
+  \ERisk(f)=\frac1n\sum_{i=1}^n\ell\bigl(f(X_i),Y_i\bigr).
+\]
+Ordinary least squares is ERM over $\{x\mapsto w^\top x+b\}$ with the
+squared loss; logistic regression is ERM over
+$\{x\mapsto\sigma(w^\top x+b)\}$ with the log-loss, that is maximum
+likelihood; training a neural network searches, only approximately, for
+the ERM over the functions of a fixed architecture.
+\end{essdef}
+
+\begin{essex}[3]{The memorizer}{erm:sec:principle}
+Let $X$ be uniform on $[0,1]$, $\Ys=\{0,1\}$, and let $\Hs$ contain
+\emph{all} functions. The predictor equal to $y_i$ at each training
+input $x_i$ and to $0$ elsewhere has zero training error, so it is an
+empirical risk minimizer. But a fresh input almost surely differs from
+every training input, so its risk is $\Prob(Y\neq0)$, which may be as
+large as $1$. Without a restricted class, ERM fails completely.
+\end{essex}
+
+\begin{essdef}[2]{Risk of a model, expected risk of an algorithm}%
+{erm:sec:model-vs-algorithm}
+A \emph{learning algorithm} is a map $\mathcal A$ from datasets to
+predictors, $\hat f=\mathcal A(D_n)$. For the observed dataset $d_n$,
+the model $\hat f_{d_n}$ is a fixed function and
+$\Risk(\hat f_{d_n})=\E_{(X,Y)\sim P}[\ell(\hat f_{d_n}(X),Y)]$ is a
+number: how well \emph{this} model will do. With a random training set,
+$\Risk(\hat f_{D_n})$ is a random variable, and its mean
+$\E_{D_n}[\Risk(\hat f_{D_n})]$ measures how well the \emph{procedure}
+does on average over training sets of size $n$: the quantity to compare
+when choosing between algorithms.
+\end{essdef}
+
+\esssection{Decomposing the excess risk}
+
+\begin{essthm}[3]{Estimation and approximation errors}%
+{erm:eq:decomposition}
+Let $R^*$ be the Bayes risk (the smallest risk of any predictor),
+$\hat f_n$ the model learned in the class $\Hs$, and
+$f_\Hs\in\argmin_{f\in\Hs}\Risk(f)$ the best predictor \emph{in the
+class} (if the minimum is not attained, read $\inf_{f\in\Hs}\Risk(f)$
+for $\Risk(f_\Hs)$). Then
+\[
+  \Risk(\hat f_n)-R^*
+  =\underbrace{\Risk(\hat f_n)-\Risk(f_\Hs)}_{\text{estimation error}}
+  +\underbrace{\Risk(f_\Hs)-R^*}_{\text{approximation error}}.
+\]
+The approximation error is the price of searching in $\Hs$ instead of
+among all functions; it does not depend on the data. The estimation
+error is the price of knowing $P$ only through $n$ examples; it is
+random, non-negative, and typically shrinks as $n$ grows.
+\esswords{enlarging $\Hs$ can only decrease the approximation error, but
+gives ERM more ways to fit the noise of the sample, so it typically
+increases the estimation error. A class too small \emph{underfits}
+(the training error itself stays high); a class too large
+\emph{overfits} (small training error, large gap to the test error).}
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}[>=Stealth, font=\small, scale=0.72]
+  \draw[thick, fill=gray!6] (0,0) ellipse (5.2 and 2.3);
+  \node at (-3.3,2.65) {all predictors};
+  \draw[thick, bookaccent, fill=bookaccent!8] (-1.4,-0.2)
+    ellipse (2.4 and 1.4);
+  \node[bookaccent] at (-2.7,0.75) {$\Hs$};
+  \fill (3.4,0.3) circle (2pt) node[right] {$f^*$};
+  \fill[bookaccent] (0.7,0.1) circle (2pt)
+    node[above left] {$f_\Hs$};
+  \fill[bookpitfall] (-0.6,-0.7) circle (2pt) node[below] {$\hat f_n$};
+  \draw[<->, thick] (0.85,0.12) -- node[above] {approx.} (3.25,0.3);
+  \draw[<->, thick, bookpitfall] (-0.5,-0.62)
+    -- node[below right] {estimation} (0.6,0.0);
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.42\textwidth, height=4.6cm, xmin=0.3, xmax=6,
+  ymin=0, ymax=2.2, xlabel={complexity of $\Hs$}, ylabel={risk},
+  xtick=\empty, ytick=\empty, axis lines=left, samples=80,
+  legend style={at={(0.5,1.03)}, anchor=south, font=\scriptsize,
+    legend columns=2}]
+  \addplot[thick, bookdef, domain=0.3:6] {1.2/x};
+  \addlegendentry{approximation}
+  \addplot[thick, bookpitfall, domain=0.3:6] {0.05*x^1.6};
+  \addlegendentry{estimation}
+  \addplot[very thick, black, domain=0.3:6] {1.2/x+0.05*x^1.6+0.15};
+  \addlegendentry{total risk}
+  \addplot[dashed, gray, domain=0.3:6] {0.15};
+  \addlegendentry{Bayes risk $R^*$}
+  \draw[dotted] (axis cs:2.83,0) -- (axis cs:2.83,0.84);
+\end{axis}
+\end{tikzpicture}}{Left: the excess risk of the learned model
+$\hat f_n$ (red) is the distance from the best model $f_\Hs$ of the
+class (blue) to the Bayes predictor $f^*$ (black), plus the distance
+from $\hat f_n$ to $f_\Hs$; distances are meant in terms of risk. Right:
+a schematic of the trade-off; the approximation error (green) decreases
+and the estimation error (red) increases with the complexity of the
+class, and the total risk (black) is smallest at the dotted line (book,
+Figures~\bk{erm:fig:decomposition} and~\bk{erm:fig:tradeoff}).}
+
+\esssection{The optimism of the training error}
+
+\begin{essthm}[3]{Training error is optimistic}{erm:prop:optimism}
+Let $\hat f_n$ be the empirical risk minimizer over $\Hs$ on an i.i.d.\
+sample, and suppose that the best predictor $f_\Hs$ of the class exists.
+Then
+\[
+  \E\bigl[\ERisk(\hat f_n)\bigr]\;\le\;\Risk(f_\Hs)\;\le\;
+  \E\bigl[\Risk(\hat f_n)\bigr].
+\]
+\esswords{the expected training error is below the best achievable risk
+in the class, the expected risk above it: the training error
+underestimates the risk of the model it produced.}
+\end{essthm}
+
+\begin{essproof}[3]{Compare with $f_\Hs$ on the sample}{erm:prop:optimism}
+For every sample, $\ERisk(\hat f_n)\le\ERisk(f_\Hs)$, since $\hat f_n$
+minimizes the empirical risk over $\Hs\ni f_\Hs$. As $f_\Hs$ does not
+depend on the sample, $\E[\ERisk(f_\Hs)]=\Risk(f_\Hs)$: the first
+inequality. The second holds because $\Risk(\hat f_n)\ge\Risk(f_\Hs)$
+for every sample, by definition of $f_\Hs$.
+\end{essproof}
+
+\begin{essex}[2]{Optimism of least squares}{erm:ex:ols-optimism}
+Fixed design $\mathbf X\in\R^{n\times p}$ of full rank $p$, responses
+$y=\mathbf X\beta+\varepsilon$ with independent noises of mean $0$ and
+variance $\sigma^2$. The least-squares fit is $\hat y=Hy$, with
+$H=\mathbf X(\mathbf X^\top\mathbf X)^{-1}\mathbf X^\top$ the orthogonal
+projection onto the column space of $\mathbf X$ ($\tr H=p$). For new
+responses $y'=\mathbf X\beta+\varepsilon'$ at the same inputs, with
+$\varepsilon'$ independent of $\varepsilon$,
+\[
+  \E\Bigl[\tfrac1n\norm{y-\hat y}^2\Bigr]
+  =\sigma^2\Bigl(1-\frac pn\Bigr),\qquad
+  \E\Bigl[\tfrac1n\norm{y'-\hat y}^2\Bigr]
+  =\sigma^2\Bigl(1+\frac pn\Bigr).
+\]
+The Bayes risk is $\sigma^2$: the optimism is $2\sigma^2p/n$,
+proportional to the number of parameters and inversely proportional to
+the sample size. With $p=n$ the training error is zero: the model
+interpolates. Key steps: $y-\hat y=(I-H)\varepsilon$,
+$\E\norm{A\varepsilon}^2=\sigma^2\tr(A^\top A)$, $\tr(I-H)=n-p$.
+\end{essex}
+
+\begin{essmethod}[3]{estimate the risk of a model honestly}
+\begin{steps}
+  \item Split the data in three: a \emph{training} set to fit, a
+        \emph{validation} set to select among models or
+        hyperparameters, a \emph{test} set.
+  \item Fit each candidate on the training set; select with the
+        validation set.
+  \item Use the test set once, at the very end. With $m$ test points
+        $(x'_j,y'_j)$ drawn independently of the training set,
+        $\frac1m\sum_j\ell(\hat f(x'_j),y'_j)$ is, conditionally on the
+        trained model, an unbiased estimate of $\Risk(\hat f)$ with
+        variance $\Var(\ell(\hat f(X),Y))/m$.
+\end{steps}
+\end{essmethod}
+
+\esssection{Bias, variance and regularization}
+
+\begin{essthm}[3]{Bias--variance decomposition}{erm:prop:bias-variance}
+Squared loss. Let $m(x)=\E[Y\mid X=x]$, let $\hat f_{D_n}$ be the model
+trained on the random sample $D_n$, and
+$\bar f(x)=\E_{D_n}[\hat f_{D_n}(x)]$ its mean prediction at $x$ over
+training sets. For a test input $X$ independent of the training set,
+\[
+  \E_{D_n}\bigl[\Risk(\hat f_{D_n})\bigr]
+  =\underbrace{\E\bigl[\Var(Y\mid X)\bigr]}_{\text{noise }=R^*}
+  +\underbrace{\E\bigl[(\bar f(X)-m(X))^2\bigr]}_{\text{squared bias}}
+  +\underbrace{\E\bigl[\Var_{D_n}(\hat f_{D_n}(X))\bigr]}_{
+    \text{variance}}.
+\]
+\esswords{the bias says how far the average model is from the truth
+(large for a rigid class); the variance how much the model changes from
+one training set to another (large for flexible classes and small
+samples). The squared bias contains the approximation error: this
+decomposition cuts the excess risk differently from the previous one.}
+\end{essthm}
+
+\begin{essproof}[2]{Pythagoras twice}{erm:prop:bias-variance}
+For the fixed function $\hat f_{D_n}$, the squared-loss identity gives
+$\Risk(\hat f_{D_n})=R^*+\E_X[(\hat f_{D_n}(X)-m(X))^2]$. Take the
+expectation over $D_n$ and, at each fixed $x$, use
+$\E[(Z-c)^2]=(\E Z-c)^2+\Var Z$ with $Z=\hat f_{D_n}(x)$, $c=m(x)$.
+\end{essproof}
+
+\begin{essdef}[2]{Regularization}{erm:sec:bias-variance}
+Instead of choosing a smaller class, keep a rich class $\Hs$ and add a
+penalty $\Omega(f)$ that discourages complex solutions:
+\[
+  \hat f_{n,\lambda}\in\argmin_{f\in\Hs}\bigl\{\ERisk(f)
+  +\lambda\,\Omega(f)\bigr\},\qquad\lambda\ge0.
+\]
+$\lambda=0$ is plain ERM; $\lambda\to\infty$ forces the simplest model.
+The strength $\lambda$, like the choice of $\Hs$, is a
+\emph{hyperparameter}, chosen by evaluating several values on validation
+data.
+\end{essdef}
+
+\begin{essex}[2]{Ridge regression}{erm:sec:bias-variance}
+For $f(x)=w^\top x$, the squared loss and $\Omega(w)=\norm w^2$, the
+objective $\frac1n\norm{y-\mathbf Xw}^2+\lambda\norm w^2$ is a strictly
+convex quadratic when $\lambda>0$, minimal at
+\[
+  \hat w_\lambda=\bigl(\mathbf X^\top\mathbf X+n\lambda I\bigr)^{-1}
+  \mathbf X^\top y.
+\]
+The added $n\lambda I$ makes the matrix invertible even with collinear
+features and shrinks the coefficients towards zero: the estimate is
+biased, but its variance is smaller. With $\Omega(w)=\norm w_1$ (the
+\emph{lasso}) some coefficients become exactly zero: variable selection.
+\end{essex}
+
+\esssection{When does ERM work? Uniform convergence}
+
+\begin{essdef}[2]{Consistency}{erm:sec:uniform}
+ERM over $\Hs$ is \emph{consistent} for the distribution $P$ if its
+estimation error vanishes: $\Risk(\hat f_n)\to\Risk(f_\Hs)$ in
+probability as $n\to\infty$.
+\end{essdef}
+
+\begin{essthm}[3]{Estimation error and uniform deviation}%
+{erm:thm:uniform}
+Let $\hat f_n$ be the empirical risk minimizer over $\Hs$ and $f_\Hs$
+the best predictor of the class. If both exist, then for every sample
+\[
+  \Risk(\hat f_n)-\Risk(f_\Hs)\;\le\;
+  2\,\sup_{f\in\Hs}\,\abs{\ERisk(f)-\Risk(f)}.
+\]
+If the infimum of the risk over $\Hs$ is not attained, the bound holds
+with $\inf_\Hs\Risk$ in place of $\Risk(f_\Hs)$.
+\esswords{if the empirical risk is close to the risk \emph{for all
+models of the class at once} (uniform convergence), it cannot mislead
+ERM about any of them, including the one it selects: ERM is then
+consistent. This fails for the class of all functions (the memorizer)
+and holds for classes of finite VC dimension.}
+\end{essthm}
+
+\begin{essproof}[3]{Insert the empirical risks}{erm:thm:uniform}
+Write $\Risk(\hat f_n)-\Risk(f_\Hs)$ as
+$[\Risk(\hat f_n)-\ERisk(\hat f_n)]+[\ERisk(\hat f_n)-\ERisk(f_\Hs)]
++[\ERisk(f_\Hs)-\Risk(f_\Hs)]$. The middle bracket is $\le0$ because
+$\hat f_n$ minimizes the empirical risk; each of the two others is at
+most $\sup_f\abs{\ERisk(f)-\Risk(f)}$.
+\end{essproof}
+
+\begin{essthm}[3]{Hoeffding's inequality}{erm:sec:uniform}
+Let $Z_1,\dots,Z_n$ be independent random variables with values in
+$[a,b]$ and $\bar Z=\frac1n\sum_iZ_i$. For every $\epsilon>0$,
+\[
+  \Prob\bigl(\bar Z-\E\bar Z\ge\epsilon\bigr)
+  \le e^{-2n\epsilon^2/(b-a)^2},\qquad
+  \Prob\bigl(\abs{\bar Z-\E\bar Z}\ge\epsilon\bigr)
+  \le2\,e^{-2n\epsilon^2/(b-a)^2}
+\]
+(quoted in the book from Boucheron, Lugosi and Massart, Theorem~2.8; the
+two-sided form is the one-sided form applied to the $Z_i$ and to the
+$-Z_i$, followed by the union bound).
+\end{essthm}
+
+\begin{essthm}[3]{Uniform convergence for a finite class}%
+{erm:thm:finite}
+Let $\Hs$ be finite, the loss take values in $[0,1]$, and the sample be
+i.i.d.\ of size $n$. For every $\epsilon>0$,
+\[
+  \Prob\Bigl(\sup_{f\in\Hs}\abs{\ERisk(f)-\Risk(f)}\ge\epsilon\Bigr)
+  \le2\,\abs{\Hs}\,e^{-2n\epsilon^2}.
+\]
+Consequently, for $\delta\in(0,1)$, with probability at least
+$1-\delta$, the empirical risk minimizer $\hat f_n$ satisfies
+\[
+  \Risk(\hat f_n)-\Risk(f_\Hs)\;\le\;
+  2\sqrt{\frac{\log(2\abs{\Hs}/\delta)}{2n}}.
+\]
+\end{essthm}
+
+\begin{essproof}[3]{Hoeffding, then the union bound}{erm:thm:finite}
+The event $\{\sup_f\abs{\ERisk(f)-\Risk(f)}\ge\epsilon\}$ is the union
+over $f\in\Hs$ of the events $\{\abs{\ERisk(f)-\Risk(f)}\ge\epsilon\}$.
+Each $f$ is fixed and its losses lie in $[0,1]$, so Hoeffding bounds
+each probability by $2e^{-2n\epsilon^2}$; the probability of a union is
+at most the sum (the \emph{union bound}), here $\abs{\Hs}$ terms. For
+the second form set $2\abs{\Hs}e^{-2n\epsilon^2}=\delta$, solve for
+$\epsilon$, and apply the bound by twice the uniform deviation.
+\end{essproof}
+
+\begin{essex}[2]{Reading the bound}{erm:sec:uniform}
+With $\abs{\Hs}=1000$ models, $n=10\,000$ examples and $\delta=0.05$,
+$\sqrt{\log(40\,000)/20\,000}\approx0.023$: with probability $95\%$ the
+ERM solution is within $0.046$ of the best model of the class. The size
+of the class enters only through $\log\abs{\Hs}$: a million models
+instead of a thousand merely double the logarithm.
+\end{essex}
+
+\begin{esspitfall}
+\begin{tight}
+  \item The law of large numbers gives $\ERisk(f)\to\Risk(f)$ for each
+        \emph{fixed} $f$; it says nothing about $\hat f_n$, which is
+        chosen after seeing the sample precisely because its empirical
+        risk is small.
+  \item A test set used to choose among models or hyperparameters is no
+        longer a test set: the selected model has been fitted to it too,
+        and its test error is optimistic for the same reason as the
+        training error.
+  \item The trade-off curve describes typical behaviour, not every pair
+        of classes: the approximation error is non-increasing in the
+        class, but the estimation error is not necessarily
+        non-decreasing (\exr{erm:exr:1}).
+  \item The union bound over $\abs{\Hs}$ terms is useless for infinite
+        classes (linear classifiers, neural networks); on a finite
+        sample only the patterns of predictions matter.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{erm:exr:1}: the approximation error is monotone in the
+        class, the estimation error is not (a counterexample).
+  \item \exr{erm:exr:2}: $\frac1{n-p}\norm{y-\hat y}^2$ is unbiased for
+        $\sigma^2$ (degrees of freedom of least squares).
+  \item \exr{erm:exr:3}: bias, variance and expected risk
+        $v(1+\frac1n)$ of the sample-mean predictor (bias--variance on
+        the simplest model).
+  \item \exr{erm:exr:4}: the sample size required by the finite-class
+        bound ($n\ge3.8\times10^5$ for $10^6$ models).
+\end{tight}
+\end{essexercises}

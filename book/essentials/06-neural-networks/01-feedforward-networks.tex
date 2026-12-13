@@ -1,0 +1,271 @@
+% Essentials of the chapter "Feedforward Neural Networks"
+\esschapter{ch:feedforward-networks}{Feedforward Neural Networks}{A
+feedforward network alternates affine maps and a fixed coordinatewise
+nonlinearity. Without the nonlinearity the composition stays affine;
+with it, a hidden layer builds a representation in which the problem
+becomes linear, and one hidden layer can already approximate any
+continuous function, while depth can be exponentially more economical.
+Training minimizes a non-convex empirical risk by mini-batch stochastic
+gradient descent, whose gradients are unbiased.}
+
+\esssection{From linear models to networks}
+
+\begin{essthm}[3]{Stacking linear layers gains nothing}%
+{feedforward-networks:sec:linear}
+For matrices $W_1,W_2$ and vectors $b_1,b_2$ of compatible sizes,
+\[
+  W_2(W_1x+b_1)+b_2=(W_2W_1)x+(W_2b_1+b_2)
+\]
+is again affine: a stack of linear layers is a linear model with a
+factorized matrix. If a middle layer has width $k$, the products
+$W_2W_1$ are exactly the matrices of rank at most $k$ (and at most the
+input and output dimensions); least-squares training of such a network
+to reproduce its input (a linear autoencoder with a bias) learns the
+PCA subspace (\exr{feedforward-networks:exr:5}).
+\end{essthm}
+
+\begin{essex}[3]{XOR: one nonlinearity is enough}%
+{feedforward-networks:sec:linear}
+The points $(0,0)$, $(1,1)$ with label $0$ and $(0,1)$, $(1,0)$ with
+label $1$ cannot be separated by a line: if $w^\top x+b$ were positive
+on the second pair and negative on the first, adding the inequalities
+of each pair would give $w_1+w_2+2b>0$ and $w_1+w_2+2b<0$. With a
+coordinatewise $\mathrm{ReLU}(z)=\max(0,z)$ between two affine maps,
+$f(x)=w^\top\mathrm{ReLU}(Wx+c)+b$ and
+\[
+  W=\begin{bmatrix}1&1\\1&1\end{bmatrix},\quad
+  c=\begin{bmatrix}0\\-1\end{bmatrix},\quad
+  w=\begin{bmatrix}1\\-2\end{bmatrix},\quad b=0,
+\]
+the hidden vector $h=\mathrm{ReLU}(Wx+c)$ is $(0,0)$, $(1,0)$, $(1,0)$,
+$(2,1)$ at $x=(0,0)$, $(0,1)$, $(1,0)$, $(1,1)$, and
+$f(x)=h_1-2h_2=0,1,1,0$: XOR exactly. The hidden layer has
+\emph{learned a representation} (here designed by hand) in which the
+problem is linear.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[name=left, width=4.9cm, height=4.9cm, xmin=-0.4, xmax=1.4,
+  ymin=-0.4, ymax=1.4, xlabel={$x_1$}, ylabel={$x_2$},
+  title={input space}, title style={font=\small}, xtick={0,1},
+  ytick={0,1}, axis on top]
+  \addplot[only marks, mark=*, mark size=3pt, bookaccent]
+    coordinates {(0,0) (1,1)};
+  \addplot[only marks, mark=square*, mark size=3pt, bookexample]
+    coordinates {(0,1) (1,0)};
+\end{axis}
+\begin{axis}[at={(left.east)}, anchor=west, xshift=1.6cm, width=6.2cm,
+  height=4.9cm, xmin=-0.4, xmax=2.4, ymin=-0.4, ymax=1.4,
+  xlabel={$h_1$}, ylabel={$h_2$}, title={hidden space},
+  title style={font=\small}, xtick={0,1,2}, ytick={0,1}, axis on top]
+  \addplot[very thick, bookdef, dashed, domain=-0.4:2.4, samples=2]
+    {(x-0.5)/2};
+  \addplot[only marks, mark=*, mark size=3pt, bookaccent]
+    coordinates {(0,0) (2,1)};
+  \addplot[only marks, mark=square*, mark size=3pt, bookexample]
+    coordinates {(1,0)};
+  \node[font=\scriptsize, anchor=north] at (axis cs:1,-0.05)
+    {$\times2$};
+  \node[font=\scriptsize, bookdef, anchor=west] at (axis cs:-0.3,1.2)
+    {line $h_1-2h_2=\frac12$};
+\end{axis}
+\end{tikzpicture}}{XOR before and after the hidden layer. Discs have
+label $0$, squares label $1$. The two squares are sent to the same
+hidden point $(1,0)$; in the hidden space the dashed line
+$h_1-2h_2=\frac12$ separates the classes (book,
+Figure~\bk{feedforward-networks:fig:xor}).}
+
+\esssection{The multilayer perceptron}
+
+\begin{essdef}[3]{Multilayer perceptron (MLP)}%
+{feedforward-networks:def:mlp}
+Let $n_0=d$ be the input dimension, $n_1,\dots,n_L$ the layer widths
+and $\phi:\R\to\R$ the \emph{activation}, applied coordinatewise. From
+$a^{(0)}=x\in\R^d$, an MLP with $L$ layers computes
+\[
+  z^{(l)}=W^{(l)}a^{(l-1)}+b^{(l)},\qquad
+  a^{(l)}=\phi\bigl(z^{(l)}\bigr),\qquad l=1,\dots,L,
+\]
+with $W^{(l)}\in\R^{n_l\times n_{l-1}}$ and $b^{(l)}\in\R^{n_l}$. The
+output is $\hat y=a^{(L)}$, where the last activation is usually
+replaced by the identity or by an output unit chosen with the loss
+(sigmoid, softmax). $z^{(l)}$ is the \emph{pre-activation} and
+$a^{(l)}$ the \emph{activation} of layer $l$; layers $1,\dots,L-1$ are
+\emph{hidden}. Each coordinate
+$a^{(l)}_j=\phi(w_j^\top a^{(l-1)}+b_j)$, with $w_j^\top$ the $j$-th
+row of $W^{(l)}$, is a \emph{unit} (neuron): a linear model followed by
+$\phi$.
+\end{essdef}
+
+\begin{essthm}[2]{Number of parameters; row convention}%
+{feedforward-networks:sec:mlp}
+An MLP with widths $n_0,\dots,n_L$ has
+$\sum_{l=1}^L(n_{l-1}+1)n_l$ parameters: $784\to128\to64\to10$ has
+$100\,480+8\,256+650=109\,386$, and $3\to5\to5\to2$ has $62$. In the
+column convention $z=Wa+b$, $W_{jk}$ is the weight from unit $k$ to
+unit $j$. Software stores a mini-batch of $B$ examples as the rows of
+$A\in\R^{B\times n_{l-1}}$ and computes
+$Z=AW^\top+\mathbf 1b^\top$, whose row $i$ is $(Wa_i+b)^\top$: the same
+map, with the same $W$ (PyTorch's \texttt{nn.Linear} stores
+\texttt{weight} with shape $(n_{\mathrm{out}},n_{\mathrm{in}})$).
+\end{essthm}
+
+\esssection{What networks can represent}
+
+\begin{essthm}[3]{Universal approximation}{feedforward-networks:thm:uat}
+Let $\phi:\R\to\R$ be continuous. The functions
+$x\mapsto\sum_{j=1}^Nv_j\phi(w_j^\top x+c_j)$, for all $N$ and all
+$v_j,c_j\in\R$, $w_j\in\R^d$, are dense in $C(K)$ for the uniform norm,
+for every compact $K\subset\R^d$, if and only if $\phi$ is not a
+polynomial (Leshno, Lin, Pinkus and Schocken, 1993; the ``if'' part is
+quoted, not proved in the book).
+\esswords{one hidden layer with any continuous non-polynomial
+activation can approximate any continuous function on a compact set.
+The ``only if'' is easy: with a polynomial $\phi$ of degree $k$, every
+such sum is a polynomial of degree at most $k$, and these form a closed
+proper subspace of $C([0,1]^d)$.}
+\end{essthm}
+
+\begin{essex}[2]{Depth against width: the tent map}%
+{feedforward-networks:sec:uat}
+The tent map
+$\tau(x)=2\,\mathrm{ReLU}(x)-4\,\mathrm{ReLU}(x-\frac12)$ equals $2x$ on
+$[0,\frac12]$ and $2-2x$ on $[\frac12,1]$. Its $k$-fold composition
+$\tau^{\circ k}$ is a sawtooth with $2^{k-1}$ teeth, that is $2^k$
+linear pieces, computed by a network of depth $k$ and width $2$. A
+network with one hidden layer of $N$ ReLU units is piecewise linear in
+one variable with at most $N+1$ pieces, so it needs $N\ge2^k-1$ units
+for the same function.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1,
+    horizontal sep=0.8cm, yticklabels at=edge left},
+  width=4.7cm, height=3.6cm, xmin=0, xmax=1, ymin=0, ymax=1.08,
+  xtick={0,0.5,1}, ytick={0,1}, tick label style={font=\scriptsize},
+  title style={font=\small}, xlabel={$x$},
+  xlabel style={font=\scriptsize}]
+\nextgroupplot[title={$\tau$}]
+  \addplot[very thick, bookaccent] coordinates {(0,0) (0.5,1) (1,0)};
+\nextgroupplot[title={$\tau\circ\tau$}]
+  \addplot[very thick, bookaccent] coordinates
+    {(0,0) (0.25,1) (0.5,0) (0.75,1) (1,0)};
+\nextgroupplot[title={$\tau\circ\tau\circ\tau$}]
+  \addplot[very thick, bookaccent] coordinates
+    {(0,0) (0.125,1) (0.25,0) (0.375,1) (0.5,0) (0.625,1) (0.75,0)
+     (0.875,1) (1,0)};
+\end{groupplot}
+\end{tikzpicture}}{The tent map $\tau$ on $[0,1]$ and its compositions
+$\tau^{\circ2}$ and $\tau^{\circ3}$: $1$, $2$ and $4$ teeth, that is
+$2$, $4$ and $8$ linear pieces. Each composition doubles the number of
+pieces and adds only one layer of two ReLU units (book,
+Figure~\bk{feedforward-networks:fig:tent}).}
+
+\esssection{Training}
+
+\begin{essdef}[3]{Training objective, gradient descent, SGD}%
+{feedforward-networks:sec:training}
+With a network $f_\theta$ of parameters $\theta$, a loss
+$\ell(\hat y,y)$ and training data $(x_1,y_1),\dots,(x_n,y_n)$,
+training minimizes the empirical risk
+\[
+  \ERisk(\theta)=\frac1n\sum_{i=1}^n\ell\bigl(f_\theta(x_i),y_i\bigr),
+\]
+a surrogate for the population risk
+$\Risk(\theta)=\E[\ell(f_\theta(X),Y)]$, not convex in $\theta$. The
+loss is the negative log-likelihood of an output distribution: the
+squared error $\frac12\norm{\hat y-y}^2$ for a Gaussian output, the
+cross-entropy $-\sum_ky_k\log\hat y_k$ with a softmax output for
+classification. \emph{Gradient descent} iterates
+$\theta_{t+1}=\theta_t-\eta\,\nabla\ERisk(\theta_t)$ with a
+\emph{learning rate} $\eta>0$; each step costs a pass over the $n$
+examples. \emph{Mini-batch SGD} draws a set $\mathcal B$ of $B$ indices
+uniformly and uses
+\[
+  g_{\mathcal B}(\theta)=\frac1B\sum_{i\in\mathcal B}
+  \nabla_\theta\ell\bigl(f_\theta(x_i),y_i\bigr),\qquad
+  \theta_{t+1}=\theta_t-\eta\,g_{\mathcal B_t}(\theta_t).
+\]
+$B=1$ is stochastic gradient descent in the strict sense, $B=n$ is
+gradient descent. One \emph{epoch} is a pass over the training set,
+usually by shuffling the indices once and cutting them into consecutive
+batches.
+\end{essdef}
+
+\begin{essthm}[3]{Mini-batch gradients are unbiased}%
+{feedforward-networks:prop:minibatch}
+Let $\ell_i(\theta)=\ell(f_\theta(x_i),y_i)$ and $g_{\mathcal B}$ the
+mini-batch gradient of the box above. If the $B$ indices are drawn
+independently and uniformly from $\{1,\dots,n\}$, then
+\[
+  \E[g_{\mathcal B}]=\nabla\ERisk,\qquad
+  \operatorname{Cov}(g_{\mathcal B})=\frac1B\,\Sigma,\qquad
+  \Sigma=\frac1n\sum_{i=1}^n(\nabla\ell_i-\nabla\ERisk)
+  (\nabla\ell_i-\nabla\ERisk)^\top .
+\]
+Without replacement, the covariance is multiplied by
+$\frac{n-B}{n-1}$ (zero for $B=n$: the full batch gives the exact
+gradient).
+\esswords{the noise of the estimate decreases like $1/\sqrt B$ while
+the cost of a step grows like $B$: small batches give many cheap, noisy
+steps.}
+\end{essthm}
+
+\begin{essproof}[2]{An average of independent copies}%
+{feedforward-networks:prop:minibatch}
+For $I$ uniform on $\{1,\dots,n\}$, $\nabla\ell_I$ has mean
+$\frac1n\sum_i\nabla\ell_i=\nabla\ERisk$ and covariance $\Sigma$; the
+average of $B$ independent copies has the same mean and covariance
+$\Sigma/B$. Without replacement, two distinct draws have covariance
+$-\Sigma/(n-1)$, because a sample of size $n$ has a constant sum.
+\end{essproof}
+
+\begin{essmethod}[3]{one epoch of training in PyTorch}
+\begin{steps}
+  \item Put the model in training mode (\texttt{model.train()}; it
+        matters for dropout and batch normalization, and
+        \texttt{model.eval()} switches back to inference).
+  \item For each shuffled mini-batch: reset the gradients
+        (\texttt{opt.zero\_grad()}; they accumulate otherwise).
+  \item Forward pass and loss; the network outputs logits and the
+        softmax is inside \texttt{nn.CrossEntropyLoss}.
+  \item Backpropagation (\texttt{loss.backward()}), then the update
+        $\theta\leftarrow\theta-\eta g$ (\texttt{opt.step()}).
+\end{steps}
+The learning rate (often varied by a \emph{schedule}), the batch size
+and the number of epochs are hyperparameters chosen on a validation
+set.
+\end{essmethod}
+
+\begin{esspitfall}
+\begin{tight}
+  \item The universal approximation theorem is an existence result for
+        one hidden layer: no bound on the width $N$ (which can grow
+        exponentially with $d$), no algorithm to find the weights,
+        nothing about generalization from finitely many examples.
+  \item Kolmogorov's superposition theorem is not a representation
+        theorem for networks: its inner functions are highly irregular
+        and not of the form $\phi(w^\top x+c)$ with a fixed $\phi$.
+  \item An MLP with identity activation and many parameters is still a
+        linear model ($62$ parameters against $8$ for $3\to2$).
+  \item Row $j$ of $W^{(l)}$ holds the \emph{incoming} weights of unit
+        $j$; in the row convention the layer is $AW^\top$, not $AW$.
+  \item Forgetting \texttt{zero\_grad()} sums the gradients of
+        successive batches.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{feedforward-networks:exr:1}: counting parameters; an MLP
+        with identity activation is a linear model.
+  \item \exr{feedforward-networks:exr:2}: a two-unit ReLU network for
+        the equivalence function (reuse the XOR hidden layer).
+  \item \exr{feedforward-networks:exr:3}: the tent map and its $2^k$
+        linear pieces, by induction.
+  \item \exr{feedforward-networks:exr:4}: the variance of a sample mean
+        without replacement (finite-population factor).
+  \item \exr{feedforward-networks:exr:5}: products $W_2W_1$ and rank;
+        the linear autoencoder learns PCA.
+\end{tight}
+\end{essexercises}

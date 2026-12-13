@@ -1,0 +1,319 @@
+% Essentials of the chapter "Activation Functions and Initialization"
+\esschapter{ch:activation-functions}{Activation Functions and
+Initialization}{Any continuous non-polynomial activation is expressive
+enough; what distinguishes the usual choices is the derivative $\phi'$,
+which multiplies the backward signal at every layer. A product of many
+factors below or above $1$ makes gradients vanish or explode; saturating
+activations make it worse, ReLU units can die, and the scale of the
+random initial weights ($2/n_{\mathrm{in}}$ for ReLU,
+$1/n_{\mathrm{in}}$ for tanh) decides whether signals keep their scale
+with depth.}
+
+\esssection{A catalogue}
+
+\begin{essthm}[2]{What an activation should do}%
+{activation-functions:sec:properties}
+\begin{tight}
+  \item \emph{Nonlinear}: required; any continuous non-polynomial
+        $\phi$ gives universal approximation, so expressiveness does
+        not separate the usual choices.
+  \item \emph{Differentiable almost everywhere}: a finite number of
+        kinks is harmless (software uses a fixed one-sided value, for
+        ReLU $\phi'(0)=0$).
+  \item \emph{Derivative not too small, not too large}:
+        backpropagation multiplies by $\phi'(z)$ at every layer; this
+        matters most in deep networks.
+  \item \emph{Cheap to compute}.
+\end{tight}
+Monotonicity, boundedness and zero-centring are neither necessary nor
+sufficient (GELU and SiLU are not monotone, ReLU is neither bounded nor
+centred).
+\end{essthm}
+
+\begin{essdef}[3]{The usual activations}%
+{activation-functions:tab:catalogue}
+With $\sigma$ the sigmoid, $\Phi$ and $\varphi$ the standard normal
+distribution function and density, and $\alpha>0$ a constant:
+\begin{center}\small
+\begin{tabular}{lllll}
+\toprule
+& $\phi(z)$ & $\phi'(z)$ & range & $\sup\abs{\phi'}$ \\
+\midrule
+sigmoid & $1/(1+e^{-z})$ & $\sigma(1-\sigma)$ & $(0,1)$ & $\frac14$ \\
+tanh & $\tanh z=2\sigma(2z)-1$ & $1-\tanh^2$ & $(-1,1)$ & $1$ \\
+ReLU & $\max(0,z)$ & $\bbone[z>0]$ & $[0,\infty)$ & $1$ \\
+leaky ReLU & $\max(\alpha z,z)$ & $1$ or $\alpha$ & $\R$ & $1$ \\
+ELU & $z$ ($z>0$) or $\alpha(e^z-1)$ ($z\le0$) & $1$ or $\alpha e^z$
+  & $(-\alpha,\infty)$ & $\max(1,\alpha)$ \\
+softplus & $\log(1+e^z)$ & $\sigma(z)$ & $(0,\infty)$ & $1$ \\
+GELU & $z\Phi(z)$ & $\Phi(z)+z\varphi(z)$ & $[-0.17,\infty)$
+  & $\approx1.13$ \\
+SiLU & $z\sigma(z)$ & $\sigma(z)\bigl(1+z(1-\sigma(z))\bigr)$
+  & $[-0.28,\infty)$ & $\approx1.10$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Sigmoid and tanh are smooth, bounded and \emph{saturating}
+($\phi'(z)\to0$ as $\abs z\to\infty$). ReLU does not saturate for
+$z>0$, and its exact zeros make activations sparse. Leaky ReLU uses a
+small fixed $\alpha$ (for example $0.01$), learned in PReLU. Softplus is
+a smooth ReLU, with $0<\mathrm{softplus}(z)-\mathrm{ReLU}(z)\le\log2$.
+GELU and SiLU (Swish) replace the hard gate of
+$\mathrm{ReLU}(z)=z\cdot\bbone[z>0]$ by a smooth gate; they are smooth,
+slightly negative for $z<0$, not monotone, and close to ReLU for large
+$\abs z$; GELU is the default in transformers.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[name=f, width=6.6cm, height=4.5cm, xmin=-4, xmax=4,
+  ymin=-1.3, ymax=3.2, xlabel={$z$}, title={$\phi(z)$},
+  title style={font=\small}, grid=major, grid style={gray!20},
+  tick label style={font=\scriptsize},
+  legend style={font=\scriptsize, draw=none, fill=none,
+    at={(0.03,0.97)}, anchor=north west}, legend cell align=left]
+  \addplot[very thick, bookaccent, domain=-4:4, samples=81]
+    {1/(1+exp(-x))};
+  \addlegendentry{sigmoid}
+  \addplot[very thick, bookexample, dashed, domain=-4:4, samples=81]
+    {tanh(x)};
+  \addlegendentry{tanh}
+  \addplot[very thick, bookpitfall, domain=-4:4, samples=3]
+    {max(0,x)};
+  \addlegendentry{ReLU}
+  \addplot[very thick, bookdef, densely dotted, domain=-4:4,
+    samples=81] {x/(1+exp(-x))};
+  \addlegendentry{SiLU}
+\end{axis}
+\begin{axis}[at={(f.east)}, anchor=west, xshift=1.1cm, width=6.6cm,
+  height=4.5cm, xmin=-4, xmax=4, ymin=-0.2, ymax=1.2, xlabel={$z$},
+  title={$\phi'(z)$}, title style={font=\small}, grid=major,
+  grid style={gray!20}, tick label style={font=\scriptsize}]
+  \addplot[very thick, bookaccent, domain=-4:4, samples=81]
+    {exp(-x)/(1+exp(-x))^2};
+  \addplot[very thick, bookexample, dashed, domain=-4:4, samples=81]
+    {1-tanh(x)^2};
+  \addplot[very thick, bookpitfall, jump mark left]
+    coordinates {(-4,0) (0,1) (4,1)};
+  \addplot[very thick, bookdef, densely dotted, domain=-4:4,
+    samples=81] {1/(1+exp(-x))*(1+x*(1-1/(1+exp(-x))))};
+\end{axis}
+\end{tikzpicture}}{Four activations (left) and their derivatives
+(right): sigmoid (solid blue), tanh (dashed), ReLU (solid red), SiLU
+(dotted). The sigmoid's derivative never exceeds $\frac14$; tanh's
+reaches $1$ at $0$ only; both vanish for large $\abs z$. ReLU's
+derivative is a step from $0$ to $1$ at $0$. SiLU's derivative slightly
+exceeds $1$ for $z>1.28$ and is negative for $z<-1.28$ (book,
+Figure~\bk{activation-functions:fig:catalogue}).}
+
+\esssection{Saturation, vanishing and exploding gradients}
+
+\begin{essthm}[3]{The product structure of the backward signal}%
+{activation-functions:sec:vanishing}
+In an MLP with $L$ layers, pre-activations $z^{(l)}$, weights
+$W^{(l)}$ and activation $\phi$, backpropagation computes the error
+signals $\delta^{(l)}=\partial\ell/\partial z^{(l)}$ by
+\[
+  \delta^{(l)}=D^{(l)}W^{(l+1)\top}\delta^{(l+1)},\qquad
+  D^{(l)}=\diag\bigl(\phi'(z^{(l)})\bigr),
+\]
+and the gradient for $W^{(l)}$ is $\delta^{(l)}a^{(l-1)\top}$. Hence,
+with operator norms,
+\[
+  \norm{\delta^{(l)}}\le\Bigl(\prod_{k=l}^{L-1}\sup\abs{\phi'}\,
+  \norm{W^{(k+1)}}\Bigr)\norm{\delta^{(L)}} .
+\]
+\esswords{the signal reaching layer $l$ is a product of $L-l$ factors.
+Typically below $1$: it decreases geometrically with depth, the
+\emph{vanishing gradient} problem; typically above $1$: it grows
+geometrically, the \emph{exploding gradient} problem. The first layers
+then learn much more slowly, or more erratically, than the last ones.}
+\end{essthm}
+
+\begin{essex}[3]{The sigmoid over ten layers}%
+{activation-functions:sec:vanishing}
+With $\phi=\sigma$ every factor $\phi'$ is at most $\frac14$, so
+$\norm{\delta^{(l)}}\le4^{-(L-l)}\prod_{k=l}^{L-1}\norm{W^{(k+1)}}\,
+\norm{\delta^{(L)}}$: ten layers contribute a factor
+$4^{-10}\approx10^{-6}$, which the weights would have to compensate.
+This bound holds even when no unit is saturated.
+\end{essex}
+
+\begin{essdef}[3]{Saturation}{activation-functions:sec:vanishing}
+A unit is \emph{saturated} when its pre-activation lies where $\phi$ is
+flat: $\abs z$ large for sigmoid and tanh, $z<0$ for ReLU. Its
+derivative is then nearly $0$ and it transmits almost no gradient,
+either to its incoming weights or to earlier layers. Saturation is a
+property of individual units and inputs; vanishing gradients are a
+property of the product along the depth. Saturation makes vanishing
+worse, and large weights or a poor initialization cause saturation.
+\end{essdef}
+
+\begin{essmethod}[2]{keep gradients usable in a deep network}
+\begin{steps}
+  \item Use a non-saturating activation (ReLU family).
+  \item Initialize so that the factors are near $1$ on average (below).
+  \item Add normalization layers.
+  \item Add residual connections $a^{(l)}=a^{(l-1)}+F(a^{(l-1)})$,
+        whose Jacobian $I+J_F$ does not shrink the signal.
+  \item Against \emph{exploding} gradients only: \emph{gradient
+        clipping}, which rescales the gradient when its norm exceeds a
+        threshold.
+\end{steps}
+\end{essmethod}
+
+\esssection{Zero-centred activations and dead units}
+
+\begin{essthm}[2]{Positive activations confine single-example updates
+to an orthant}{activation-functions:prop:orthant}
+For one example, the gradient of the loss for the incoming weights
+$w_j$ of unit $j$ of layer $l$ is
+$\nabla_{w_j}\ell=\delta_j\,a^{(l-1)}$, with $\delta_j$ the error
+signal of the unit and $a^{(l-1)}$ the activations of the previous
+layer. If these activations are all positive (sigmoid outputs, or the
+non-zero ReLU outputs), all coordinates of the gradient have the sign
+of $\delta_j$: a gradient step on this example increases all the
+weights of $w_j$, or decreases all of them (if $\delta_j\neq0$;
+coordinates $k$ with $a^{(l-1)}_k=0$ are left unchanged).
+\esswords{to move in a direction of mixed signs such as $(+1,-1)$,
+single-example gradient descent must zig-zag between the two allowed
+orthants: the classical argument for zero-mean inputs and activations
+such as tanh.}
+\end{essthm}
+
+\begin{essdef}[3]{Dead ReLU unit}{activation-functions:sec:dead}
+A ReLU unit with weights $w_j$ and bias $b_j$ is \emph{dead} if its
+pre-activation $w_j^\top a+b_j$ is negative for every training input
+$a$. Its output and derivative are then $0$ on all the data, the
+gradients for $w_j$ and $b_j$ vanish on every mini-batch, and gradient
+descent never changes them. In the first layer it stays dead; deeper,
+the training of earlier layers can move its inputs and revive it. Units
+die after a large step pushes $b_j$ very negative or $w_j$ in a
+direction where all inputs give negative values; high learning rates
+make this frequent. Leaky ReLU, ELU, GELU and SiLU cannot die in this
+sense.
+\end{essdef}
+
+\esssection{Initialization}
+
+\begin{essthm}[3]{Variance propagation}{activation-functions:sec:init}
+In layer $l$ of an MLP let
+$z^{(l)}_j=\sum_{k=1}^{n_{l-1}}W_{jk}a^{(l-1)}_k$ (biases initialized
+at $0$), with weights $W_{jk}$ independent, of mean $0$ and variance
+$s^2$, and independent of the activations $a^{(l-1)}$. Then
+$\E[z^{(l)}_j]=0$ and
+\[
+  \Var\bigl(z^{(l)}_j\bigr)=n_{l-1}\,s^2\,m_{l-1},\qquad
+  m_{l-1}=\frac1{n_{l-1}}\sum_{k=1}^{n_{l-1}}
+  \E\bigl[(a^{(l-1)}_k)^2\bigr],
+\]
+the same for all units $j$ of the layer; call it $v_l$.
+\begin{tight}
+  \item \emph{ReLU}, weights with a symmetric distribution:
+        $m_{l-1}=\frac12v_{l-1}$, so $v_l=\frac12n_{l-1}s^2v_{l-1}$ for
+        $l\ge2$, preserved if $s^2=2/n_{l-1}$ (\emph{He}).
+  \item \emph{tanh}: $\tanh z\approx z$ near $0$, so
+        $m_{l-1}\approx v_{l-1}$ for small pre-activations, and
+        $s^2=1/n_{l-1}$ approximately preserves the variance
+        (\emph{LeCun}).
+  \item \emph{Backward pass}: the same computation for $\delta^{(l)}$
+        involves $n_{l+1}$ instead of $n_l$; the compromise
+        $s^2=2/(n_{l-1}+n_l)$ is \emph{Glorot}'s, often with a uniform
+        distribution on $[-\sqrt3s,\sqrt3s]$.
+\end{tight}
+\end{essthm}
+
+\begin{essproof}[2]{Independent centred weights}%
+{activation-functions:sec:init}
+$\E[W_{jk}^2a_k^2]=s^2\E[a_k^2]$, and for $k\neq r$ the cross term
+$\E[W_{jk}W_{jr}a_ka_r]=\E[W_{jk}]\E[W_{jr}]\E[a_ka_r]=0$. For ReLU,
+symmetric weights make each pre-activation $z$ symmetric about $0$, and
+then $\E[\mathrm{ReLU}(z)^2]=\frac12\E[z^2]=\frac12\Var(z)$.
+\end{essproof}
+
+\begin{essex}[2]{Fifty layers}{activation-functions:ex:init}
+$50$ layers of width $n=256$, $1000$ standard Gaussian inputs, Gaussian
+weights of variance $s^2$; standard deviation of the pre-activations for
+one draw of the weights:
+\begin{center}\small
+\begin{tabular}{llcccc}
+\toprule
+activation & $s^2$ & layer 1 & layer 10 & layer 20 & layer 50 \\
+\midrule
+ReLU & $1/n$ & $1.01$ & $0.044$ & $0.0011$ & $1.9\times10^{-8}$ \\
+ReLU & $2/n$ (He) & $1.42$ & $1.41$ & $1.10$ & $0.63$ \\
+tanh & $1/n$ (LeCun) & $1.01$ & $0.23$ & $0.15$ & $0.090$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+With ReLU and $s^2=1/n$ each layer halves the variance: the prediction
+$\sqrt{v_l}=2^{-(l-1)/2}$ gives $0.044$, $0.0014$ and
+$4.2\times10^{-8}$ at layers $10$, $20$, $50$; one draw at width $256$
+fluctuates around it, and the fluctuations accumulate with depth. He's
+initialization keeps the scale. With tanh the scale still decays
+slowly, because $\abs{\tanh z}<\abs z$.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{semilogyaxis}[width=9cm, height=4.2cm, xmin=0, xmax=52,
+  ymin=1e-8, ymax=10, xlabel={layer $l$},
+  ylabel={std of $z^{(l)}$}, tick label style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(1.03,0.5)}, anchor=west},
+  legend cell align=left]
+  \addplot[thick, bookpitfall, domain=1:50, samples=50]
+    {2^(-(x-1)/2)};
+  \addlegendentry{ReLU, $s^2=1/n$: $2^{-(l-1)/2}$}
+  \addplot[only marks, mark=*, mark size=2pt, bookpitfall]
+    coordinates {(1,1.01) (10,0.044) (20,0.0011) (50,1.9e-8)};
+  \addlegendentry{ReLU, $s^2=1/n$, observed}
+  \addplot[only marks, mark=square*, mark size=2pt, bookaccent]
+    coordinates {(1,1.42) (10,1.41) (20,1.10) (50,0.63)};
+  \addlegendentry{ReLU, $s^2=2/n$ (He), observed}
+  \addplot[only marks, mark=triangle*, mark size=2.5pt, bookdef]
+    coordinates {(1,1.01) (10,0.23) (20,0.15) (50,0.090)};
+  \addlegendentry{tanh, $s^2=1/n$, observed}
+\end{semilogyaxis}
+\end{tikzpicture}}{The fifty-layer example on a logarithmic scale: the
+predicted standard deviation $2^{-(l-1)/2}$ for ReLU with $s^2=1/n$
+(red line) and the values observed at layers $1$, $10$, $20$, $50$ (the
+book's table) for ReLU with $s^2=1/n$ (red discs), ReLU with He's
+$s^2=2/n$ (blue squares) and tanh with $s^2=1/n$ (green triangles).}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Never initialize all weights equal: all units of a layer would
+        compute the same function and receive the same gradient forever
+        (the \emph{symmetry} is never broken).
+  \item Gradient clipping bounds the size of a step; it does nothing
+        for gradients that are too small.
+  \item The orthant constraint holds per example only: a mini-batch
+        gradient sums vectors with different signs of $\delta_j$ and is
+        not confined to an orthant. What survives averaging is a
+        conditioning problem (inputs with a large common mean), removed
+        by centring the inputs of every layer; ReLU networks train well
+        despite non-centred activations
+        ($\E[\mathrm{ReLU}(z)]=\frac12\E\abs z>0$).
+  \item A unit switched off for one example is not dead: that is the
+        normal sparsity of ReLU.
+  \item A tanh network and a sigmoid network represent the same
+        functions ($\tanh z=2\sigma(2z)-1$,
+        \exr{activation-functions:exr:2}); they differ in how training
+        behaves.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{activation-functions:exr:1}: $\sigma'=\sigma(1-\sigma)
+        \le\frac14$ and $\tanh'=1-\tanh^2$.
+  \item \exr{activation-functions:exr:2}: $\tanh z=2\sigma(2z)-1$ and
+        the change of parameters between tanh and sigmoid networks.
+  \item \exr{activation-functions:exr:3}: softplus, its derivative and
+        its distance to ReLU.
+  \item \exr{activation-functions:exr:4}: second moment and mean of
+        ReLU of a symmetric variable (the factor $\frac12$ of He's
+        initialization).
+  \item \exr{activation-functions:exr:5}: a unit with
+        $w=(0.5,0.2,0.3)$, $b=-1.2$ on inputs in $[0,1]^3$ is dead
+        ($w^\top a+b\le-0.2$), and weight decay does not revive it.
+\end{tight}
+\end{essexercises}

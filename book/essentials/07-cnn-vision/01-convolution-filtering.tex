@@ -1,0 +1,303 @@
+% Essentials of the chapter "Convolution and Image Filtering"
+\esschapter{ch:convolution-filtering}{Convolution and Image Filtering}{%
+Convolution flips the kernel before sliding it, cross-correlation does
+not; deep-learning ``convolutions'' are cross-correlations. Convolutions
+are exactly the linear maps that commute with translations, which is
+why they are the right operation for images. Derivative filters such as
+Sobel combine a central difference with smoothing; the gradient
+magnitude and direction they give feed the classical edge, corner and
+descriptor methods.}
+
+\esssection{Convolution and cross-correlation}
+
+\begin{essdef}[3]{Convolution and cross-correlation}%
+{convolution-filtering:def:conv}
+Signals are sequences $x:\Z\to\R$, zero outside a finite support. The
+\emph{convolution} and the \emph{cross-correlation} of a signal $x$
+with a kernel $k$ are
+\[
+  (x*k)[n]=\sum_mx[m]\,k[n-m],\qquad\qquad
+  (x\star k)[n]=\sum_mx[m+n]\,k[m].
+\]
+Convolution flips the kernel before sliding it; cross-correlation
+slides it unflipped. With the flipped kernel $\tilde k[m]=k[-m]$,
+$x\star k=x*\tilde k$.
+\end{essdef}
+
+\begin{essthm}[2]{Algebraic properties}%
+{convolution-filtering:prop:algebra}
+Convolution of finitely supported signals is bilinear, commutative
+($x*k=k*x$) and associative ($(x*k)*h=x*(k*h)$), with the unit impulse
+$\delta$ ($\delta[0]=1$, $0$ elsewhere) as neutral element.
+Cross-correlation is bilinear but not commutative:
+$(k\star x)[n]=(x\star k)[-n]$.
+\end{essthm}
+
+\begin{essex}[2]{A short signal}{convolution-filtering:ex:short}
+$x=(x_1,x_2,x_3)$ at positions $1,2,3$ and $k=(k_1,k_2)$ at positions
+$1,2$. The convolution lives on $n=2,\dots,5$:
+$(x*k)=(x_1k_1,\ x_1k_2+x_2k_1,\ x_2k_2+x_3k_1,\ x_3k_2)$; $k_1$ always
+multiplies the later sample, the kernel has been flipped. The
+correlation, on $n=-1,\dots,2$:
+$(x\star k)=(x_1k_2,\ x_1k_1+x_2k_2,\ x_2k_1+x_3k_2,\ x_3k_1)$. With
+numbers (\exr{convolution-filtering:exr:1}): for $x=(1,2,3)$ and
+$k=(1,-1)$ at positions from $0$, $x*k=(1,1,1,-3)$ is the backward
+difference $x[n]-x[n-1]$, and $x\star k=(-1,-1,-1,3)$ is minus the
+forward difference.
+\end{essex}
+
+\begin{essdef}[2]{Matrix form and output sizes}%
+{convolution-filtering:sec:definitions}
+For a fixed kernel $k$, the map $x\mapsto x*k$ is linear, so on finite
+signals it is a matrix. For $x\in\R^3$ and $k=(k_1,k_2)$ the ``full''
+convolution, of length $3+2-1=4$, is
+\[
+  \begin{bmatrix}k_1&0&0\\k_2&k_1&0\\0&k_2&k_1\\0&0&k_2\end{bmatrix}
+  \begin{bmatrix}x_1\\x_2\\x_3\end{bmatrix}.
+\]
+The matrix is \emph{Toeplitz}: constant along its diagonals. For a
+signal of length $N_x$ and a kernel of length $N_k\le N_x$, software
+offers three output sizes: \emph{full} ($N_x+N_k-1$ outputs, every
+overlap), \emph{valid} ($N_x-N_k+1$, only full overlaps) and
+\emph{same} ($N_x$, centred). The transpose of this matrix is the
+matrix of a valid cross-correlation with $k$
+(\exr{convolution-filtering:exr:2}).
+\end{essdef}
+
+\esssection{Shift equivariance}
+
+\begin{essthm}[3]{Convolutions are the linear shift-equivariant maps}%
+{convolution-filtering:thm:lti}
+Let $(\tau_ax)[n]=x[n-a]$ be the translation by $a$. A map $T$ on
+signals is \emph{shift-equivariant} if $T(\tau_ax)=\tau_a(Tx)$ for all
+$x$ and $a$: translating the input translates the output. For every
+kernel $k$, the map $x\mapsto x*k$ is linear and shift-equivariant.
+Conversely, every linear shift-equivariant map $T$ on finitely
+supported signals is a convolution: $Tx=x*h$ with $h=T\delta$, its
+\emph{impulse response} ($\delta$ the unit impulse).
+\esswords{an edge, an eye or a wheel should be detected in the same way
+wherever it appears; a layer that is linear and treats all positions
+alike \emph{must} be a convolution. The same holds for
+cross-correlation, a convolution with a flipped kernel.}
+\end{essthm}
+
+\begin{essproof}[3]{Decompose the signal into impulses}%
+{convolution-filtering:thm:lti}
+Direct part: substitute $m'=m-a$ in
+$\sum_mx[m-a]k[n-m]$. Converse: write $x=\sum_mx[m]\,\tau_m\delta$. By
+linearity and equivariance
+$Tx=\sum_mx[m]\,\tau_m(T\delta)=\sum_mx[m]\,\tau_mh$, whose value at
+$n$ is $\sum_mx[m]h[n-m]=(x*h)[n]$.
+\end{essproof}
+
+\esssection{Images}
+
+\begin{essdef}[3]{Two-dimensional cross-correlation, borders}%
+{convolution-filtering:sec:images}
+A grey-level image is a function $I[i,j]$ of the row $i$ (increasing
+downwards) and the column $j$ (increasing to the right). Its
+cross-correlation with a kernel $K$ indexed by offsets
+$u,v\in\{-r,\dots,r\}$ is
+\[
+  (I\star K)[i,j]=\sum_{u=-r}^r\sum_{v=-r}^rI[i+u,j+v]\,K[u,v],
+\]
+the sum of the products of the kernel with the $(2r+1)\times(2r+1)$
+patch centred at $(i,j)$. Convolution uses $K[-u,-v]$, the kernel
+rotated by $180^\circ$. Near the border the patch leaves the image:
+compute only where it fits (``valid'', the output shrinks by $2r$ in
+each dimension), pad with zeros (the default in networks), replicate
+the border pixels, reflect the image, or wrap it around.
+\end{essdef}
+
+\begin{essthm}[2]{Separable kernels}{convolution-filtering:sec:images}
+If the kernel is an outer product, $K=pq^\top$ with
+$p,q\in\R^{2r+1}$, that is $K[u,v]=p[u]\,q[v]$, then
+$I\star K=(I\star p)\star q^\top$: a column filter followed by a row
+filter. The cost per pixel drops from $(2r+1)^2$ to $2(2r+1)$
+multiplications ($49$ to $14$ for a $7\times7$ kernel). Smoothing
+filters are separable: the box filter $\frac19\mathbf 1\mathbf 1^\top$,
+the binomial filter
+$\frac1{16}(1,2,1)^\top(1,2,1)$, and the Gaussian filters
+$K[u,v]\propto e^{-(u^2+v^2)/(2s^2)}$, which are also isotropic and are
+the standard way to remove noise before differentiating.
+\end{essthm}
+
+\esssection{Image gradients}
+
+\begin{essdef}[3]{Sobel, Prewitt and Scharr kernels}%
+{convolution-filtering:def:sobel}
+Think of the image as samples of a smooth intensity $I(x,y)$, $x$ the
+column and $y$ the row coordinate, with the pixel as unit of length.
+The central difference $\frac12(I[i,j+1]-I[i,j-1])$ approximates
+$\partial I/\partial x$ with an error of second order in the pixel
+spacing. Differences amplify noise, so they are combined with a
+smoothing in the other direction:
+\[
+  S_x=\begin{bmatrix}1\\2\\1\end{bmatrix}
+  \begin{bmatrix}-1&0&1\end{bmatrix}
+  =\begin{bmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{bmatrix},\qquad
+  S_y=S_x^\top
+  =\begin{bmatrix}-1&-2&-1\\0&0&0\\1&2&1\end{bmatrix}.
+\]
+Prewitt uses the smoothing weights $(1,1,1)$, Scharr $(3,10,3)$.
+\end{essdef}
+
+\begin{essthm}[3]{What Sobel computes}{convolution-filtering:prop:sobel}
+On a linear image $I[i,j]=aj+bi+c$ ($i$ the row, $j$ the column), the
+cross-correlations with the Sobel kernels are $I\star S_x=8a$ and
+$I\star S_y=8b$ at every interior pixel: Sobel by cross-correlation
+computes $8\,\partial I/\partial x$ and $8\,\partial I/\partial y$,
+with $y$ pointing down. Prewitt gives $6$ times, Scharr $32$ times the
+derivative. \emph{Convolution} with $S_x$ gives
+$-8\,\partial I/\partial x$.
+\esswords{each row of $S_x$ computes $I[\cdot,j+1]-I[\cdot,j-1]=2a$ and
+the weights $1,2,1$ sum to $4$. The factor is irrelevant for detecting
+edges but matters when the gradient is used quantitatively.}
+\end{essthm}
+
+\begin{essdef}[3]{Gradient magnitude and direction}%
+{convolution-filtering:sec:gradients}
+From the two responses $G_x=I\star S_x$ and $G_y=I\star S_y$ of an
+image $I$ to the Sobel kernels,
+\[
+  G=\sqrt{G_x^2+G_y^2},\qquad
+  \theta=\operatorname{atan2}(G_y,G_x)\in(-180^\circ,180^\circ].
+\]
+$G$ is large on edges; $\theta$ is the direction of steepest increase,
+perpendicular to the edge. The two-argument arctangent distinguishes
+opposite directions, which $\arctan(G_y/G_x)$ cannot, and handles
+$G_x=0$.
+\end{essdef}
+
+\begin{essex}[3]{An edge with a step}{convolution-filtering:ex:sobel}
+A $5\times5$ image, dark ($0$) on the left and bright ($10$) on the
+right, with the boundary one column further left in the bottom two
+rows. Valid cross-correlation gives the $3\times3$ interior:
+\[
+  I=\begin{bmatrix}0&0&0&10&10\\0&0&0&10&10\\0&0&0&10&10\\
+  0&0&10&10&10\\0&0&10&10&10\end{bmatrix},\quad
+  G_x=\begin{bmatrix}0&40&40\\10&40&30\\30&40&10\end{bmatrix},\quad
+  G_y=\begin{bmatrix}0&0&0\\10&20&10\\10&20&10\end{bmatrix}.
+\]
+The vertical part of the edge gives $G_x=40=8\times(10/2)$, a jump of
+$10$ over two pixels; where the boundary steps, $G_y>0$ (brighter
+below). Magnitudes: $44.7$ at the centre of the edge, $14.1$ to $31.6$
+around the step; directions $0^\circ$ in the top row, between
+$18.4^\circ$ and $45^\circ$ below. \texttt{scipy.signal.convolve2d}
+with $S_x$ returns $-G_x$.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}[x=0.8cm, y=0.8cm, >=Stealth]
+  \foreach \i/\j in {0/3,0/4,1/3,1/4,2/3,2/4,3/2,3/3,3/4,4/2,4/3,4/4}
+    \fill[gray!12] (\j,-\i) rectangle ++(1,-1);
+  \foreach \i/\j in {0/0,0/1,0/2,1/0,1/1,1/2,2/0,2/1,2/2,3/0,3/1,
+    4/0,4/1}
+    \fill[gray!70] (\j,-\i) rectangle ++(1,-1);
+  \draw[step=1, gray] (0,0) grid (5,-5);
+  \draw[thick] (0,0) rectangle (5,-5);
+  \draw[thick, bookaccent, dashed] (1,-1) rectangle (4,-4);
+  \foreach \i/\j/\gx/\gy in {1/2/40/0, 1/3/40/0, 2/1/10/10,
+    2/2/40/20, 2/3/30/10, 3/1/30/10, 3/2/40/20, 3/3/10/10}
+    \draw[->, very thick, bookpitfall]
+      ({\j+0.5-0.009*\gx},{-\i-0.5+0.009*\gy})
+      -- ({\j+0.5+0.009*\gx},{-\i-0.5-0.009*\gy});
+  \fill[bookpitfall] (1.5,-1.5) circle (1.5pt);
+  \node[font=\scriptsize] at (2.5,0.35) {columns $j$ ($x$)};
+  \node[font=\scriptsize, rotate=90] at (-0.4,-2.5) {rows $i$ ($y$,
+    down)};
+\end{tikzpicture}}{The image of the example (dark cells $0$, light
+cells $10$) and, inside the dashed blue square of interior pixels, the
+Sobel gradient $(G_x,G_y)$ as a red arrow centred on each pixel, of
+length proportional to the magnitude $G$ (a dot where it is zero). The
+arrows point right, towards the bright side, and tilt downwards near
+the step of the boundary.}
+
+\begin{essdef}[1]{Laplacian, Canny}{convolution-filtering:sec:gradients}
+The Laplacian kernel
+$\begin{bmatrix}0&1&0\\1&-4&1\\0&1&0\end{bmatrix}$ approximates
+$\partial^2I/\partial x^2+\partial^2I/\partial y^2$; edges are its zero
+crossings. It gives $0$ on every image $aj+bi+c$ and $2$ on
+$I[i,j]=j^2$ (\exr{convolution-filtering:exr:3}). The Canny detector
+smooths with a Gaussian, computes $G$ and $\theta$, keeps the local
+maxima of $G$ along $\theta$, and links them with two thresholds.
+\end{essdef}
+
+\esssection{From gradients to features}
+
+\begin{essdef}[2]{Structure tensor and Harris response}%
+{convolution-filtering:sec:features}
+On an edge the gradient has one direction; at a corner, several. The
+\emph{structure tensor} summarizes the gradients $(G_x,G_y)$ in a
+window $\mathcal W$ around a pixel, with weights $w_{ij}$ (often
+Gaussian):
+\[
+  M=\sum_{(i,j)\in\mathcal W}w_{ij}
+  \begin{bmatrix}G_x^2&G_xG_y\\G_xG_y&G_y^2\end{bmatrix}.
+\]
+$M$ is symmetric positive semi-definite; its eigenvalues
+$\lambda_1\ge\lambda_2\ge0$ measure the variation of the image along
+its eigenvectors: both small in a flat region,
+$\lambda_1\gg\lambda_2\approx0$ on an edge, both large at a corner.
+The \emph{Harris response}
+$R=\det M-\kappa(\tr M)^2
+=\lambda_1\lambda_2-\kappa(\lambda_1+\lambda_2)^2$,
+$\kappa\approx0.05$, avoids computing the eigenvalues: large and
+positive at corners, negative on edges.
+\end{essdef}
+
+\begin{essex}[1]{Harris on the step edge}%
+{convolution-filtering:sec:features}
+With all weights $1$ on the $3\times3$ block of the example above
+(\exr{convolution-filtering:exr:4}):
+$M=\begin{bmatrix}8400&2400\\2400&1200\end{bmatrix}$, eigenvalues
+$9127$ and $473$, $R=-2.88\times10^5$. For the top row alone
+$M=\diag(3200,0)$ and $R=-5.12\times10^5$: a pure edge. The bend adds a
+small second eigenvalue, but $R<0$: still an edge, not a corner.
+\end{essex}
+
+\begin{essdef}[1]{HOG and SIFT}{convolution-filtering:sec:features}
+\emph{HOG} (histograms of oriented gradients) divides the image into
+cells (say $8\times8$ pixels), builds in each cell a histogram of the
+directions $\theta$ weighted by the magnitudes $G$, normalizes the
+histograms over overlapping blocks of cells and concatenates them; it
+is robust to small shifts and lighting changes and, with a linear SVM,
+was the standard pedestrian detector before CNNs. \emph{SIFT} detects
+keypoints as extrema of differences of Gaussians across scales and
+describes each by gradient histograms in a rotated local frame
+(invariance to scale and rotation). The first layer of a CNN trained on
+natural images learns, among others, oriented edge detectors similar to
+Sobel kernels.
+\end{essdef}
+
+\begin{esspitfall}
+\begin{tight}
+  \item The ``convolution'' layers of PyTorch, TensorFlow and JAX
+        compute a cross-correlation. For a learned kernel this is
+        harmless; for a hand-designed kernel it is not:
+        \texttt{scipy.signal.convolve2d} flips the kernel,
+        \texttt{correlate2d}, \texttt{cv2.filter2D} and
+        \texttt{torch.nn.functional.conv2d} do not, and the results
+        differ by a sign for antisymmetric kernels such as Sobel.
+  \item Sobel returns $8$ times the derivative, and its $y$ axis points
+        down.
+  \item Zero padding creates artificial edges at the border; reflection
+        does not.
+  \item $\arctan(G_y/G_x)$ confuses opposite directions; use
+        $\operatorname{atan2}$.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{convolution-filtering:exr:1}: a convolution and a
+        correlation by hand; which one is the backward difference.
+  \item \exr{convolution-filtering:exr:2}: the transpose of a full
+        convolution is a valid cross-correlation with the same kernel.
+  \item \exr{convolution-filtering:exr:3}: the factor $32$ of Scharr,
+        and the Laplacian on affine and quadratic images.
+  \item \exr{convolution-filtering:exr:4}: a structure tensor, its
+        eigenvalues and the Harris response.
+  \item \exr{convolution-filtering:exr:5}: the cost of a separable
+        filter ($49$ against $14$ multiplications per pixel).
+\end{tight}
+\end{essexercises}

@@ -1,0 +1,418 @@
+% Essentials of the chapter "Optimization Algorithms for Training"
+\esschapter{ch:optimizers}{Optimization Algorithms for Training}{On a
+quadratic, the largest curvature limits the step of gradient descent
+and the smallest sets its speed: the rate is governed by the condition
+number $\kappa$. Momentum replaces $\kappa$ by $\sqrt\kappa$; adaptive
+methods (AdaGrad, RMSProp, Adam) give each coordinate its own step, and
+AdamW decouples weight decay from that scaling. Schedules use a large
+rate early and a small one late; quasi-Newton methods serve full-batch
+problems of moderate size.}
+
+\esssection{Gradient descent and curvature}
+
+\begin{essdef}[2]{Hessian and critical points}{optimizers:sec:gd}
+For a twice differentiable loss $\ell$, the \emph{Hessian} at $\theta$
+is the symmetric matrix
+$H_{jk}=\partial^2\ell/\partial\theta_j\partial\theta_k$, and
+$\ell(\theta+v)=\ell(\theta)+\nabla\ell(\theta)^\top v
++\frac12v^\top H(\theta)v+o(\norm v^2)$. Its eigenvalues are the
+curvatures along its eigenvectors. At a \emph{critical point}
+($\nabla\ell(\theta)=0$): $H$ positive definite gives a strict local
+minimum, negative definite a strict local maximum, eigenvalues of both
+signs a saddle point; if $H$ is only semi-definite, the second order
+does not decide.
+\end{essdef}
+
+\begin{essdef}[3]{Quadratic model, condition number}{optimizers:sec:gd}
+The \emph{quadratic model} is
+$\ell(\theta)=\frac12(\theta-\theta^*)^\top H(\theta-\theta^*)$ with
+$H$ symmetric, of eigenvalues
+$0<\mu=\lambda_{\min}\le\dots\le\lambda_{\max}=L$. Its \emph{condition
+number} is $\kappa=L/\mu$. Gradient descent with learning rate $\eta$,
+$\theta_{k+1}=\theta_k-\eta H(\theta_k-\theta^*)$, gives for the error
+$e_k=\theta_k-\theta^*$ the recursion $e_{k+1}=(I-\eta H)e_k$: in the
+eigenbasis of $H$, coordinate $i$ is multiplied by $1-\eta\lambda_i$ at
+every step.
+\end{essdef}
+
+\begin{essthm}[3]{Gradient descent on a quadratic}{optimizers:thm:gd}
+On the quadratic model (eigenvalues of $H$ between $\mu>0$ and $L$,
+$\kappa=L/\mu$, error $e_k=\theta_k-\theta^*$), gradient descent with
+learning rate $\eta$ converges for every $e_0$ if and only if
+$0<\eta<2/L$, and
+\[
+  \norm{e_k}\le\rho(\eta)^k\norm{e_0},\qquad
+  \rho(\eta)=\max_i\abs{1-\eta\lambda_i}.
+\]
+The rate is best for $\eta=2/(L+\mu)$, where
+$\rho=\dfrac{L-\mu}{L+\mu}=\dfrac{\kappa-1}{\kappa+1}$.
+\esswords{the step size is limited by the \emph{largest} curvature
+(beyond $2/L$ the steep direction diverges) and the speed by the
+\emph{smallest}: along the flat direction the error is multiplied by
+about $1-2/\kappa$ per step, so about $\kappa/2$ steps divide it by
+$e$. With $\kappa$ large the iterates zig-zag across the steep
+direction while crawling along the flat one.}
+\end{essthm}
+
+\begin{essproof}[2]{Eigenvalues of $I-\eta H$}{optimizers:thm:gd}
+$I-\eta H$ is symmetric with eigenvalues $1-\eta\lambda_i$, so its norm
+is $\rho(\eta)$, and all $\abs{1-\eta\lambda_i}<1$ iff $0<\eta<2/L$.
+Since $\lambda\mapsto\abs{1-\eta\lambda}$ is convex, its maximum on
+$[\mu,L]$ is at an endpoint:
+$\rho(\eta)=\max(1-\eta\mu,\ \eta L-1)$. The first term decreases with
+$\eta$, the second increases; they are equal at $\eta=2/(L+\mu)$.
+\end{essproof}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=0.62\linewidth, height=4.6cm, xmin=0, xmax=0.09,
+  ymin=0, ymax=1.25, xlabel={learning rate $\eta$},
+  ylabel={$\rho(\eta)$}, xtick={0,0.04,0.0769,0.08},
+  xticklabels={$0$,$\frac1L$,,$\frac2L$}, scaled x ticks=false,
+  ytick={0,0.5,1},
+  font=\small, legend style={font=\scriptsize, draw=none,
+  at={(1.03,0.5)}, anchor=west}, legend cell align=left]
+  \addplot[thick, bookdef, domain=0:0.09, samples=2] {abs(1-x)};
+  \addlegendentry{$\abs{1-\eta\mu}$}
+  \addplot[thick, bookexample, domain=0:0.09, samples=181]
+    {abs(1-25*x)};
+  \addlegendentry{$\abs{1-\eta L}$}
+  \addplot[very thick, bookaccent, dashed, domain=0:0.09, samples=181]
+    {max(abs(1-x),abs(1-25*x))};
+  \addlegendentry{$\rho(\eta)$, their maximum}
+  \addplot[gray, dotted] coordinates {(0,1) (0.09,1)};
+  \addplot[only marks, mark=*, bookpitfall] coordinates
+    {(0.0769,0.923)};
+  \node[font=\scriptsize, bookpitfall, anchor=north east] at
+    (axis cs:0.066,0.9) {$\eta=\frac2{L+\mu}$, $\rho=0.92$};
+\end{axis}
+\end{tikzpicture}}{The contraction factor of gradient descent for
+$\mu=1$, $L=25$ (the running example). The green line is the factor of
+the flat direction, the brown one that of the steep direction, the
+dashed blue curve their maximum $\rho(\eta)$. It is smallest at
+$\eta=2/(L+\mu)=2/26$ (red dot, $\rho=24/26\approx0.92$) and reaches
+$1$ at $\eta=2/L$, beyond which the steep direction diverges.}
+
+\begin{essex}[3]{The running example}{optimizers:ex:quadratic}
+$\ell(\theta)=\frac12(\theta_1^2+25\theta_2^2)$: $\mu=1$, $L=25$,
+$\kappa=25$, from $\theta_0=(10,1)$, stopping when the loss is below
+$10^{-6}$ times its initial value $62.5$.
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+method & parameters & steps\\
+\midrule
+gradient descent & $\eta=1/L$ & $167$\\
+gradient descent & $\eta=2/(L+\mu)$ & $87$\\
+heavy ball & $\eta=4/36$, $\beta=4/9$ & $25$\\
+Nesterov & $\eta=1/L$, $\beta=(\sqrt\kappa-1)/(\sqrt\kappa+1)$
+  & $41$\\
+Adam & $\eta=0.1$, $0.3$, $1$ & $266$, $122$, $111$\\
+\bottomrule
+\end{tabular}
+\end{center}
+With $\eta=1/L$, $\theta_2$ is zeroed in one step but $\theta_1$
+shrinks by $0.96$ per step. With $\eta=2/26$ the rate is $0.923$ and
+$\theta_2$ changes sign at every step. With $\eta=2/L=0.08$, $\theta_2$
+oscillates between $1$ and $-1$ forever (\exr{optimizers:exr:1}). On
+this deterministic problem tuned momentum wins; Adam's strength is
+robustness to badly scaled parameters and to the choice of $\eta$ on
+large noisy problems.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=14cm, height=5.6cm, xmin=-1.5, xmax=10.8,
+  ymin=-2.1, ymax=2.1, xlabel={$\theta_1$}, ylabel={$\theta_2$},
+  axis on top, legend style={font=\small, draw=none,
+  at={(0.5,1.03)}, anchor=south}, legend cell align=left,
+  legend columns=3]
+  \foreach \c in {0.5,2,8,25,62.5}{
+    \addplot[gray!40, domain=0:360, samples=90, forget plot]
+      ({sqrt(2*\c)*cos(x)}, {sqrt(2*\c/25)*sin(x)});
+  }
+  \addplot[bookaccent, thick, mark=*, mark size=1pt] coordinates
+  {(10.000,1.000)
+  (9.231,-0.923) (8.521,0.852) (7.865,-0.787) (7.260,0.726)
+  (6.702,-0.670) (6.186,0.619) (5.710,-0.571) (5.271,0.527)
+  (4.866,-0.487) (4.491,0.449) (4.146,-0.415) (3.827,0.383)
+  (3.533,-0.353) (3.261,0.326) (3.010,-0.301) (2.778,0.278)
+  (2.565,-0.256) (2.367,0.237) (2.185,-0.219) (2.017,0.202)
+  (1.862,-0.186) (1.719,0.172) (1.587,-0.159) (1.465,0.146)
+  (1.352,-0.135)};
+  \addlegendentry{gradient descent}
+  \addplot[bookpitfall, thick, mark=square*, mark size=1pt] coordinates
+  {(10.000,1.000) (8.889,-1.778) (7.407,1.926) (5.926,-1.778)
+  (4.609,1.514) (3.512,-1.229) (2.634,0.966) (1.951,-0.741)
+  (1.431,0.559) (1.040,-0.416) (0.751,0.306) (0.540,-0.224)
+  (0.385,0.162) (0.274,-0.116) (0.194,0.083) (0.137,-0.059)
+  (0.096,0.042) (0.068,-0.030) (0.047,0.021) (0.033,-0.015)
+  (0.023,0.010) (0.016,-0.007) (0.011,0.005) (0.008,-0.004)
+  (0.005,0.002) (0.004,-0.002)};
+  \addlegendentry{heavy ball}
+  \addplot[bookdef, thick, mark=triangle*, mark size=1.2pt] coordinates
+  {(10.000,1.000) (9.700,0.700) (9.400,0.407) (9.101,0.132)
+  (8.802,-0.110) (8.505,-0.300) (8.208,-0.424) (7.913,-0.481)
+  (7.619,-0.481) (7.327,-0.434) (7.037,-0.355) (6.750,-0.255)
+  (6.465,-0.144) (6.182,-0.032) (5.903,0.073) (5.627,0.161)
+  (5.355,0.226) (5.087,0.265) (4.823,0.277) (4.563,0.263)
+  (4.309,0.228) (4.059,0.177) (3.814,0.115) (3.575,0.049)
+  (3.342,-0.016) (3.114,-0.074)};
+  \addlegendentry{Adam}
+\end{axis}
+\end{tikzpicture}}{The first $25$ steps on the running example from
+$(10,1)$, with level sets of $\ell$ in grey (book,
+Figure~\bk{optimizers:fig:paths}). Gradient descent (blue, $\eta=2/26$)
+zig-zags and advances slowly; the heavy ball (red, $\eta=4/36$,
+$\beta=4/9$) overshoots but covers the flat direction fast; Adam
+(green, $\eta=0.3$) moves $\theta_1$ by about $\eta$ per step while
+$\theta_2$ overshoots $0$ and oscillates slowly.}
+
+\begin{essthm}[1]{Stochastic gradients}{optimizers:sec:gd}
+With a mini-batch gradient $g=\nabla\ell+\xi$, where the noise $\xi$
+has mean $0$ and covariance $\Sigma/B$ for a batch of size $B$, the
+iterates do not converge to $\theta^*$ with a constant step: they
+fluctuate in a region whose size grows with $\eta$ and with the noise.
+Steps with $\sum_k\eta_k=\infty$ and $\sum_k\eta_k^2<\infty$, such as
+$\eta_k\propto1/k$, give convergence under suitable assumptions
+(Robbins and Monro, quoted in the book).
+\end{essthm}
+
+\esssection{Momentum}
+
+\begin{essdef}[3]{Heavy-ball momentum}{optimizers:sec:momentum}
+Polyak's \emph{heavy-ball} method adds a fraction of the previous
+displacement, with $0\le\beta<1$:
+\[
+  \theta_{k+1}=\theta_k-\eta\nabla\ell(\theta_k)
+  +\beta(\theta_k-\theta_{k-1}).
+\]
+Two forms with a velocity started at $0$ are common:
+\begin{tight}
+  \item PyTorch: $v_{k+1}=\beta v_k+\nabla\ell(\theta_k)$,
+        $\theta_{k+1}=\theta_k-\eta v_{k+1}$;
+  \item classical: $u_{k+1}=\beta u_k-\eta\nabla\ell(\theta_k)$,
+        $\theta_{k+1}=\theta_k+u_{k+1}$.
+\end{tight}
+They give the same iterates for a constant $\eta$ (then
+$u_k=-\eta v_k$) and differ when $\eta$ changes over time. The PyTorch
+velocity is $v_{k+1}=\sum_{i=0}^k\beta^{k-i}\nabla\ell(\theta_i)$:
+components that keep their sign accumulate up to a factor
+$1/(1-\beta)$, components that alternate cancel.
+\end{essdef}
+
+\begin{essthm}[3]{Heavy ball on a quadratic}{optimizers:thm:hb}
+On the quadratic model (eigenvalues of $H$ between $\mu>0$ and $L$,
+$\kappa=L/\mu$), the heavy-ball method with
+\[
+  \eta=\frac4{(\sqrt L+\sqrt\mu)^2},\qquad
+  \beta=\Bigl(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\Bigr)^2
+\]
+has an error that decreases like $k\,r^k$ with
+$r=\sqrt\beta=\dfrac{\sqrt\kappa-1}{\sqrt\kappa+1}$.
+\esswords{the number of steps to divide the error by $e$ goes from
+about $\kappa/2$ to about $\sqrt\kappa/2$: for $\kappa=10^4$, from
+$5000$ to $50$. The guarantee is specific to quadratics: on general
+smooth strongly convex functions the heavy ball with these parameters
+can fail to converge (Lessard, Recht and Packard, quoted).}
+\end{essthm}
+
+\begin{essproof}[2]{A linear recurrence with complex roots}%
+{optimizers:thm:hb}
+In the eigenbasis each coordinate follows
+$x_{k+1}=(1+\beta-\eta\lambda)x_k-\beta x_{k-1}$, with characteristic
+polynomial $r^2-(1+\beta-\eta\lambda)r+\beta$. The product of the roots
+is $\beta$: when the discriminant is $\le0$ both roots have modulus
+$\sqrt\beta$. This holds iff
+$(1-\sqrt\beta)^2\le\eta\lambda\le(1+\sqrt\beta)^2$. Requiring it for
+all $\lambda\in[\mu,L]$ with the smallest possible $\beta$ forces
+$\eta\mu=(1-\sqrt\beta)^2$ and $\eta L=(1+\sqrt\beta)^2$, which give
+the stated $\beta$ and $\eta$.
+\end{essproof}
+
+\begin{essthm}[2]{Nesterov momentum}{optimizers:sec:momentum}
+Nesterov's method evaluates the gradient at the point the momentum is
+about to reach:
+\[
+  v_{k+1}=\beta v_k+\nabla\ell(\theta_k-\eta\beta v_k),\qquad
+  \theta_{k+1}=\theta_k-\eta v_{k+1}.
+\]
+With $\eta=1/L$ and $\beta=(\sqrt\kappa-1)/(\sqrt\kappa+1)$, the loss
+gap decreases like $(1-1/\sqrt\kappa)^k$ for every $L$-smooth,
+$\mu$-strongly convex function, not only quadratics (quoted from
+Nesterov, not proved in the book). In deep learning both forms of
+momentum are used with $\beta\approx0.9$; their benefit there, with
+noisy gradients and a non-convex loss, is empirical.
+\end{essthm}
+
+\esssection{Adaptive learning rates}
+
+In this section operations on vectors are coordinatewise,
+$g_k=\nabla\ell(\theta_k)$ or its mini-batch estimate, and
+$\epsilon\approx10^{-8}$ prevents a division by zero.
+
+\begin{essdef}[2]{AdaGrad and RMSProp}{optimizers:sec:adaptive}
+\emph{AdaGrad} divides by the root of the accumulated squares:
+\[
+  G_k=G_{k-1}+g_k^2,\qquad
+  \theta_{k+1}=\theta_k-\frac\eta{\sqrt{G_k}+\epsilon}\,g_k.
+\]
+Coordinates with rare or small gradients get large steps, which suits
+sparse features; but $G_k$ only grows, so the steps eventually become
+too small for non-convex training. \emph{RMSProp} replaces the sum by
+an exponential moving average, $G_k=\gamma G_{k-1}+(1-\gamma)g_k^2$
+with $\gamma\approx0.9$, so the scale follows recent gradients only.
+\end{essdef}
+
+\begin{essdef}[3]{Adam}{optimizers:sec:adaptive}
+\emph{Adam} combines a moving average of the gradients (momentum) with
+the scaling of RMSProp. With $m_0=v_0=0$,
+\begin{gather*}
+  m_k=\beta_1m_{k-1}+(1-\beta_1)g_k,\qquad
+  v_k=\beta_2v_{k-1}+(1-\beta_2)g_k^2,\\
+  \hat m_k=\frac{m_k}{1-\beta_1^k},\qquad
+  \hat v_k=\frac{v_k}{1-\beta_2^k},\qquad
+  \theta_{k+1}=\theta_k-\eta\,\frac{\hat m_k}{\sqrt{\hat v_k}+\epsilon},
+\end{gather*}
+with defaults $\beta_1=0.9$, $\beta_2=0.999$, $\eta=10^{-3}$. Here
+$v_k$ is the average of the squared gradients, not a velocity.
+\end{essdef}
+
+\begin{essthm}[3]{Bias correction}{optimizers:prop:bias}
+In Adam, if the gradients $g_k$ have a common mean $\bar g$, then
+$\E[m_k]=(1-\beta_1^k)\bar g$, so $\E[\hat m_k]=\bar g$; the same holds
+for $v_k$ and the second moment.
+\esswords{unrolling, $m_k=(1-\beta_1)\sum_{i=1}^k\beta_1^{k-i}g_i$ and
+the weights sum to $1-\beta_1^k$. Without the correction, the averages
+started at $0$ are biased towards $0$ during the first $1/(1-\beta)$
+steps, a thousand steps for $\beta_2=0.999$.}
+\end{essthm}
+
+\begin{essthm}[2]{What Adam does}{optimizers:sec:adaptive}
+At the first step $\hat m_1=g_1$ and $\hat v_1=g_1^2$, so the update is
+$-\eta g_1/(\abs{g_1}+\epsilon)\approx-\eta\sign(g_1)$: every
+coordinate moves by $\eta$, whatever the size of its gradient. Later,
+$\hat m/\sqrt{\hat v}$ is close to $\pm1$ when a coordinate's gradient
+is consistent and small when it fluctuates. For $\epsilon=0$ the update
+is unchanged if every gradient is multiplied by a fixed diagonal matrix
+with positive entries (\exr{optimizers:exr:3}): its step size, not the
+curvature, sets its speed.
+\end{essthm}
+
+\begin{essdef}[2]{AdamW: decoupled weight decay}%
+{optimizers:sec:adaptive}
+Adding the penalty $\frac\lambda2\norm\theta^2$ to the loss puts
+$\lambda\theta$ inside the gradient, where Adam divides it by
+$\sqrt{\hat v}$: coordinates with large gradients are barely
+regularized. \emph{AdamW} applies the decay outside the adaptive step,
+\[
+  \theta_{k+1}=\theta_k-\eta\Bigl(
+  \frac{\hat m_k}{\sqrt{\hat v_k}+\epsilon}+\lambda\theta_k\Bigr),
+\]
+and generalizes better in practice. For plain SGD the two forms
+coincide.
+\end{essdef}
+
+\esssection{Learning-rate schedules}
+
+\begin{essdef}[2]{Common schedules}{optimizers:sec:schedules}
+A schedule $\eta_t$ ($t$ the step or the epoch, $\eta_0$ the initial
+rate, $T$ the total number of steps) combines a large rate early (fast
+progress, and noise that explores) with a small rate late (to settle
+below the noise floor).
+\begin{tight}
+  \item \emph{Step decay}: $\eta_t=\eta_0\gamma^{\lfloor t/s\rfloor}$,
+        for instance divide by $10$ every $s$ epochs.
+  \item \emph{Exponential decay}: $\eta_t=\eta_0\gamma^t$.
+  \item \emph{Cosine}: $\eta_t=\eta_{\min}+\frac12(\eta_0-\eta_{\min})
+        \bigl(1+\cos(\pi t/T)\bigr)$, from $\eta_0$ to $\eta_{\min}$.
+  \item \emph{Linear warm-up}: $\eta_t=\eta_0t/T_w$ for $t\le T_w$, then
+        another schedule; large rates are unstable in the first steps,
+        when the weights and Adam's statistics are far from typical
+        values.
+  \item \emph{One-cycle}: increase from a small rate to a large one,
+        then decrease below the start, over a single cycle.
+\end{tight}
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=9.5cm, height=4.4cm, xmin=0, xmax=100, ymin=0,
+  ymax=1.1, xlabel={step $t$ (\% of training)},
+  ylabel={$\eta_t/\eta_0$}, font=\small,
+  legend style={font=\scriptsize, draw=none, at={(1.02,0.5)},
+  anchor=west}, legend cell align=left]
+  \addplot[very thick, bookaccent, const plot] coordinates
+    {(0,1) (30,0.1) (60,0.01) (90,0.001) (100,0.001)};
+  \addlegendentry{step ($\gamma=0.1$, $s=30$)}
+  \addplot[very thick, bookexample, dashed, domain=0:100,
+    samples=101] {0.5*(1+cos(180*x/100))};
+  \addlegendentry{cosine}
+  \addplot[very thick, bookdef, domain=0:100, samples=201]
+    {x<10 ? x/10 : 0.5*(1+cos(180*(x-10)/90))};
+  \addlegendentry{warm-up + cosine}
+\end{axis}
+\end{tikzpicture}}{Three schedules over a training run, as fractions of
+the initial rate (book, Figure~\bk{optimizers:fig:schedules}): step
+decay (blue), cosine with $\eta_{\min}=0$ (dashed brown), and a linear
+warm-up over the first $10\%$ followed by a cosine (green).}
+
+\esssection{Second-order and quasi-Newton methods}
+
+\begin{essdef}[1]{Secant equation, BFGS, L-BFGS}%
+{optimizers:sec:quasi-newton}
+Newton's step $\theta-H^{-1}\nabla\ell$ converges in one step on a
+quadratic, but the Hessian has $p^2$ entries for $p$ parameters and is
+not positive definite away from a minimum. \emph{Quasi-Newton} methods
+build $B_k\approx H$ from gradients alone. With
+$s_k=\theta_{k+1}-\theta_k$ and
+$y_k=\nabla\ell(\theta_{k+1})-\nabla\ell(\theta_k)$ they impose the
+\emph{secant equation} $B_{k+1}s_k=y_k$, which the Hessian of a
+quadratic satisfies exactly. The BFGS update is
+\[
+  B_{k+1}=B_k+\frac{y_ky_k^\top}{y_k^\top s_k}
+  -\frac{B_ks_ks_k^\top B_k}{s_k^\top B_ks_k},
+\]
+and the step is $-\alpha_kB_k^{-1}\nabla\ell(\theta_k)$ with a line
+search. $B_{k+1}$ stays positive definite as long as the
+\emph{curvature condition} $y_k^\top s_k>0$ holds, which a line search
+satisfying the Wolfe conditions guarantees (quoted from Nocedal and
+Wright). \emph{L-BFGS} keeps only the last $m\approx10$ pairs
+$(s_k,y_k)$ and applies $B_k^{-1}$ implicitly in $O(mp)$ operations.
+\end{essdef}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Away from a critical point the Hessian says nothing about
+        minima, maxima or saddles: the gradient term dominates.
+  \item The two velocity forms of momentum are not equivalent when
+        $\eta$ changes: if $\eta$ is divided by $10$, the PyTorch form
+        shrinks the whole step at once, while the classical velocity
+        coasts at the old speed and decays only geometrically
+        (\exr{optimizers:exr:2}).
+  \item The factor $k$ in $k\,r^k$ matters: on the running example the
+        heavy ball needs $25$ steps, not the $18$ that $r^k$ alone
+        suggests.
+  \item Adam can fail to converge even on simple convex problems,
+        because $\hat v$ can decrease and enlarge the steps (Reddi,
+        Kale and Kumar, quoted; AMSGrad keeps $v$ non-decreasing).
+  \item With Adam, an $L^2$ penalty in the loss is not weight decay;
+        use AdamW.
+  \item Quasi-Newton methods need accurate gradients: with mini-batch
+        noise the secant pairs become unreliable, so they are used for
+        full-batch problems of moderate size, not for large networks.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{optimizers:exr:1}: the converging learning rates
+        ($0<\eta<2/L$, an open set) and the iterates at the boundary.
+  \item \exr{optimizers:exr:2}: equivalence of the forms of momentum
+        for a constant $\eta$, and what a change of $\eta$ does.
+  \item \exr{optimizers:exr:3}: the first Adam step and the invariance
+        to a diagonal rescaling of the gradients.
+  \item \exr{optimizers:exr:4}: size of the bias of $v_k$
+        ($\E[v_1]=0.001\,\E[g^2]$; the factor $1-\beta_2^k$ exceeds
+        $0.5$ from $k=693$ and $0.99$ from $k=4603$).
+  \item \exr{optimizers:exr:5}: BFGS satisfies the secant equation and
+        keeps $s_k^\top B_{k+1}s_k=y_k^\top s_k>0$.
+\end{tight}
+\end{essexercises}

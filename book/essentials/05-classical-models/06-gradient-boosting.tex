@@ -1,0 +1,298 @@
+% Essentials of the chapter "Gradient Boosting"
+\esschapter{ch:gradient-boosting}{Gradient Boosting}{Gradient boosting
+is gradient descent on the empirical risk with the prediction function
+itself as the variable. The raw gradient lives on the training points
+only; fitting a regression tree to the negative gradient, the
+pseudo-residuals, extends each step to new inputs. Leaf values come
+from a line search or a Newton step, the step is shrunk, and the number
+of rounds, chosen by early stopping, is the main regularization.}
+
+\esssection{The functional gradient}
+
+\begin{essdef}[3]{Empirical risk as a functional, its derivative}%
+{gradient-boosting:sec:functional}
+Given data $(x_i,y_i)_{i=1}^n$ and a loss $L(y,F)$ differentiable in
+its second argument, the empirical risk
+$\mathcal R[F]=\sum_{i=1}^nL(y_i,F(x_i))$ is a \emph{functional}: its
+variable is the function $F$. Its derivative at $F$ in the direction of
+a function $h$ is
+\[
+  \mathcal R'[F;h]=\lim_{\epsilon\to0}
+  \frac{\mathcal R[F+\epsilon h]-\mathcal R[F]}\epsilon
+  =\sum_{i=1}^ng_i\,h(x_i),\qquad
+  g_i=\frac{\partial L(y_i,F)}{\partial F}\Big|_{F=F(x_i)} .
+\]
+It is linear in $h$ and depends on $h$ only through its values at the
+training points.
+\end{essdef}
+
+\begin{essthm}[2]{The gradient depends on the inner product}%
+{gradient-boosting:sec:functional}
+A gradient is the vector that represents the derivative through an
+inner product, $\mathcal R'[F;h]=\inner{\nabla\mathcal R[F]}h$. For the
+derivative $h\mapsto\sum_ig_ih(x_i)$ of the box above:
+\begin{tight}
+  \item in $L^2(\mu)$, $\inner fg=\int fg\,d\mu$ with $\mu$ an input
+        distribution with a density, there is \emph{no} gradient:
+        changing $h$ at the finitely many $x_i$ changes the derivative
+        but no integral;
+  \item on the training points with $\inner fg=\sum_if(x_i)g(x_i)$, the
+        gradient is the vector $(g_1,\dots,g_n)$ (and
+        $(ng_1,\dots,ng_n)$ with the inner product
+        $\frac1n\sum_if(x_i)g(x_i)$ of $L^2(\hat\mu_n)$);
+  \item in a reproducing kernel Hilbert space with kernel $k$, where
+        $h(x_i)=\inner h{k(x_i,\cdot)}$, the gradient is the function
+        $\sum_ig_i\,k(x_i,\cdot)$, defined everywhere (\emph{kernel
+        boosting}).
+\end{tight}
+\esswords{with the second choice a steepest-descent step,
+$F_{m+1}(x_i)=F_m(x_i)-\rho g_i$, changes $F$ only at the training
+points: it memorizes the training set and says nothing about new
+inputs.}
+\end{essthm}
+
+\begin{essdef}[3]{Pseudo-residuals, restricted direction}%
+{gradient-boosting:sec:functional}
+With $g_i$ the derivative of the loss at the current prediction
+$F(x_i)$, the \emph{pseudo-residuals} are $r_i=-g_i$. Gradient boosting
+takes its descent direction in a class $\Hs$ of simple functions
+(regression trees of a fixed size), as the least-squares fit to the
+pseudo-residuals:
+\[
+  h_m=\argmin_{h\in\Hs}\sum_{i=1}^n\bigl(r_i-h(x_i)\bigr)^2 .
+\]
+If $\Hs$ is a linear space, $h_m$ is the orthogonal projection of the
+negative gradient onto $\Hs$; for trees it is the greedy approximation
+computed by the tree-growing algorithm. In both cases $h_m$ is defined
+on the whole input space: the tree generalizes the gradient to new
+inputs.
+\end{essdef}
+
+\esssection{The algorithm}
+
+\begin{essmethod}[3]{gradient tree boosting
+(book, Definition~\bk{gradient-boosting:def:algorithm})}
+Given data $(x_i,y_i)_{i=1}^n$, a loss $L$, a number of rounds $M$, a
+number of leaves $J$ and a \emph{shrinkage} (learning rate)
+$\nu\in(0,1]$:
+\begin{steps}
+  \item Initialize with the best constant,
+        $F_0=\argmin_c\sum_iL(y_i,c)$.
+  \item For $m=1,\dots,M$:
+  \begin{tight}
+    \item[(a)] compute the pseudo-residuals
+          $r_{im}=-\partial L(y_i,F)/\partial F$ at
+          $F=F_{m-1}(x_i)$;
+    \item[(b)] fit a regression tree with leaves
+          $R_{1m},\dots,R_{Jm}$ to the pairs $(x_i,r_{im})$ by least
+          squares;
+    \item[(c)] in each leaf find the best constant step,
+          $\gamma_{jm}=\argmin_\gamma\sum_{x_i\in R_{jm}}
+          L(y_i,F_{m-1}(x_i)+\gamma)$;
+    \item[(d)] update
+          $F_m(x)=F_{m-1}(x)+\nu\sum_j\gamma_{jm}\bbone[x\in R_{jm}]$.
+  \end{tight}
+\end{steps}
+The tree supplies the cells, the loss decides the values. Shrinkage
+$\nu$ of $0.01$ to $0.1$ with many more trees generalizes markedly
+better than $\nu=1$ (an empirical fact). \emph{Stochastic} gradient
+boosting fits each tree to a random half or so of the data: faster, and
+a regularization.
+\end{essmethod}
+
+\begin{essthm}[3]{Pseudo-residuals of the usual losses}%
+{gradient-boosting:sec:algorithm}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+loss & $L(y,F)$ & pseudo-residual $-\partial L/\partial F$ \\
+\midrule
+squared & $\frac12(y-F)^2$ & $y-F$ \\
+absolute & $\abs{y-F}$ & $\sign(y-F)$ \\
+Huber ($\delta$) & $\frac12(y-F)^2$ if $\abs{y-F}\le\delta$, else
+  $\delta(\abs{y-F}-\frac\delta2)$
+  & $y-F$, clipped to $[-\delta,\delta]$ \\
+logistic, $y\in\{0,1\}$ & $\log(1+e^F)-yF$ & $y-\sigma(F)$ \\
+exponential, $y\in\{\pm1\}$ & $e^{-yF}$ & $ye^{-yF}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Squared loss: the pseudo-residuals are the residuals, and the leaf
+values of step (c) are the leaf means of the residuals. Absolute loss:
+only the signs of the residuals enter the tree and the leaf values are
+medians (robust to outliers in $y$). Logistic loss: $F$ is the log-odds,
+the pseudo-residual is the label minus the predicted probability
+$\sigma(F)$ ($\sigma$ the sigmoid), and
+$F_0=\log\frac{\bar y}{1-\bar y}$. Exponential loss with $\nu=1$ and
+weak learners with values $\pm1$: AdaBoost
+(\exr{gradient-boosting:exr:3}).
+\end{essthm}
+
+\begin{essex}[3]{Three rounds on eight points}%
+{gradient-boosting:ex:rounds}
+Data $x=1,\dots,8$, $y=(1,2,2.5,4,3.5,3,1.5,1)$, squared loss, stumps,
+$\nu=0.5$. $F_0=\bar y=2.3125$, total squared error $8.969$.
+\begin{center}\small
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$m$ & split & leaf values & SSE of $F_m$ \\
+\midrule
+1 & $x\le6.5$ & $0.354,\ -1.062$ & $6.711$ \\
+2 & $x\le2.5$ & $-0.990,\ 0.330$ & $4.752$ \\
+3 & $x\le6.5$ & $0.232,\ -0.696$ & $3.783$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The first residuals are
+$(-1.31,-0.31,0.19,1.69,1.19,0.69,-0.81,-1.31)$. With $\nu=0.5$ each
+tree contributes half its fit: $F_1$ adds $0.177$ for $x\le6.5$ and
+subtracts $0.531$ beyond. The same split can be chosen again, since the
+residuals change.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=10cm, height=4.8cm, xmin=0.5, xmax=8.5, ymin=0.5,
+  ymax=4.3, xlabel={$x$}, ylabel={$y$}, xtick={1,...,8},
+  tick label style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(1.03,0.5)}, anchor=west}]
+  \addplot[only marks, mark=*, mark size=2pt, black] coordinates
+    {(1,1) (2,2) (3,2.5) (4,4) (5,3.5) (6,3) (7,1.5) (8,1)};
+  \addlegendentry{data}
+  \addplot[thin, gray, const plot] coordinates
+    {(0.5,2.3125) (8.5,2.3125)};
+  \addlegendentry{$F_0$}
+  \addplot[thick, dashed, bookexample, const plot] coordinates
+    {(0.5,2.4896) (6.5,1.7812) (8.5,1.7812)};
+  \addlegendentry{$F_1$}
+  \addplot[thick, densely dotted, bookpitfall, const plot] coordinates
+    {(0.5,1.9948) (2.5,2.6545) (6.5,1.9462) (8.5,1.9462)};
+  \addlegendentry{$F_2$}
+  \addplot[very thick, bookaccent, const plot] coordinates
+    {(0.5,2.1108) (2.5,2.7705) (6.5,1.5981) (8.5,1.5981)};
+  \addlegendentry{$F_3$}
+\end{axis}
+\end{tikzpicture}}{The three rounds of the example, computed: the eight
+data points (black discs), the constant $F_0$ (thin grey) and the models
+$F_1$ (dashed), $F_2$ (dotted), $F_3$ (thick solid). The hump is
+approached by alternately cutting its right shoulder (split at $6.5$)
+and its left shoulder (split at $2.5$).}
+
+\esssection{Newton boosting}
+
+\begin{essthm}[3]{Newton boosting: leaf values and split gain}%
+{gradient-boosting:sec:newton}
+Let $g_i$ and $s_i$ be the first and second derivatives of $L(y_i,F)$
+with respect to $F$ at the current prediction $F=F_{m-1}(x_i)$. To
+second order, a new tree $f$ with leaves $R_1,\dots,R_J$ and leaf
+values $w_1,\dots,w_J$ is chosen to minimize
+\[
+  \sum_i\Bigl(g_if(x_i)+\tfrac12s_if(x_i)^2\Bigr)+\tau J
+  +\tfrac\lambda2\sum_jw_j^2
+  =\sum_j\Bigl(G_jw_j+\tfrac12(S_j+\lambda)w_j^2\Bigr)+\tau J,
+\]
+where $\tau\ge0$ penalizes the number of leaves, $\lambda\ge0$ the leaf
+values, $G_j=\sum_{x_i\in R_j}g_i$ and $S_j=\sum_{x_i\in R_j}s_i$. When
+$S_j+\lambda>0$ (true for a convex loss and $\lambda>0$),
+\[
+  w_j^*=-\frac{G_j}{S_j+\lambda},\qquad
+  \text{objective}^*=-\frac12\sum_j\frac{G_j^2}{S_j+\lambda}+\tau J,
+\]
+and splitting a leaf into a left and a right child, with sums
+$G_{\mathrm l},S_{\mathrm l}$ and $G_{\mathrm r},S_{\mathrm r}$, lowers
+the objective by
+\[
+  \mathrm{Gain}=\frac12\Bigl(
+  \frac{G_{\mathrm l}^2}{S_{\mathrm l}+\lambda}
+  +\frac{G_{\mathrm r}^2}{S_{\mathrm r}+\lambda}
+  -\frac{(G_{\mathrm l}+G_{\mathrm r})^2}
+        {S_{\mathrm l}+S_{\mathrm r}+\lambda}\Bigr)-\tau,
+\]
+which replaces the impurity decrease when growing the tree (XGBoost,
+LightGBM).
+\esswords{each leaf value is a Newton step $-G/S$, shrunk by $\lambda$.
+For the squared loss ($s_i=1$) and $\lambda=0$ it is the mean residual;
+for the logistic loss, with $p_i=\sigma(F_{m-1}(x_i))$, $g_i=p_i-y_i$
+and $s_i=p_i(1-p_i)$, it is $\sum(y_i-p_i)/\sum p_i(1-p_i)$.}
+\end{essthm}
+
+\esssection{Convergence and regularization}
+
+\begin{essthm}[2]{Exact functional gradient descent}%
+{gradient-boosting:prop:exact}
+Let the $x_i$ be distinct, $L(y,\cdot)$ be convex and differentiable
+with a $\beta$-Lipschitz derivative, and $0<\rho\le1/\beta$. On the
+vector of values $\mathbf F=(F(x_1),\dots,F(x_n))\in\R^n$, with
+$\mathcal R(\mathbf F)=\sum_iL(y_i,\mathbf F_i)$, the iterates
+$\mathbf F_{m+1}=\mathbf F_m-\rho\,\nabla\mathcal R(\mathbf F_m)$
+satisfy, for every $\mathbf Z\in\R^n$ and every $M\ge1$,
+\[
+  \mathcal R(\mathbf F_M)-\mathcal R(\mathbf Z)
+  \le\frac{\norm{\mathbf F_0-\mathbf Z}^2}{2\rho M} .
+\]
+In particular $\mathcal R(\mathbf F_M)$ decreases to $\inf\mathcal R$.
+The squared loss has $\beta=1$, the logistic loss $\beta=\frac14$; the
+absolute loss (not differentiable) and the exponential loss (no
+Lipschitz derivative) are not covered.
+\end{essthm}
+
+\begin{essproof}[1]{Descent lemma, convexity, telescoping}%
+{gradient-boosting:prop:exact}
+The Lipschitz derivative gives
+$\mathcal R(\mathbf F_{m+1})\le\mathcal R(\mathbf F_m)
+-\frac\rho2\norm{\mathbf g_m}^2$ with
+$\mathbf g_m=\nabla\mathcal R(\mathbf F_m)$; convexity gives
+$\mathcal R(\mathbf F_m)-\mathcal R(\mathbf Z)\le
+\mathbf g_m^\top(\mathbf F_m-\mathbf Z)$. Adding them,
+$\mathcal R(\mathbf F_{m+1})-\mathcal R(\mathbf Z)\le\frac1{2\rho}
+(\norm{\mathbf F_m-\mathbf Z}^2-\norm{\mathbf F_{m+1}-\mathbf Z}^2)$;
+sum over $m<M$ (the right side telescopes) and use that the risk
+decreases.
+\end{essproof}
+
+\begin{essthm}[2]{Early stopping is the regularization}%
+{gradient-boosting:sec:theory}
+Driving the empirical risk to its infimum is not the goal: run to
+convergence, boosting overfits. Stopped early it is \emph{consistent}
+(Zhang and Yu, 2005; quoted, not proved in the book): for a loss of the
+form $\phi(yF)$, base learners of finite VC dimension, restricted step
+sizes $\rho_k$ with $\sum_k\rho_k=\infty$ and $\sum_k\rho_k^2<\infty$,
+and a number of iterations $k_n\to\infty$ whose total step size grows
+slowly enough with $n$, the expected population risk of $F_{k_n}$
+converges to the best one in the span of the base learners. The number
+of rounds $M$ is thus the main regularization parameter, chosen by
+validation, together with $\nu$, the tree size and the subsampling
+rate.
+\esswords{each iteration lowers the bias; shrinkage, subsampling and
+small trees keep the variance in check.}
+\end{essthm}
+
+\begin{esspitfall}
+\begin{tight}
+  \item The tree is fitted to the pseudo-residuals by least squares
+        whatever the loss; the loss enters through the pseudo-residuals
+        and the leaf values of step (c).
+  \item Unlike a random forest, boosting does overfit with too many
+        rounds: monitor a validation loss.
+  \item The convergence rate of exact functional gradient descent does
+        not apply to the algorithm with weak learners, which only
+        approximate the negative gradient; a rate then needs an
+        ``edge'' condition on each $h_m$.
+  \item Newton leaf values need $S_j+\lambda>0$: with $\lambda=0$ a leaf
+        where the second derivatives vanish has no minimum.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{gradient-boosting:exr:1}: the line search of step (c)
+        gives leaf means (squared loss) and leaf medians (absolute
+        loss).
+  \item \exr{gradient-boosting:exr:2}: $g_i$, $s_i$, the Newton leaf
+        value and $F_0$ for the logistic loss.
+  \item \exr{gradient-boosting:exr:3}: gradient boosting with the
+        exponential loss is AdaBoost.
+  \item \exr{gradient-boosting:exr:4}: the first round of the
+        eight-point example by hand (SSE $7.208$ at threshold $2.5$,
+        $5.958$ at $6.5$).
+\end{tight}
+\end{essexercises}

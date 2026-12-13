@@ -130,8 +130,22 @@ nicematrix, witharrows, forest, listings, algorithmicx, cleveref …).
 cd book
 make                       # builds main.pdf (≈ 3 latexmk passes)
 make chapter CH=chapters/07-cnn-vision/04-fully-convolutional   # one chapter only → chapter.pdf
+make essentials            # the Essentials volume → essentials.pdf
 make clean
 ```
+
+### The Essentials volume
+
+`book/essentials.tex` builds a companion volume, *Essentials*: chapter by
+chapter, what to retain from the book (definitions, results, methods, the
+proofs worth knowing as their idea, classic examples, pitfalls, and the
+exercises that train each skill), with a few figures where a picture makes
+a result easier to remember. Each item carries from zero to three stars
+(core, working knowledge, recognise, reference), and each box points to the
+number and page of the corresponding item of the book. The volume reads
+the book's `main.aux`, so build the book first. Its chapter files are in
+`book/essentials/`, one per chapter of the book. The Essentials of Chapters
+10 to 18 and 48 to 62 are still being written.
 
 A GitHub Actions workflow (`.github/workflows/build-book.yml`) builds the PDF
 on every push. Pushing a version tag (`git tag v1.1 && git push origin v1.1`)

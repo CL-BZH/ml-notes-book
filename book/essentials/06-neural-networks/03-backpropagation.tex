@@ -1,0 +1,328 @@
+% Essentials of the chapter "Backpropagation in Multilayer Perceptrons"
+\esschapter{ch:backpropagation}{Backpropagation in Multilayer
+Perceptrons}{Backpropagation is the chain rule organized layer by layer:
+for a scalar loss, gradients travel backwards through transposed
+Jacobians. Three local rules suffice (affine map, coordinatewise
+activation, output unit), and they give the gradient with respect to
+every weight in one backward pass that costs about two forward passes,
+at the price of storing the activations.}
+
+\esssection{Jacobians and the chain rule}
+
+\begin{essdef}[3]{Jacobian, gradient}{backpropagation:sec:chain}
+Vectors are columns. For $f:\R^n\to\R^m$, the \emph{Jacobian} at $x$ is
+the $m\times n$ matrix $J_f(x)=\bigl(\partial f_i/\partial x_k\bigr)$,
+with one row per output and one column per input. It is the matrix of
+the differential: $f(x+v)=f(x)+J_f(x)v+o(\norm v)$. For a scalar function
+$\ell:\R^n\to\R$ the Jacobian is a $1\times n$ row, and the gradient is
+its transpose, the column $\nabla\ell(x)=J_\ell(x)^\top$.
+\end{essdef}
+
+\begin{essthm}[3]{Chain rule}{backpropagation:thm:chain}
+If $f:\R^n\to\R^m$ is differentiable at $x$ and $g:\R^m\to\R^p$ is
+differentiable at $f(x)$, then $g\circ f$ is differentiable at $x$ and
+\[
+  J_{g\circ f}(x)=J_g\bigl(f(x)\bigr)\,J_f(x),\qquad\text{that is}\qquad
+  \frac{\partial(g\circ f)_i}{\partial x_k}
+  =\sum_{j=1}^m\frac{\partial g_i}{\partial y_j}\,
+  \frac{\partial f_j}{\partial x_k}.
+\]
+For a scalar $g=\ell$, transposing gives
+$\nabla(\ell\circ f)(x)=J_f(x)^\top\,\nabla\ell\bigl(f(x)\bigr)$.
+(The proof is in the book's chapter on recurrent networks,
+Theorem~\bk{rnn-bptt:thm:chain}.)
+\esswords{the gradient with respect to the inputs of a map is the
+gradient with respect to its outputs multiplied by the \emph{transposed}
+Jacobian; the sum over $j$ runs over the intermediate variables through
+which $x_k$ influences the result, and matrix multiplication \emph{is}
+that sum.}
+\end{essthm}
+
+\begin{essex}[1]{Developed and matrix forms}{backpropagation:ex:chain}
+Let $f(x,y,z)=(x^2+yz,\ \sin x+e^{yz})$, $g(u,v)=uv$ and $h=g\circ f$.
+Then $J_g=\begin{bmatrix}v&u\end{bmatrix}
+=\begin{bmatrix}f_2&f_1\end{bmatrix}$ and
+\[
+  J_h=\begin{bmatrix}f_2&f_1\end{bmatrix}
+  \begin{bmatrix}2x&z&y\\ \cos x&ze^{yz}&ye^{yz}\end{bmatrix},
+  \qquad\nabla h=J_f^\top\begin{bmatrix}f_2\\f_1\end{bmatrix}.
+\]
+At $(x,y,z)=(0,1,1)$: $f_1=1$, $f_2=e$ and $\nabla h=(1,2e,2e)$
+(\exr{backpropagation:exr:1}).
+\end{essex}
+
+\esssection{Three local rules}
+
+Throughout, $\bar u=\nabla_u\ell$ denotes the gradient of the scalar
+loss $\ell$ with respect to an intermediate quantity $u$; it has the
+shape of $u$.
+
+\begin{essthm}[3]{Through an affine map}{backpropagation:sec:affine}
+Let $y=Wh+b$ with $W\in\R^{m\times n}$, $h\in\R^n$, $b\in\R^m$, and
+suppose that the gradient $\bar y\in\R^m$ of a scalar loss with respect
+to $y$ is known. Then
+\[
+  \bar W=\bar y\,h^\top,\qquad\bar h=W^\top\bar y,\qquad\bar b=\bar y.
+\]
+\esswords{the gradient for $W$ is an \emph{outer product} with the shape
+of $W$: the entry for the weight from unit $k$ to unit $j$ is (gradient
+at the head) $\times$ (activation at the tail). Unit $k$ of $h$ receives
+the gradients of all the units it feeds, weighted by the connecting
+weights: $\bar h_k=\sum_i\bar y_iW_{ik}$.}
+\end{essthm}
+
+\begin{essproof}[3]{Where the outer product comes from}%
+{backpropagation:sec:affine}
+$J_y(h)=W$ and $J_y(b)=I$, so the chain rule gives $\bar h=W^\top\bar y$
+and $\bar b=\bar y$. For $W$: $y_i=\sum_kW_{ik}h_k+b_i$ depends only on
+row $i$ of $W$, with $\partial y_i/\partial W_{ik}=h_k$. Summing over the
+intermediate variables $y_i$,
+$\bar W_{jk}=\sum_i\bar y_i\,\partial y_i/\partial W_{jk}=\bar y_jh_k$,
+since only $y_j$ depends on $W_{jk}$. The three-index array
+$\partial y_i/\partial W_{jk}$ is never stored.
+\end{essproof}
+
+\begin{essthm}[3]{Through a coordinatewise activation}%
+{backpropagation:sec:activation}
+Let $a=\phi(z)$ with $\phi$ applied to each coordinate of $z\in\R^n$,
+and let $\bar a$ be the gradient of a scalar loss with respect to $a$.
+The Jacobian is diagonal, $J_a(z)=\diag\bigl(\phi'(z)\bigr)$, so
+\[
+  \bar z=\diag\bigl(\phi'(z)\bigr)\,\bar a=\bar a\odot\phi'(z),
+\]
+where $\odot$ is the coordinatewise (Hadamard) product. For ReLU,
+$\bar z=\bar a\odot\bbone[z>0]$: the gradient passes through the active
+units and is blocked at the others. For the sigmoid,
+$\phi'(z)=a\odot(1-a)$ is computed from the stored output.
+\end{essthm}
+
+\begin{essthm}[3]{At the output: prediction minus target}%
+{backpropagation:sec:output}
+Let $z$ be the output pre-activation, $\hat y$ the prediction, $y$ the
+target and $\delta=\nabla_z\ell$. In each of the three matched cases
+\begin{tight}
+  \item identity output $\hat y=z$ with the squared error
+        $\ell=\frac12\norm{\hat y-y}^2$,
+  \item sigmoid output $\hat y=\sigma(z)$ with the binary cross-entropy
+        $\ell=-y\log\hat y-(1-y)\log(1-\hat y)$,
+  \item softmax output $\hat y=\softmax(z)$ with the cross-entropy
+        $\ell=-\sum_ky_k\log\hat y_k$ ($y$ one-hot or a probability
+        vector),
+\end{tight}
+the gradient is $\delta=\hat y-y$.
+\esswords{the factor $\hat y(1-\hat y)$ of the sigmoid cancels against
+the derivative of the logarithm, so the gradient does not vanish when
+the output saturates on the wrong side; this is the reason for pairing
+these output units with these losses.}
+\end{essthm}
+
+\esssection{The algorithm}
+
+\begin{essthm}[3]{Backpropagation}{backpropagation:thm:backprop}
+Consider an MLP with $L$ layers: $a^{(0)}=x$,
+$z^{(l)}=W^{(l)}a^{(l-1)}+b^{(l)}$, $a^{(l)}=\phi(z^{(l)})$ for $l<L$,
+$\hat y=a^{(L)}=\psi(z^{(L)})$ with an output unit $\psi$, and a loss
+$\ell(\hat y,y)$. Define the \emph{error signals}
+$\delta^{(l)}=\nabla_{z^{(l)}}\ell\in\R^{n_l}$, $l=1,\dots,L$. Assume
+that $\ell(\cdot,y)$ is differentiable at $\hat y$, that $\psi$ is
+differentiable at $z^{(L)}$, and that $\phi$ is differentiable at every
+coordinate of $z^{(l)}$, $l<L$ (for ReLU: no coordinate of $z^{(l)}$
+equals $0$). Then, for $l=L-1,\dots,1$,
+\[
+  \delta^{(l)}=\bigl(W^{(l+1)\top}\delta^{(l+1)}\bigr)
+  \odot\phi'\bigl(z^{(l)}\bigr),
+\]
+and for $l=1,\dots,L$,
+\[
+  \nabla_{W^{(l)}}\ell=\delta^{(l)}a^{(l-1)\top},\qquad
+  \nabla_{b^{(l)}}\ell=\delta^{(l)}.
+\]
+\end{essthm}
+
+\begin{essproof}[3]{Each quantity acts through a single next one}%
+{backpropagation:thm:backprop}
+The loss depends on $z^{(l)}$ only through $a^{(l)}=\phi(z^{(l)})$, and
+on $a^{(l)}$ only through $z^{(l+1)}=W^{(l+1)}a^{(l)}+b^{(l+1)}$. The
+affine rule gives $\nabla_{a^{(l)}}\ell=W^{(l+1)\top}\delta^{(l+1)}$,
+the activation rule
+$\delta^{(l)}=\nabla_{a^{(l)}}\ell\odot\phi'(z^{(l)})$. The parameters
+$W^{(l)},b^{(l)}$ influence the loss only through $z^{(l)}$, with
+$a^{(l-1)}$ fixed: the affine rule again.
+\end{essproof}
+
+\begin{essmethod}[3]{backpropagation for one example}
+\begin{steps}
+  \item \emph{Forward.} Set $a^{(0)}=x$; for $l=1,\dots,L$ compute and
+        \emph{store} $z^{(l)}=W^{(l)}a^{(l-1)}+b^{(l)}$ and
+        $a^{(l)}=\phi(z^{(l)})$ ($\psi$ for $l=L$).
+  \item \emph{Output.} $\delta^{(L)}=\nabla_{z^{(L)}}\ell$ (for a matched
+        output and loss, $\hat y-y$).
+  \item \emph{Backward.} For $l=L,\dots,1$: set
+        $\nabla_{W^{(l)}}\ell=\delta^{(l)}a^{(l-1)\top}$ and
+        $\nabla_{b^{(l)}}\ell=\delta^{(l)}$; if $l>1$, set
+        $\delta^{(l-1)}=\bigl(W^{(l)\top}\delta^{(l)}\bigr)
+        \odot\phi'(z^{(l-1)})$.
+\end{steps}
+Cost: the forward pass takes $\sum_ln_ln_{l-1}$ multiply-adds; the
+backward pass multiplies by each $W^{(l)\top}$ once and forms each outer
+product once, about twice the forward cost (with equal widths the ratio
+is $(2L-1)/L$, \exr{backpropagation:exr:5}). Finite differences would
+need one forward pass per parameter. The price is memory: all the
+$z^{(l)}$ and $a^{(l)}$ are kept for the backward pass.
+\end{essmethod}
+
+\begin{essex}[3]{A complete pass on a $2\to3\to1$ network}%
+{backpropagation:sec:example}
+ReLU hidden units, sigmoid output, binary cross-entropy, example
+$x=(1,2)$, $y=1$, with
+\[
+  W^{(1)}=\begin{bmatrix}1&-1\\0.5&0.5\\-1&0.5\end{bmatrix},\quad
+  b^{(1)}=\begin{bmatrix}0\\-0.5\\0.5\end{bmatrix},\quad
+  W^{(2)}=\begin{bmatrix}1&-2&0.5\end{bmatrix},\quad b^{(2)}=0.5.
+\]
+\emph{Forward:} $z^{(1)}=(-1,1,0.5)$, $a^{(1)}=(0,1,0.5)$ (the first
+hidden unit is off), $z^{(2)}=-1.25$, $\hat y=\sigma(-1.25)=0.2227$,
+$\ell=-\log\hat y=1.5019$.
+
+\emph{Backward:} $\delta^{(2)}=\hat y-y=-0.7773$;
+$\nabla_{W^{(2)}}\ell=\delta^{(2)}a^{(1)\top}=(0,-0.7773,-0.3886)$;
+$W^{(2)\top}\delta^{(2)}=(-0.7773,1.5546,-0.3886)$, masked by
+$\bbone[z^{(1)}>0]=(0,1,1)$:
+\[
+  \delta^{(1)}=\begin{bmatrix}0\\1.5546\\-0.3886\end{bmatrix},\qquad
+  \nabla_{W^{(1)}}\ell=\delta^{(1)}x^\top
+  =\begin{bmatrix}0&0\\1.5546&3.1092\\-0.3886&-0.7773\end{bmatrix}.
+\]
+\emph{Reading:} the prediction is too low; the weights from the active
+hidden units to the output increase; unit~2 has a negative outgoing
+weight, so its error signal is positive and its incoming weights
+decrease; the inactive unit~1 receives no gradient. Central finite
+differences with $h=10^{-6}$ reproduce every entry to $10^{-9}$; one
+step with $\eta=0.5$ gives $\hat y=0.8855$, $\ell=0.1216$.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}[>=Stealth, font=\scriptsize, x=3.1cm,
+  y=1.25cm, nd/.style={circle, draw=bookaccent, thick,
+  fill=bookaccent!10, minimum size=8mm, inner sep=0pt},
+  off/.style={circle, draw=gray, thick, fill=gray!15,
+  minimum size=8mm, inner sep=0pt}]
+  \node[nd] (x1) at (0,0.6) {$1$};
+  \node[nd] (x2) at (0,-0.6) {$2$};
+  \node[off] (h1) at (1,1.3) {$0$};
+  \node[nd] (h2) at (1,0) {$1$};
+  \node[nd] (h3) at (1,-1.3) {$0.5$};
+  \node[nd] (o) at (2,0) {$0.22$};
+  \foreach \a in {x1,x2} \foreach \b in {h1,h2,h3}
+    \draw[->, gray] (\a) -- (\b);
+  \draw[->, gray] (h1) -- node[above, sloped, black] {$1$} (o);
+  \draw[->, gray] (h2) -- node[above, black] {$-2$} (o);
+  \draw[->, gray] (h3) -- node[below, sloped, black] {$0.5$} (o);
+  \node[left=1mm of x1] {$x_1$};
+  \node[left=1mm of x2] {$x_2$};
+  \node[bookpitfall, right=1mm of h1] {$\delta=0$};
+  \node[bookpitfall, above=0.2mm of h2] {$\delta=1.5546$};
+  \node[bookpitfall, right=1mm of h3] {$\delta=-0.3886$};
+  \node[bookpitfall, right=1mm of o, align=left]
+    {$\delta=\hat y-y$\\$\phantom{\delta}=-0.7773$};
+\end{tikzpicture}}{The worked example. Inside the nodes: the
+activations of the forward pass (the grey hidden unit is off). On the
+edges to the output: the weights $W^{(2)}$. In red: the error signals
+$\delta$ of the backward pass; each hidden $\delta$ is
+$-0.7773$ times the outgoing weight, set to $0$ at the unit that is
+off.}
+
+\esssection{Mini-batches and the row convention}
+
+\begin{essthm}[2]{Batch formulas, examples as rows}%
+{backpropagation:sec:batch}
+For a mini-batch of $B$ examples, store the activations as rows,
+$A^{(l)}\in\R^{B\times n_l}$, and take the mean loss
+$\ell=\frac1B\sum_i\ell_i$. Let
+$\Delta^{(l)}=\partial\ell/\partial Z^{(l)}\in\R^{B\times n_l}$; its
+row $i$ is $\frac1B\delta_i^{(l)\top}$, the error signal of example $i$
+scaled by $\frac1B$. With $\mathbf 1$ the column of $B$ ones:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+& one example (columns) & batch (rows)\\
+\midrule
+forward & $z=Wa+b$ & $Z=AW^\top+\mathbf 1b^\top$\\
+input gradient & $\bar a=W^\top\delta$ & $\bar A=\Delta W$\\
+weight gradient & $\bar W=\delta a^\top$ & $\bar W=\Delta^\top A$\\
+bias gradient & $\bar b=\delta$ & $\bar b=\Delta^\top\mathbf 1$\\
+activation & $\delta=\bar a\odot\phi'(z)$
+  & $\Delta=\bar A\odot\phi'(Z)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+$\Delta^\top A$ is $n_l\times n_{l-1}$, the shape of $W$: a sum of $B$
+outer products computed as one matrix product.
+\end{essthm}
+
+\esssection{Checking gradients and common mistakes}
+
+\begin{essmethod}[2]{check a gradient by finite differences}
+\begin{steps}
+  \item For each parameter $\theta_k$, compute the central difference
+        $g_{\mathrm{num}}=(\ell(\theta+he_k)-\ell(\theta-he_k))/(2h)$;
+        its error is $O(h^2)$, against $O(h)$ for the one-sided
+        difference.
+  \item Compare with the backpropagated value $g$ through the relative
+        error $\abs{g-g_{\mathrm{num}}}/\max(\abs g,
+        \abs{g_{\mathrm{num}}})$.
+  \item In double precision with $h\approx10^{-5}$, values above
+        $10^{-6}$ usually signal a bug. The test is unreliable when an
+        input of a ReLU is within $h$ of $0$, and in single precision.
+\end{steps}
+\end{essmethod}
+
+\begin{essex}[2]{A ReLU on the output}{backpropagation:sec:pitfalls}
+$x=(1,2,3)$, $W^{(1)}=\begin{bmatrix}1&0&-1\\0&1&1\end{bmatrix}$,
+$W^{(2)}=\begin{bmatrix}2&-1\end{bmatrix}$, no biases, ReLU on both
+layers, squared error with target $5$. Then $z^{(1)}=(-2,5)$,
+$a^{(1)}=(0,5)$, $z^{(2)}=-5$, $\hat y=0$. The output ReLU is off, so
+$\delta^{(2)}=(\hat y-y)\cdot\bbone[z^{(2)}>0]=0$ and \emph{all}
+gradients vanish: nothing can be learned from this example. Using
+$\nabla_{\hat y}\ell=-5$ in place of $\delta^{(2)}$ gives the wrong
+value $(0,-25)$ for $\nabla_{W^{(2)}}\ell$. With an identity output
+instead (\exr{backpropagation:exr:4}): $\hat y=-5$, $\ell=50$,
+$\delta^{(2)}=-10$, $\nabla_{W^{(2)}}\ell=(0,-50)$.
+\end{essex}
+
+\begin{esspitfall}
+\begin{tight}
+  \item The weight gradient uses the gradient with respect to the
+        \emph{pre}-activation, $\partial\ell/\partial z$, not
+        $\partial\ell/\partial a$.
+  \item A ReLU, or any activation that can be flat, on a regression
+        output is a poor choice: when it is off, every gradient is zero.
+  \item ReLU is not differentiable at $0$: when a coordinate of
+        $z^{(l)}$ is exactly $0$ the theorem does not apply, and
+        software uses the convention $\phi'(0)=0$.
+  \item Shapes: $\delta a^\top$ written as $a\delta^\top$ has the
+        transposed shape; in the row convention, $A^\top\Delta$ instead
+        of $\Delta^\top A$.
+  \item Mean or sum: with a mean loss every gradient carries $\frac1B$;
+        mixing the two changes the effective learning rate by a factor
+        $B$.
+  \item Frameworks add new gradients to the stored ones; reset them at
+        every step (\texttt{opt.zero\_grad()}).
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{backpropagation:exr:1}: a gradient by the matrix chain
+        rule, checked by direct differentiation.
+  \item \exr{backpropagation:exr:2}: $\nabla_W\frac12\norm{Wh-t}^2
+        =(Wh-t)h^\top$ by a first-order expansion (the outer-product
+        rule, without indices).
+  \item \exr{backpropagation:exr:3}: the worked example with tanh
+        hidden units (every unit now receives a gradient, all signals
+        smaller since $\tanh'<1$ away from $0$).
+  \item \exr{backpropagation:exr:4}: the output-ReLU example with an
+        identity output.
+  \item \exr{backpropagation:exr:5}: counting the multiplications of
+        the two passes, ratio $(2L-1)/L$.
+\end{tight}
+\end{essexercises}

@@ -1,0 +1,378 @@
+% Essentials of the chapter "Surrogate Losses for Classification"
+\esschapter{ch:surrogate-losses}{Surrogate Losses for Classification}{A
+classifier is judged by its error rate but trained on a convex
+\emph{surrogate} of the 0--1 loss, a function of the margin $yf(x)$. The
+substitution is safe when the surrogate is classification-calibrated:
+its minimizer over all functions has the sign of the Bayes classifier,
+and the excess error rate is controlled by the excess surrogate risk
+(linearly for the hinge, through a square root for the logistic loss).
+The logistic, exponential and squared losses also recover the posterior
+probability; the hinge does not. Label smoothing, class weights and the
+focal loss change what the trained probabilities estimate.}
+
+\esssection{The 0--1 loss and the margin}
+
+\begin{essdef}[3]{Margin, margin loss, surrogate risk}%
+{surrogate-losses:sec:margin}
+Two classes are coded $y\in\{-1,+1\}$, and a real-valued score $f(x)$
+predicts the class $\sign f(x)$. The \emph{margin} is
+\[
+  m=yf(x),
+\]
+positive for a correct prediction, negative for a wrong one; its size
+measures confidence. The 0--1 loss is $\bbone[yf(x)\le0]$. A
+\emph{margin loss} is a function $\phi:\R\to[0,\infty)$; the loss of the
+score $f$ on $(x,y)$ is $\phi(yf(x))$, its risk is
+$\Risk_\phi(f)=\E[\phi(Yf(X))]$, with infimum
+$\Risk_\phi^*=\inf_f\Risk_\phi(f)$ over all measurable $f$, and its
+empirical risk on $n$ points is
+$\widehat R_{n,\phi}(f)=\frac1n\sum_{i=1}^n\phi(y_if(x_i))$. A
+\emph{surrogate} is a margin loss that is convex and decreasing near
+$m=0$.
+\end{essdef}
+
+\begin{essex}[3]{The four classical surrogates}%
+{surrogate-losses:sec:margin}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+name & $\phi(m)$ & used by \\
+\midrule
+logistic & $\log_2(1+e^{-m})$ & logistic regression, neural networks \\
+hinge & $\max(0,1-m)$ & support vector machines \\
+exponential & $e^{-m}$ & AdaBoost \\
+squared & $(1-m)^2$ & least-squares classification \\
+\bottomrule
+\end{tabular}
+\end{center}
+With the natural logarithm, the logistic loss is the binary
+cross-entropy: with $P(Y=1\mid x)=\sigma(f(x))$, $\sigma$ the sigmoid,
+the probability of the observed label is $\sigma(yf(x))$ and
+$-\ln\sigma(m)=\ln(1+e^{-m})$. Base $2$ only rescales it and makes it
+pass through $(0,1)$. Each of the four is $\ge\bbone[m\le0]$, so the
+empirical surrogate risk bounds the training error.
+\end{essex}
+
+\begin{essthm}[2]{Why not minimize the 0--1 loss directly}%
+{surrogate-losses:sec:margin}
+The empirical 0--1 risk $\frac1n\sum_i\bbone[y_if_\theta(x_i)\le0]$ of a
+parametric score $f_\theta$ is piecewise constant in $\theta$: it
+changes only when some $f_\theta(x_i)$ crosses zero. Its gradient is
+zero almost everywhere and undefined elsewhere, it says nothing about
+\emph{how} wrong a prediction is, and minimizing it exactly is NP-hard
+even for linear classifiers in general (quoted, not proved in the
+book). A surrogate has an informative gradient, and its empirical risk
+is an average whose mini-batch gradient is an unbiased estimate: for the
+cross-entropy with a sigmoid output and labels $y_i\in\{0,1\}$,
+$\nabla_\theta\widehat R_{n,\phi}(f_\theta)=\frac1n\sum_i
+\bigl(\sigma(f_\theta(x_i))-y_i\bigr)\nabla_\theta f_\theta(x_i)$.
+\end{essthm}
+
+\esssection{What each surrogate estimates}
+
+\begin{essdef}[3]{Conditional surrogate risk}%
+{surrogate-losses:sec:conditional}
+Let $\phi$ be a margin loss, $\eta=\eta(x)=P(Y=1\mid X=x)$ the posterior
+probability at $x$, and $a=f(x)$ the score there. The \emph{conditional
+surrogate risk} is
+\[
+  C_\eta(a)=\eta\,\phi(a)+(1-\eta)\,\phi(-a),\qquad
+  C^*_\eta=\inf_aC_\eta(a).
+\]
+By the pointwise principle (\bk{bayes-decision-theory:thm:pointwise}),
+the surrogate risk is minimized over all functions by minimizing
+$C_{\eta(x)}$ at each $x$.
+\end{essdef}
+
+\begin{essthm}[3]{Minimizers of the four surrogates}%
+{surrogate-losses:sec:conditional}
+For a posterior probability $0<\eta<1$, the conditional surrogate risk
+$C_\eta(a)=\eta\phi(a)+(1-\eta)\phi(-a)$ has the following minimizer
+$a^*(\eta)$ and minimal value $C^*_\eta$:
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+loss & minimizer $a^*(\eta)$ & minimal risk $C^*_\eta$
+  & recovers $\eta$? \\
+\midrule
+logistic ($\ln$) & $\log\frac\eta{1-\eta}$
+  & $-\eta\ln\eta-(1-\eta)\ln(1-\eta)$ & yes: $\eta=\sigma(a^*)$ \\
+exponential & $\frac12\log\frac\eta{1-\eta}$
+  & $2\sqrt{\eta(1-\eta)}$ & yes: $\eta=\sigma(2a^*)$ \\
+squared & $2\eta-1$ & $4\eta(1-\eta)$ & yes: $\eta=(1+a^*)/2$ \\
+hinge & $\sign(2\eta-1)$ & $1-\abs{2\eta-1}$ & no \\
+\bottomrule
+\end{tabular}
+\end{center}
+(At $\eta=\frac12$ every $a\in[-1,1]$ minimizes the hinge risk.) In all
+four cases, for $\eta\neq\frac12$, $a^*(\eta)$ has the sign of
+$2\eta-1$: $\sign a^*$ is the Bayes classifier.
+\esswords{the first three estimate a monotone transformation of the
+posterior, from which $\eta$ can be read back; the hinge loss estimates
+only the Bayes decision, the same for $\eta=0.51$ and $\eta=0.99$. A
+support vector machine outputs no probabilities.}
+\end{essthm}
+
+\begin{essproof}[2]{The logistic row}{surrogate-losses:sec:conditional}
+$\phi(a)=\ln(1+e^{-a})=-\ln\sigma(a)$ has derivative
+$\phi'(a)=-\sigma(-a)$, so, using $\sigma(-a)=1-\sigma(a)$,
+$C'_\eta(a)=-\eta\,\sigma(-a)+(1-\eta)\,\sigma(a)=\sigma(a)-\eta$. It is
+increasing in $a$ and vanishes when $\sigma(a)=\eta$, i.e.\ at
+$a^*=\log\frac\eta{1-\eta}$, where $\phi(a^*)=-\ln\eta$ and
+$\phi(-a^*)=-\ln(1-\eta)$. The three other rows are obtained in the
+same way (\exr{surrogate-losses:exr:1}).
+\end{essproof}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=8.4cm, height=5.6cm, xmin=-2, xmax=2.5, ymin=0,
+  ymax=4.2, xlabel={margin $m=yf(x)$}, ylabel={loss}, grid=major,
+  grid style={gray!15},
+  legend style={font=\footnotesize, draw=none, at={(0.6,0.98)},
+    anchor=north}, legend cell align=left]
+  \addplot[very thick, black, const plot]
+    coordinates {(-2,1) (0,1) (0,0) (2.5,0)};
+  \addlegendentry{0--1}
+  \addplot[very thick, bookaccent, domain=-2:2.5, samples=150]
+    {ln(1+exp(-x))/ln(2)};
+  \addlegendentry{logistic ($\log_2$)}
+  \addplot[very thick, bookexample, dashed, domain=-2:2.5, samples=91]
+    {max(0,1-x)};
+  \addlegendentry{hinge}
+  \addplot[very thick, bookdef, densely dotted, domain=-2:2.5,
+    samples=150] {exp(-x)};
+  \addlegendentry{exponential}
+  \addplot[thick, bookpitfall, dashdotted, domain=-2:2.5, samples=150]
+    {(1-x)^2};
+  \addlegendentry{squared}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=5.6cm, xmin=0, xmax=1, ymin=-3,
+  ymax=3, xlabel={$\eta=P(Y=1\mid x)$}, ylabel={$a^*(\eta)$},
+  grid=major, grid style={gray!15}]
+  \addplot[very thick, bookaccent, domain=0.047:0.953, samples=150]
+    {ln(x/(1-x))};
+  \addplot[very thick, bookdef, densely dotted, domain=0.0025:0.9975,
+    samples=200] {0.5*ln(x/(1-x))};
+  \addplot[thick, bookpitfall, dashdotted, domain=0:1, samples=2]
+    {2*x-1};
+  \addplot[very thick, bookexample, dashed, const plot]
+    coordinates {(0,-1) (0.5,-1) (0.5,1) (1,1)};
+\end{axis}
+\end{tikzpicture}}{Left: the 0--1 loss (black) and four convex
+surrogates as functions of the margin: logistic in base $2$ (blue,
+solid), hinge (orange, dashed), exponential (green, dotted), squared
+(red, dash-dotted). All four pass through $(0,1)$ and lie above the
+0--1 loss; the squared loss also penalizes margins larger than $1$.
+Right: the minimizers $a^*(\eta)$ of the conditional surrogate risk,
+with the same colours. All change sign at $\eta=\frac12$; only the hinge
+forgets the value of $\eta$ (book,
+Figures~\bk{surrogate-losses:fig:losses}
+and~\bk{surrogate-losses:fig:minimizers}).}
+
+\esssection{Calibration and excess-risk bounds}
+
+\begin{essdef}[3]{Classification calibration}%
+{surrogate-losses:sec:calibration}
+A margin loss $\phi$, with conditional risk
+$C_\eta(a)=\eta\phi(a)+(1-\eta)\phi(-a)$ and $C^*_\eta=\inf_aC_\eta(a)$,
+is \emph{classification-calibrated} if for every $\eta\neq\frac12$,
+\[
+  \inf\bigl\{C_\eta(a):a(2\eta-1)\le0\bigr\}>C^*_\eta :
+\]
+scores of the wrong sign are strictly worse than the best score, at
+every $\eta\neq\frac12$.
+\esswords{a wrong sign always costs a definite amount of surrogate risk,
+so approaching the minimal surrogate risk forces the error rate towards
+the Bayes rate.}
+\end{essdef}
+
+\begin{essthm}[3]{Bartlett, Jordan and McAuliffe, 2006}%
+{surrogate-losses:thm:bjm}
+A \emph{convex} margin loss $\phi$ is classification-calibrated if and
+only if it is differentiable at $0$ with $\phi'(0)<0$. If $\phi$ is
+calibrated, there is a non-decreasing function $\psi$ with $\psi(0)=0$
+and $\psi(t)>0$ for $t>0$ such that for every measurable score $f$,
+\[
+  \psi\bigl(\Risk(\sign f)-R^*\bigr)\le\Risk_\phi(f)-\Risk^*_\phi,
+\]
+where $\Risk(\sign f)$ is the error rate of the classifier $\sign f$,
+$R^*$ the Bayes error rate, $\Risk_\phi$ the surrogate risk and
+$\Risk^*_\phi$ its infimum over all measurable scores. (Not proved in
+the book.) The logistic, hinge, exponential and squared losses are
+convex with $\phi'(0)<0$, hence calibrated.
+\end{essthm}
+
+\begin{essthm}[3]{Excess-risk bounds for the hinge and logistic losses}%
+{surrogate-losses:prop:bounds}
+With the same notation, for every measurable score $f$,
+\begin{align*}
+  \text{(hinge)}&\quad\Risk(\sign f)-R^*\le\Risk_\phi(f)-\Risk^*_\phi,\\
+  \text{(logistic, $\ln$)}&\quad\Risk(\sign f)-R^*
+    \le\sqrt{2\bigl(\Risk_\phi(f)-\Risk^*_\phi\bigr)}.
+\end{align*}
+\esswords{driving the surrogate risk to its minimum over all functions
+drives the error rate to the Bayes rate. The excess error of a trained
+classifier is then controlled by the approximation error of the class in
+surrogate risk plus the estimation error of the surrogate; the square
+root means that, for the logistic loss, the error rate may converge more
+slowly than the surrogate risk.}
+\end{essthm}
+
+\begin{essproof}[2]{A wrong sign costs at least $\phi(0)-C^*_\eta$}%
+{surrogate-losses:prop:bounds}
+The excess error is at most $\E[\abs{2\eta(X)-1}\bbone[W]]$, where $W$
+is the event that $f(X)$ is zero or of the wrong sign with
+$\eta(X)\neq\frac12$. Let $\Delta(x)=C_{\eta(x)}(f(x))-C^*_{\eta(x)}$,
+whose mean is the excess surrogate risk. On $W$,
+$C_\eta(a)\ge C_\eta(0)=\phi(0)$: since $\phi$ is non-increasing,
+$C_\eta(a)-C_\eta(-a)=(2\eta-1)(\phi(a)-\phi(-a))\ge0$, and by
+convexity $C_\eta(0)\le\frac12C_\eta(a)+\frac12C_\eta(-a)\le C_\eta(a)$.
+So $\Delta\ge\phi(0)-C^*_\eta$ on $W$. \emph{Hinge}:
+$\phi(0)-C^*_\eta=\abs{2\eta-1}$. \emph{Logistic}:
+$\phi(0)-C^*_\eta=\mathrm{KL}\bigl((\eta,1-\eta)\Vert(\frac12,\frac12)
+\bigr)\ge2(\eta-\frac12)^2$ (two-point Pinsker inequality), so
+$\abs{2\eta-1}\le\sqrt{2\Delta}$; conclude by Jensen's inequality for
+the concave square root.
+\end{essproof}
+
+\begin{essthm}[2]{Several classes}{surrogate-losses:sec:calibration}
+For $K$ classes, a score vector $f=(f_1,\dots,f_K)$ predicts
+$\argmax_kf_k(x)$, and a surrogate is \emph{calibrated} if every
+sequence of score functions whose surrogate risk tends to its infimum
+has an error rate tending to $R^*$.
+\begin{tight}
+  \item The multinomial logistic loss $\log\sum_je^{f_j}-f_y$ is
+        calibrated: with $q=\softmax(f)$ and $\eta$ the vector of
+        posterior probabilities, the excess surrogate risk is
+        $\E[\mathrm{KL}(\eta(X)\Vert q(X))]$, and the excess error is at
+        most the square root of twice the excess surrogate risk (by
+        Pinsker's inequality, quoted, and Jensen's inequality).
+  \item The multiclass hinge losses of Crammer--Singer,
+        $\max(0,1-f_y+\max_{k\neq y}f_k)$, and Weston--Watkins,
+        $\sum_{k\neq y}\max(0,1-f_y+f_k)$, are not calibrated for
+        $K\ge3$, typically when no class has conditional probability
+        above $\frac12$ (quoted from Zhang, and Tewari and Bartlett).
+\end{tight}
+\end{essthm}
+
+\esssection{Proper scoring rules}
+
+\begin{essdef}[3]{Proper scoring rule}{surrogate-losses:sec:proper}
+Let $\eta$ be the distribution of the label $Y$ over $K$ classes. A loss
+$S(q,y)$ of a predicted distribution $q$ is a \emph{proper scoring rule}
+if $q\mapsto\E_{Y\sim\eta}[S(q,Y)]$ is minimized at $q=\eta$, and
+\emph{strictly proper} if $\eta$ is the only minimizer: its population
+minimizer is then the true posterior.
+\begin{tight}
+  \item The \emph{log score} $S(q,y)=-\log q_y$ is strictly proper: its
+        expectation is $H(\eta)+\mathrm{KL}(\eta\Vert q)$.
+  \item The \emph{Brier score} $S(q,y)=\sum_k(q_k-\bbone[k=y])^2$ is
+        strictly proper: its expectation is
+        $\sum_k(q_k-\eta_k)^2+\sum_k\eta_k(1-\eta_k)$, the squared
+        distance to $\eta$ plus an irreducible term.
+  \item The hinge loss, viewed as a loss on scores, is not proper in any
+        sense: its minimizer forgets $\eta$.
+\end{tight}
+\end{essdef}
+
+\begin{essmethod}[2]{check and repair the predicted probabilities}
+\begin{steps}
+  \item On held-out data, compare confidence with accuracy (among
+        predictions of $0.8$, are $80\%$ correct?), for instance with
+        the \emph{expected calibration error}: the average gap between
+        confidence and accuracy over bins of confidence.
+  \item If the model is overconfident, apply \emph{temperature scaling}:
+        divide all logits by one scalar $T>0$, fitted by minimizing the
+        cross-entropy on a validation set.
+  \item The probabilities change but not their ranking, hence not the
+        predicted class.
+\end{steps}
+\end{essmethod}
+
+\esssection{Changing the loss}
+
+\begin{essthm}[3]{What the modified cross-entropies estimate}%
+{surrogate-losses:sec:beyond}
+Let $\eta$ be the true posterior ($\eta\in[0,1]^K$ for $K$ classes,
+$\eta=P(Y=1\mid x)$ in the binary case) and $q^*$ the minimizer of the
+expected loss.
+\begin{tight}
+  \item \emph{Label smoothing}: the one-hot target $e_y$ is replaced by
+        $t=(1-\varepsilon)e_y+\frac\varepsilon K\bbone$ and
+        $-\sum_kt_k\log q_k$ is minimized. Then
+        $q^*=(1-\varepsilon)\,\eta+\frac\varepsilon K\bbone$: the
+        posterior is shrunk towards the uniform distribution by a known
+        amount, the $\argmax$ is unchanged, and the optimal logits stay
+        finite, with $\max_kz_k-\min_kz_k\le
+        \log\frac{1-\varepsilon+\varepsilon/K}{\varepsilon/K}$.
+  \item \emph{Class weights} $w_1,w_0>0$ in the binary cross-entropy,
+        $-w_1y\log q-w_0(1-y)\log(1-q)$:
+        \[
+          q^*=\frac{w_1\eta}{w_1\eta+w_0(1-\eta)},\qquad
+          q^*>\tfrac12\iff\eta>\frac{w_0}{w_0+w_1}.
+        \]
+        Weighting the loss is moving the decision threshold: the
+        cost-sensitive Bayes classifier with costs proportional to the
+        weights ($w_1\propto c_{\mathrm{FN}}$,
+        $w_0\propto c_{\mathrm{FP}}$).
+  \item \emph{Focal loss}: the cross-entropy of the true class is
+        multiplied by $(1-p_y)^\gamma$, $\gamma\ge0$. It is not proper
+        for $\gamma>0$: $q^*$ stays on the same side of $\frac12$ as
+        $\eta$, but is pulled towards $\frac12$.
+\end{tight}
+\esswords{each modification keeps the decision but changes what the
+probabilities mean; label smoothing and class weights can be inverted,
+$\eta=(q^*-\frac\varepsilon K)/(1-\varepsilon)$ for the first.}
+\end{essthm}
+
+\begin{essex}[2]{Numbers}{surrogate-losses:sec:beyond}
+\emph{Label smoothing} with $K=1000$, $\varepsilon=0.1$: the logit gap
+is at most $\log(0.9001/0.0001)=\log9001\approx9.1$
+(\exr{surrogate-losses:exr:3}). \emph{Focal loss}, binary case,
+minimized numerically: for $\eta=0.9$, $q^*=0.774$ for $\gamma=1$,
+$0.694$ for $\gamma=2$ and $0.597$ for $\gamma=5$; for $\eta=0.6$ and
+$\gamma=2$, $q^*=0.538$. The model becomes underconfident by design.
+\end{essex}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Being an upper bound of the 0--1 loss is reassuring but not the
+        point; what matters is where the minimizer of the surrogate risk
+        lies.
+  \item The cross-entropy $-\log p_y$ bounds the 0--1 loss only with the
+        base-$2$ logarithm: $-\ln p_y<1$ for $\frac1e<p_y<\frac12$. The
+        two versions have the same minimizers.
+  \item For $\eta\in\{0,1\}$ the logistic and exponential conditional
+        risks have no minimizer: the best score is infinite.
+  \item The squared margin loss $(1-m)^2$ is calibrated but penalizes
+        confident correct predictions: $\phi(3)=4>\phi(-0.5)=2.25$. The
+        squared hinge $\max(0,1-m)^2$ avoids this and is still
+        calibrated (\exr{surrogate-losses:exr:5}).
+  \item A strictly proper loss gives the right probabilities only in the
+        limit; a large network trained to near-zero training loss is
+        usually overconfident on new data.
+  \item After label smoothing, class weighting or a focal loss, the
+        outputs are no longer estimates of $P(Y\mid X)$ without the
+        corresponding correction.
+  \item The ``probabilities'' attached to a support vector machine are
+        fitted afterwards (Platt scaling).
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{surrogate-losses:exr:1}: minimizers and minimal values of
+        the conditional risk for the exponential, squared and hinge
+        losses.
+  \item \exr{surrogate-losses:exr:2}: the decomposition of the expected
+        Brier score; it is strictly proper.
+  \item \exr{surrogate-losses:exr:3}: the minimizer under label
+        smoothing and the bound on the gap between logits.
+  \item \exr{surrogate-losses:exr:4}: the minimizer of the weighted
+        cross-entropy, and the weights of a cost-sensitive classifier.
+  \item \exr{surrogate-losses:exr:5}: the squared margin loss is
+        calibrated but penalizes some correct predictions; the squared
+        hinge.
+\end{tight}
+\end{essexercises}

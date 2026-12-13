@@ -1,0 +1,320 @@
+% Essentials of the chapter "Fully Convolutional Networks and Upsampling"
+\esschapter{ch:fully-convolutional}{Fully Convolutional Networks and
+Upsampling}{Only fully connected layers fix the input size: a network
+of convolutions, with $1\times1$ convolutions and global pooling in
+place of the classifier, accepts inputs of any size. Dilations enlarge
+the receptive field exponentially without losing resolution. The
+transposed convolution is the transpose of a convolution's matrix, a
+scatter of scaled kernels, and is used as a learned upsampling;
+encoder--decoder networks with skip connections (FCN, U-Net) predict a
+class per pixel.}
+
+\esssection{Removing the fixed input size}
+
+\begin{essmethod}[3]{make a classifier accept inputs of any size}
+\begin{steps}
+  \item Keep the convolutional and pooling layers: the same kernels
+        slide over a small or a large image.
+  \item Replace the fully connected classifier by a $1\times1$
+        convolution, which computes class scores at every position of
+        the last feature map.
+  \item Reduce the score map to one vector by \emph{global average
+        pooling} (or global max pooling): one value per channel
+        whatever the spatial size.
+\end{steps}
+The $1\times1$ convolution followed by averaging equals averaging
+followed by a linear layer: the classifier is a linear model on the
+average feature vector. Each position of the score map is the
+classifier applied to one receptive field. Example (the book's
+\texttt{TinyFCN}, two conv--pool stages then a $1\times1$ convolution
+to $10$ classes): inputs $32\times32$, $57\times91$, $224\times224$
+give score maps $8\times8$, $14\times22$, $56\times56$ and always a
+$10$-vector; the smallest input is $4\times4$.
+\end{essmethod}
+
+\begin{essthm}[2]{Convolutionalization}{fully-convolutional:sec:anysize}
+A fully connected layer acting on a $C\times h\times w$ feature map is
+exactly an $h\times w$ convolution without padding, with as many output
+channels as the layer has units; the following fully connected layers
+become $1\times1$ convolutions. VGG's first fully connected layer, on a
+$512\times7\times7$ map, is a $7\times7$ convolution with $4096$ output
+channels: it produces a $1\times1$ map on a $224\times224$ input and a
+larger map on a larger input. The converted network evaluates the
+classifier at all positions of a sliding window in one pass, sharing
+the computation of overlapping windows.
+\end{essthm}
+
+\esssection{Large receptive fields without downsampling: dilation}
+
+\begin{essthm}[3]{Dilated convolutions}{fully-convolutional:sec:dilation}
+A \emph{dilated} (atrous) convolution with dilation $d$ applies its
+$k\times k$ weights to pixels $d$ apart: a $3\times3$ kernel with $d=2$
+covers $5\times5$ pixels with $9$ weights. With stride $1$, each
+dilated $3\times3$ layer adds $2d$ to the receptive field; with padding
+$p=d$ the spatial size is unchanged. A stack of $L$ layers with
+dilations $1,2,4,\dots,2^{L-1}$ has the receptive field
+\[
+  r_L=1+2\sum_{l=0}^{L-1}2^l=2^{L+1}-1:
+\]
+exponential in the depth, at full resolution and with a number of
+parameters linear in the depth.
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}[x=0.42cm, y=0.9cm, >=Stealth,
+  u/.style={draw=gray, fill=gray!10, minimum size=2.6mm,
+    inner sep=0pt},
+  a/.style={draw=bookaccent, thick, fill=bookaccent!35,
+    minimum size=2.6mm, inner sep=0pt}]
+  \foreach \x in {0,...,14} \node[a] (i\x) at (\x,0) {};
+  \foreach \x in {0,...,14} \node[u] (a\x) at (\x,1) {};
+  \foreach \x in {1,3,...,13} \node[a] (a\x) at (\x,1) {};
+  \foreach \x in {0,...,14} \node[u] (b\x) at (\x,2) {};
+  \foreach \x in {3,7,11} \node[a] (b\x) at (\x,2) {};
+  \foreach \x in {0,...,14} \node[u] (c\x) at (\x,3) {};
+  \node[a, fill=bookpitfall!50, draw=bookpitfall] (c7) at (7,3) {};
+  \foreach \x in {3,7,11} \draw[bookpitfall, thick] (b\x) -- (c7);
+  \foreach \y in {3,7,11} \foreach \dx in {-2,0,2}
+    \draw[bookaccent] (a\the\numexpr\y+\dx\relax) -- (b\y);
+  \foreach \y in {1,3,...,13} \foreach \dx in {-1,0,1}
+    \draw[bookaccent!60] (i\the\numexpr\y+\dx\relax) -- (a\y);
+  \node[font=\scriptsize, anchor=west] at (15,0)
+    {input: all $15$ pixels};
+  \node[font=\scriptsize, anchor=west] at (15,1)
+    {after $d=1$: $7$ units, $2$ apart};
+  \node[font=\scriptsize, anchor=west] at (15,2)
+    {after $d=2$: $3$ units, $4$ apart};
+  \node[font=\scriptsize, anchor=west] at (15,3)
+    {after $d=4$: one unit};
+\end{tikzpicture}}{Three $3$-tap layers with dilations $1,2,4$, along
+one dimension, at full resolution. The red unit of the top layer reads
+three units $4$ apart in the layer below (red lines); each of these
+reads three units $2$ apart, and each of those three neighbouring
+inputs (blue lines). The units that can influence the red one are
+shaded blue: $3$ units spanning $9$ positions, then $7$ units spanning
+$13$, then all $15=2^4-1$ inputs.}
+
+\begin{essex}[2]{A coverage agent for lawns of any size}%
+{fully-convolutional:sec:lawnmower}
+An actor--critic network steers a mower over an $H\times W$ grid lawn;
+its observation has $4$ channels and it outputs $8$ action logits and a
+value. Three ideas make it work for every lawn size.
+\begin{tight}
+  \item \emph{A resolution-preserving trunk}: a $3\times3$ stem and
+        five residual blocks, each with one $3\times3$ convolution of
+        dilation $d$ and one undilated, with padding equal to the
+        dilation; the map stays $H\times W$ with $32$ channels. With
+        $d=1,2,4,8,16$ the receptive field is
+        $r=3+2(1+2+4+8+16)+5\cdot2=75$ cells (each block adds $2d+2$).
+  \item \emph{A policy read at the mower}: the $9$ feature vectors of
+        the mower's cell and its eight neighbours ($9\times32$ numbers)
+        give one logit per move; illegal moves are masked.
+  \item \emph{A value from global pooling}: the mower's features, the
+        mean and the maximum of the features over the lawn, and the
+        number of cells left: $3\times32+1=97$ numbers.
+\end{tight}
+The same $144\,361$ parameters run on a $10\times12$ and on a
+$40\times40$ lawn.
+\end{essex}
+
+\esssection{Upsampling: the transposed convolution}
+
+\begin{essdef}[3]{Transposed convolution}%
+{fully-convolutional:def:transposed}
+A convolution with kernel $w$, stride $s$ and padding $p$ is a linear
+map $y=Cx$. The \emph{transposed convolution} with the same kernel,
+stride and padding is the linear map $C^\top$; it maps the output space
+of $C$ back to its input space. In one dimension, with
+$w=(w_0,w_1,w_2)$, stride $2$ and no padding, from $\R^5$ to $\R^2$:
+\[
+  C=\begin{bmatrix}w_0&w_1&w_2&0&0\\0&0&w_0&w_1&w_2\end{bmatrix},
+  \qquad C^\top\begin{bmatrix}y_0\\y_1\end{bmatrix}
+  =\begin{bmatrix}w_0y_0\\w_1y_0\\w_2y_0+w_0y_1\\w_1y_1\\w_2y_1
+  \end{bmatrix}.
+\]
+\esswords{it is the transpose, values included, not the inverse:
+$C^\top C\ne I$ in general. It is exactly the backward pass of the
+convolution with respect to its input, and frameworks implement both
+with the same routine.}
+\end{essdef}
+
+\begin{essthm}[3]{Three views and the output size}%
+{fully-convolutional:sec:upsampling}
+For a transposed convolution with kernel size $k$, stride $s$ and
+padding $p$ on an input of size $n$:
+\begin{tight}
+  \item \emph{Scatter}: each input value $y_i$ is multiplied by the
+        whole kernel and the result is added into the output at
+        position $si$; overlapping contributions add up; then $p$
+        values are cropped from each end. A convolution \emph{gathers}
+        a window into one value, its transpose \emph{scatters} one
+        value into a window.
+  \item \emph{Zero insertion}: insert $s-1$ zeros between neighbouring
+        input values, pad with $k-1-p$ zeros on each side, and apply an
+        ordinary stride-$1$ cross-correlation with the kernel rotated
+        by $180^\circ$ (hence \emph{fractionally strided convolution}).
+  \item \emph{Output size}:
+        $n_{\mathrm{out}}=(n-1)s-2p+k$ (plus \texttt{output\_padding}),
+        the inverse of the convolution's size formula; since the
+        convolution rounds down, several input sizes map to the same
+        output size and \texttt{output\_padding} selects one.
+\end{tight}
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}[x=1.15cm, y=0.62cm, >=Stealth,
+  font=\small, c/.style={draw=gray, minimum width=1.05cm,
+  minimum height=0.55cm, inner sep=0pt}]
+  \node[c, fill=bookaccent!25] (y0) at (1,3.2) {$1$};
+  \node[c, fill=bookpitfall!25] (y1) at (3,3.2) {$-1$};
+  \node[anchor=east] at (-0.8,3.2) {input $y$};
+  \foreach \x/\v in {0/1,1/2,2/3}
+    \node[c, fill=bookaccent!25] (a\x) at (\x,1.6) {$\v$};
+  \foreach \x/\v in {2/-1,3/-2,4/-3}
+    \node[c, fill=bookpitfall!25] (b\x) at (\x,0.8) {$\v$};
+  \node[anchor=east] at (-0.8,1.6) {$1\cdot w$ at $0$};
+  \node[anchor=east] at (-0.8,0.8) {$-1\cdot w$ at $2$};
+  \foreach \x/\v in {0/1,1/2,2/2,3/-2,4/-3}
+    \node[c, fill=gray!12] (o\x) at (\x,-0.6) {$\v$};
+  \node[anchor=east] at (-0.8,-0.6) {sum: $C^\top y$};
+  \draw[->, bookaccent, thick] (y0) -- (a1);
+  \draw[->, bookpitfall, thick] (y1) -- (3,1.25);
+  \draw[gray] (-0.6,0.1) -- (4.6,0.1);
+\end{tikzpicture}}{The scatter view with $w=(1,2,3)$, stride $2$, no
+padding and $y=(1,-1)$. The first input value scatters $1\cdot w$ at
+position $0$ (blue), the second scatters $-1\cdot w$ at position $2$
+(red); the two overlap at position $2$, where $3-1=2$. The sum is
+$C^\top y=(1,2,2,-2,-3)$, the vector \texttt{conv\_transpose1d}
+returns.}
+
+\begin{essex}[2]{A $2\times2$ map upsampled to $3\times3$}%
+{fully-convolutional:ex:transposed}
+Input $\begin{bmatrix}a&b\\c&d\end{bmatrix}$, kernel
+$W=(w_{uv})_{u,v=1}^3$, stride $2$, padding $1$. Scatter the four
+scaled kernels at offsets $(0,0)$, $(0,2)$, $(2,0)$, $(2,2)$ into a
+$5\times5$ map and crop one row and one column on each side:
+\[
+  \begin{bmatrix}
+    w_{22}a&w_{23}a+w_{21}b&w_{22}b\\
+    w_{32}a+w_{12}c&w_{33}a+w_{31}b+w_{13}c+w_{11}d&w_{32}b+w_{12}d\\
+    w_{22}c&w_{23}c+w_{21}d&w_{22}d
+  \end{bmatrix}.
+\]
+With the kernel $1,\dots,9$ row by row and $(a,b,c,d)=(2,3,5,7)$:
+$\begin{bmatrix}10&24&15\\26&61&38\\25&58&35\end{bmatrix}$. Size check:
+$(2-1)\cdot2-2+3=3$.
+\end{essex}
+
+\begin{essthm}[2]{Checkerboard artefacts}%
+{fully-convolutional:sec:upsampling}
+When the stride does not divide the kernel size, the output positions
+of a transposed convolution receive different numbers of contributions.
+With $k=3$, $s=2$, a constant input and a constant kernel, the interior
+output alternates between $1$, $2$ and $4$ contributions per pixel: a
+checkerboard pattern that training has to cancel and often does not.
+Kernel sizes divisible by the stride ($k=s=2$, or $k=4$, $s=2$, where
+every interior output receives $2$ contributions per dimension) avoid
+the uneven overlap; the alternative is \emph{resize-convolution},
+nearest or bilinear upsampling followed by an ordinary convolution.
+\end{essthm}
+
+\esssection{Semantic segmentation}
+
+\begin{essdef}[3]{Semantic segmentation, FCN, U-Net}%
+{fully-convolutional:sec:segmentation}
+\emph{Semantic segmentation} assigns a class to every pixel. A fully
+convolutional network outputs a map of class scores
+$Z\in\R^{K\times H\times W}$ for $K$ classes, and the loss is the
+cross-entropy summed over the pixels,
+$-\sum_{i,j}\log\softmax(Z[:,i,j])_{y_{ij}}$, with $y_{ij}$ the class
+of pixel $(i,j)$. \emph{FCN} convolutionalizes a classifier, upsamples
+its coarse score map (stride $32$) with transposed convolutions, and
+adds the score maps predicted from earlier, finer layers (strides $16$
+and $8$): \emph{skip connections} that recover the detail lost by
+pooling. \emph{U-Net} makes the idea symmetric: a contracting encoder,
+an expanding decoder with transposed convolutions, and at each
+resolution the encoder's feature map \emph{concatenated} to the
+decoder's. Encoder features say \emph{where}, decoder features say
+\emph{what}.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[>=Stealth, x=1cm, y=0.8cm,
+  lab/.style={font=\scriptsize}]
+  \fill[bookaccent!35] (0,-1) rectangle (0.3,1);
+  \draw[bookaccent!70!black] (0,-1) rectangle (0.3,1);
+  \fill[bookaccent!35] (1.6,-3.0) rectangle (2.0,-1.8);
+  \draw[bookaccent!70!black] (1.6,-3.0) rectangle (2.0,-1.8);
+  \fill[bookaccent!35] (3.6,-4.55) rectangle (4.2,-3.85);
+  \draw[bookaccent!70!black] (3.6,-4.55) rectangle (4.2,-3.85);
+  \fill[bookdef!35] (5.8,-3.0) rectangle (6.2,-1.8);
+  \draw[bookdef!70!black] (5.8,-3.0) rectangle (6.2,-1.8);
+  \fill[bookaccent!35] (6.3,-3.0) rectangle (6.7,-1.8);
+  \draw[bookaccent!70!black] (6.3,-3.0) rectangle (6.7,-1.8);
+  \fill[bookdef!35] (7.8,-1) rectangle (8.1,1);
+  \draw[bookdef!70!black] (7.8,-1) rectangle (8.1,1);
+  \fill[bookaccent!35] (8.2,-1) rectangle (8.5,1);
+  \draw[bookaccent!70!black] (8.2,-1) rectangle (8.5,1);
+  \fill[bookexample!40] (9.6,-1) rectangle (9.9,1);
+  \draw[bookexample!70!black] (9.6,-1) rectangle (9.9,1);
+  \draw[->, thick, bookpitfall] (0.15,-1) -- (1.8,-1.8)
+    node[midway, above right, lab] {pool};
+  \draw[->, thick, bookpitfall] (1.8,-3.0) -- (3.9,-3.85)
+    node[midway, above right, lab] {pool};
+  \draw[->, thick, bookdef] (3.9,-3.85) -- (6.0,-3.0)
+    node[midway, right, lab] {up};
+  \draw[->, thick, bookdef] (6.5,-1.8) -- (7.95,-1)
+    node[midway, right, lab] {up};
+  \draw[->, thick, bookexample, dashed] (0.3,0.5) -- (7.8,0.5)
+    node[midway, above, lab] {copy and concatenate};
+  \draw[->, thick, bookexample, dashed] (2.0,-2.1) -- (5.8,-2.1)
+    node[midway, above, lab] {copy and concatenate};
+  \draw[->, thick] (8.5,0) -- (9.6,0) node[midway, above, lab]
+    {$1\times1$};
+  \node[lab, anchor=east] at (-0.05,0) {$c\times H\times W$};
+  \node[lab, anchor=east] at (1.55,-2.6)
+    {$2c\times\frac H2\times\frac W2$};
+  \node[lab, anchor=east] at (3.55,-4.2)
+    {$4c\times\frac H4\times\frac W4$};
+  \node[lab, anchor=west] at (9.95,0) {$K\times H\times W$};
+\end{tikzpicture}}{A two-level U-Net (book,
+Figure~\bk{fully-convolutional:fig:unet}). Blue: two $3\times3$
+convolutions with ReLU; green: upsampled features (transposed
+convolution, $k=s=2$), concatenated with the copied encoder features
+(dashed arrows); orange: per-pixel class scores. With two poolings the
+input height and width must be multiples of $4$, so that the upsampled
+maps match the encoder maps they are concatenated with.}
+
+\begin{esspitfall}
+\begin{tight}
+  \item ``Deconvolution'' is a misnomer: nothing is inverted. For
+        $w=(1,2,3)$ and stride $2$, $C^\top C\ne I$ and $C$ has a
+        $3$-dimensional null space: the information lost by $C$ cannot
+        be recovered (\exr{fully-convolutional:exr:3}).
+  \item A stack of \emph{equal} dilations samples only a sparse grid of
+        the input (``gridding''); use increasing dilations or mix in
+        undilated layers.
+  \item A network is size-agnostic only if its heads read a fixed
+        number of features (gathered at chosen positions or pooled
+        globally). On lawns wider than the receptive field ($75$
+        cells), a cell's features no longer see the whole lawn; only
+        the pooled features still do.
+  \item A U-Net with $P$ poolings constrains the input height and
+        width to multiples of $2^P$.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{fully-convolutional:exr:1}: the score map of a fully
+        convolutional classifier for a $33\times35$ input ($8\times8$),
+        and its smallest input.
+  \item \exr{fully-convolutional:exr:2}: receptive field of dilations
+        $1,2,4,8,1,2,4,8$ ($61$, as much as $30$ undilated layers).
+  \item \exr{fully-convolutional:exr:3}: $C^\top C$ and the null space
+        of a strided convolution.
+  \item \exr{fully-convolutional:exr:4}: output size of a transposed
+        convolution ($k=4$, $s=2$, $p=1$: $16\to32$) and whether it
+        produces a checkerboard.
+  \item \exr{fully-convolutional:exr:5}: the receptive field of the
+        lawnmower network with other dilations ($23$ with all
+        dilations $1$).
+\end{tight}
+\end{essexercises}

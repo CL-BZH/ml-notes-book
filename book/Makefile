@@ -3,7 +3,7 @@
 # Remove auxiliary files:      make clean
 MAIN = main
 
-.PHONY: all chapter clean distclean
+.PHONY: all chapter essentials clean distclean
 
 all:
 	@rm -f includeonly.tex
@@ -14,6 +14,9 @@ chapter:
 	@echo '\includeonly{$(CH)}' > includeonly.tex
 	latexmk -pdf -interaction=nonstopmode -halt-on-error -jobname=chapter $(MAIN).tex
 	@rm -f includeonly.tex
+
+essentials: all
+	latexmk -pdf -interaction=nonstopmode -halt-on-error essentials.tex
 
 clean:
 	latexmk -c $(MAIN).tex
