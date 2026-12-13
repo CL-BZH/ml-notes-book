@@ -43,8 +43,14 @@ role.
 
 \paragraph{Why $\gamma$ and $\beta$.} Without them every unit would be forced to have mean $0$ and variance $1$
 over the batch, which may not be the best input for the activation (for a sigmoid, it
-would keep the unit in its almost linear regime). With $\gamma = \sqrt{\sigma_{\mathcal B}^2 + \epsilon}$ and $\beta = \mu_{\mathcal B}$ the layer
-reproduces its input, so normalization does not reduce what the network can represent;
+would keep the unit in its almost linear regime). For a given batch, the
+values $\gamma = \sqrt{\sigma_{\mathcal B}^2 + \epsilon}$ and
+$\beta = \mu_{\mathcal B}$ make the layer reproduce its input; at test time,
+where fixed statistics $\mu_{\mathrm{run}},\sigma^2_{\mathrm{run}}$ replace
+those of the batch (see below), $\gamma = \sqrt{\sigma^2_{\mathrm{run}} +
+\epsilon}$
+and $\beta = \mu_{\mathrm{run}}$ make it the identity for every input. So
+normalization does not reduce what the network can represent;
 it changes the parametrization, and therefore the optimization. The scale and shift do not
 add nonlinearity: for fixed batch statistics, $y_i$ is an affine function of $z_i$.
 
@@ -117,7 +123,10 @@ $\sum_ig_i\hat z_i = -1.0690 - 1.6036 = -2.6726$ (this is $\partial\ell/\partial
   \frac{\partial\ell}{\partial z} = \frac2{4\cdot1.8708}\bigl(4g + 2.6726\,\hat z\bigr) = (0.3054,\ -0.3818,\ 0,\ 0.0764),
 \]
 which sums to $0$ and is orthogonal to $\hat z$; finite differences agree. Treating $\mu_{\mathcal B}$ and $\sigma_{\mathcal B}$ as
-constants would give $\gamma g/s = (1.069, 0, 0, -1.069)$, which is wrong. For $z_4$, the direct effect $-1.069$ is almost cancelled by the effect through $\sigma_{\mathcal B}$:
+constants would give $\gamma g/s = (1.069, 0, 0, -1.069)$, which is wrong. For
+$z_4$, the direct effect $-1.069$ is slightly more than
+cancelled by the effect through $\sigma_{\mathcal B}$, which is
+$\frac{2}{4\cdot1.8708}\cdot2.6726\,\hat z_4 = +1.146$ (total $+0.076$):
 increasing $z_4 = 6$ widens the batch, which shrinks every $\hat z_i$ towards $0$, decreasing $y_4$ and increasing
 $y_1$ (both increase $\ell$). The effect through $\mu_{\mathcal B}$ shifts $y_1$ and $y_4$ equally and cancels in $y_1 - y_4$.
 \end{example}
@@ -164,8 +173,10 @@ Laarhoven, \emph{L2 Regularization versus Batch and Weight Normalization}, 2017)
 
 \section{Other normalizations}\label{normalization:sec:others}
 
-For a convolutional layer the activations form a tensor indexed by the example $n$, the
-channel $c$, and the spatial position $(h, w)$. The normalizations differ by the set of entries
+For a convolutional layer the activations form a tensor indexed by the
+example $i$ (as in \cref{normalization:sec:bn}), the channel
+$c\in\{1,\dots,C\}$, and
+the spatial position $(p, q)$. The normalizations differ by the set of entries
 over which the mean and variance are computed (\cref{normalization:fig:axes}); all then
 apply a learned per-channel (or per-feature) scale and shift.
 
@@ -174,10 +185,11 @@ apply a learned per-channel (or per-feature) scale and shift.
 \toprule
 method & statistics over & one mean per \\
 \midrule
-batch norm & $n, h, w$ & channel \\
-layer norm & $c, h, w$ & example \\
-instance norm & $h, w$ & example and channel \\
-group norm ($G$ groups) & $h, w$ and the $C/G$ channels of a group & example and group \\
+batch norm & $i, p, q$ & channel \\
+layer norm & $c, p, q$ & example \\
+instance norm & $p, q$ & example and channel \\
+group norm ($G$ groups) & $p, q$ and the $C/G$ channels of a group & example and
+group \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -192,11 +204,12 @@ group norm ($G$ groups) & $h, w$ and the $C/G$ channels of a group & example and
       \draw[thick] (0,0) rectangle (6,-4);
       \node[font=\small] at (3,1) {\name};
       \node[font=\scriptsize] at (3,-4.7) {channels $c$};
-      \node[font=\scriptsize, rotate=90] at (-0.8,-2) {examples $n$};
+      \node[font=\scriptsize, rotate=90] at (-0.8,-2) {examples $i$};
     \end{scope}
   }
 \end{tikzpicture}
-\caption{Each cell stands for all spatial positions $(h,w)$ of one example and one channel.
+\caption{Each cell stands for all spatial positions $(p,q)$ of one example
+(row) and one channel (column), for $4$ examples and $C = 6$ channels.
 The shaded cells form the set over which one mean and one variance are computed: one
 channel across the batch (batch norm), one example across channels (layer norm), one
 example and one channel (instance norm), one example and a group of channels (group
@@ -205,12 +218,15 @@ norm, here $G = 2$).}
 \end{figure}
 
 \begin{itemize}
-  \item \textbf{Layer normalization} (Ba, Kiros and Hinton, 2016) normalizes each example over
+  \item \textbf{Layer normalization} (Ba, Kiros and Hinton, \emph{Layer
+        Normalization}, 2016) normalizes each example over
         its features, $\hat a_j = (a_j - \mu)/\sqrt{\sigma^2 + \epsilon}$ with $\mu,\sigma^2$ the mean and variance of $(a_1,\dots,a_n)$, then
         $y_j = \gamma_j\hat a_j + \beta_j$. It does not depend on the batch, behaves identically at training and test
         time, and applies to sequences token by token: it is the normalization of recurrent
         networks and transformers.
-  \item \textbf{Instance normalization} (Ulyanov, Vedaldi and Lempitsky, 2016) normalizes each
+  \item \textbf{Instance normalization} (Ulyanov, Vedaldi and Lempitsky,
+        \emph{Instance Normalization: The Missing Ingredient for Fast
+        Stylization}, 2016) normalizes each
         channel of each image over its spatial positions. It removes the contrast and colour
         statistics of each image, which is useful in style transfer and image generation.
   \item \textbf{Group normalization} (Wu and He, \emph{Group Normalization}, ECCV, 2018) splits the

@@ -40,12 +40,21 @@ decomposes into terms involving two neighbouring tags. Each term may depend on t
 \begin{itemize}
   \item \emph{Feature weights} (Lafferty, McCallum and Pereira, \emph{Conditional Random Fields:
         Probabilistic Models for Segmenting and Labeling Sequence Data}, 2001):
-        $\psi_t(j, k; x) = \theta^\top f(j, k, x, t)$, with hand-designed indicator features such as $[j = \mathrm D][k = \mathrm N]$ (a transition),
-        $[k = \mathrm N][x_t\text{ ends in -s}]$, $[k = \mathrm V][x_{t-1} = \text{to}]$ or $[k = \mathrm N][x_t\text{ is capitalized}]$. The features overlap and are strongly
+        $\psi_t(j, k; x) = \theta^\top f(j, k, x, t)$, with hand-designed
+        indicator features such as $\bbone[j = \mathrm D]\,\bbone[k = \mathrm
+        N]$ (a transition),
+        $\bbone[k = \mathrm N]\,\bbone[x_t\text{ ends in -s}]$, $\bbone[k =
+        \mathrm V]\,\bbone[x_{t-1} = \text{to}]$ or $\bbone[k = \mathrm
+        N]\,\bbone[x_t\text{ is capitalized}]$
+        ($\bbone[\cdot]$ is the indicator of a statement, $1$ if it is true
+        and $0$ otherwise). The features overlap and are strongly
         dependent, which is harmless for a conditional model.
   \item \emph{Neural emissions}: $\psi_t(j, k; x) = A_{jk} + U_{t,k}(x)$, where $U_t(x)\in\R^K$ is computed by a network from the whole
         sentence, typically a bidirectional LSTM (\cref{sequence-models:sec:bidirectional}), and $A$ is a learned
-        $K\times K$ transition matrix (Huang, Xu and Yu, \emph{Bidirectional LSTM-CRF Models for Sequence
+        $K\times K$ matrix of transition \emph{scores}: unlike the transition
+        matrix of an HMM (\cref{hmm-viterbi:def:hmm}), its entries are
+        arbitrary real numbers, not probabilities (Huang, Xu and Yu,
+        \emph{Bidirectional LSTM-CRF Models for Sequence
         Tagging}, 2015; Lample et al., \emph{Neural Architectures for Named Entity Recognition},
         2016).
 \end{itemize}
@@ -88,8 +97,17 @@ training is no longer counting.
 \section{Inference: the partition function and the best sequence}\label{crf:sec:inference}
 
 The forward and Viterbi recursions of \cref{ch:hmm-viterbi} only used the decomposition of the
-score into neighbouring pairs, so they apply with $\exp\psi_t$ in place of $A_{jk}B_k(x_t)$. In log space, with
-$a_t(k) = \log\sum_{y_{1:t-1}}\exp S_{1:t}(x, y_{1:t-1}, y_t = k)$ (the log of the summed scores of the prefixes ending in $k$),
+score into neighbouring pairs, so they apply with $\exp\psi_t(j, k; x)$ in place
+of the HMM factor $A_{jk}B_k(x_t)$. Write
+\[
+  S_{s:t}(x, y_{s-1:t}) = \sum_{r=s}^t\psi_r(y_{r-1}, y_r; x)\qquad(1\leq s\leq
+  t\leq T)
+\]
+for the part of the score that comes from the positions $s,\dots,t$; it
+depends on the tags $y_{s-1},\dots,y_t$, and $S_{1:T} = S$. An empty sum
+($s = t + 1$) is $0$. In log space, with
+$a_t(k) = \log\sum_{y_{1:t-1}}\exp S_{1:t}(x, y_{0:t})$, where $y_t = k$ (the
+log of the summed scores of the prefixes ending in $k$),
 \begin{gather*}
   a_1(k) = \psi_1(y_0, k; x),\qquad a_t(k) = \operatorname{logsumexp}_j\bigl(a_{t-1}(j) + \psi_t(j, k; x)\bigr),\\
   \log Z(x) = \operatorname{logsumexp}_ka_T(k),
@@ -133,7 +151,24 @@ computed by the forward--backward recursions,
 \[
   p(y_{t-1} = j,\ y_t = k\mid x) = \frac{\exp\bigl(a_{t-1}(j) + \psi_t(j, k; x) + b_t(k)\bigr)}{Z(x)},
 \]
-with the backward quantities $b_t(k) = \operatorname{logsumexp}_l\bigl(\psi_{t+1}(k, l; x) + b_{t+1}(l)\bigr)$, $b_T(k) = 0$. Each training step costs
+with the convention $a_0(y_0) = 0$ for $t = 1$ (where $j$ can only be $y_0$),
+and with the backward quantities
+\[
+  b_t(k) = \log\sum_{y_{t+1:T}}\exp S_{t+1:T}(x, y_{t:T}),\quad\text{where } y_t
+  = k
+\]
+(the log of the summed scores of the suffixes that follow $k$). They satisfy
+$b_T(k) = 0$, the sum having the single, empty, suffix of score $0$, and
+\[
+  b_t(k) = \operatorname{logsumexp}_l\bigl(\psi_{t+1}(k, l; x) +
+  b_{t+1}(l)\bigr)
+  \qquad(t < T),
+\]
+because $S_{t+1:T} = \psi_{t+1}(k, y_{t+1}; x) + S_{t+2:T}$: summing
+$\exp S_{t+1:T}$ over $y_{t+2:T}$ with $y_{t+1} = l$ fixed gives
+$e^{\psi_{t+1}(k,l;x)}\,e^{b_{t+1}(l)}$, and it remains to sum over $l$. The
+formula for the pairwise marginals is proved in \cref{crf:exr:4}. Each training
+step costs
 $O(TK^2)$ per sentence, and the convex objective (with an $L_2$ penalty) is minimized by L-BFGS or
 stochastic gradient descent. For a neural CRF, the loss $\log Z(x) - S(x, y)$ is computed with the forward
 recursion and differentiated by backpropagation; reverse-mode differentiation through the

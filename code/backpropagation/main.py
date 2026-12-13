@@ -81,7 +81,7 @@ if __name__ == "__main__":
             acc = np.sum((y_pred[-1].flatten()>=.5) == y_batch)/len(y_batch)
             accuracies.append(acc)
     
-        ## Print the loss and accuracy for every 200th iteration
+        ## Print the loss and accuracy for every 100th iteration
         if((i%100) == 0):
             print(f'Epoch {i}, lr: {lr:.5f}, log loss: {curr_loss:.4f}, accuracy: {acc}')
         

@@ -151,6 +151,9 @@ book/
 code/
   backpropagation/      a 2-layer network trained with hand-written backprop (+ Adam)
   em-three-coin/        EM for the three-coin model vs. direct maximum likelihood
+  graph-embeddings/     graph factorization on the six-node example; SDNE on the karate club graph (NumPy)
+  activation-init/      scale of the pre-activations with depth (He / LeCun initialization)
+  dtw/                  dynamic time warping, with the checks of the chapter
 notebooks/              Bayesian reasoning, Gibbs sampling, SVD, convolutions, bigram model
 ```
 
@@ -169,6 +172,8 @@ combined without clashes. Inside a chapter, `\chapterappendix` replaces
 pip install -r code/requirements.txt
 python code/backpropagation/main.py
 python code/em-three-coin/em_eval.py
+python code/graph-embeddings/gf_running_example.py --seeds 0 1 2 3 4 5 6 7
+python code/graph-embeddings/sdne_karate.py --coords
 jupyter lab notebooks/
 ```
 

@@ -140,9 +140,14 @@ class RobustThreeCoinEM:
         
         if true_params is not None:
             true_pi, true_p, true_q = true_params
-            error = (abs(pi - true_pi) + abs(p - true_p) + abs(q - true_q))
+            # Only s = pi*p + (1-pi)*q is identifiable (book, section "EM on
+            # the data, and a lesson in identifiability"), so the estimate
+            # is compared with the truth through s, not through (pi, p, q).
+            s_est = pi * p + (1 - pi) * q
+            s_true = true_pi * true_p + (1 - true_pi) * true_q
             print(f"Run {run_id:2d}: π={pi:.3f}({true_pi:.3f}) p={p:.3f}({true_p:.3f}) "
-                  f"q={q:.3f}({true_q:.3f}) LL={final_ll:.3f} Error={error:.3f} "
+                  f"q={q:.3f}({true_q:.3f}) LL={final_ll:.3f} "
+                  f"s={s_est:.3f}({s_true:.3f}) |s-s_true|={abs(s_est - s_true):.3f} "
                   f"Iters={n_iterations}")
         else:
             print(f"Run {run_id:2d}: π={pi:.3f} p={p:.3f} q={q:.3f} "
@@ -184,7 +189,7 @@ class RobustThreeCoinEM:
             initializations.append((pi, p, q))
         
         print("Running EM with multiple initializations:")
-        print("Run  | π(est/true) p(est/true) q(est/true) Log-Lik Error Iters")
+        print("Run  | π(est/true) p(est/true) q(est/true) Log-Lik s(est/true) |s-s_true| Iters")
         print("-" * 80)
         
         for i, init_params in enumerate(initializations):
@@ -199,7 +204,7 @@ class RobustThreeCoinEM:
         return best_params[0], best_params[1], best_params[2]
     
     def analyze_solution_quality(self, Y, true_params=None):
-        """Analyze why EM might converge to poor solutions"""
+        """Show that all maximum-likelihood solutions share the same s"""
         n = len(Y)
         obs_heads = np.mean(Y)
         
@@ -218,10 +223,16 @@ class RobustThreeCoinEM:
         pi, p, q = final_params['pi'], final_params['p'], final_params['q']
         print(f"EM solution: π={pi:.3f}, p={p:.3f}, q={q:.3f}")
         
-        # Check identifiability
-        if abs(p - q) < 0.1:
-            print("⚠️ Warning: p and q are very similar - model may not be identifiable!")
-            print("The problem is symmetric: swapping p and q with 1-π gives same likelihood")
+        # Identifiability: each observation is one Bernoulli toss with
+        # parameter s = pi*p + (1-pi)*q, so the likelihood depends on
+        # (pi, p, q) only through s, whatever the sample size and whatever
+        # the values of p and q.
+        s_em = pi * p + (1 - pi) * q
+        print(f"Implied probability of heads s = π p + (1-π) q = {s_em:.3f} "
+              f"(observed proportion: {obs_heads:.3f})")
+        print("Only s is identifiable (see the book, section 'EM on the data, "
+              "and a lesson in identifiability'):")
+        print("all restarts reach the same likelihood, with different (π, p, q).")
         
         # Compare with direct MLE
         print("\nComparing with direct numerical optimization:")
@@ -252,12 +263,11 @@ def demonstrate_em_behavior():
         # Analyze results
         model.analyze_solution_quality(Y, TRUE_PARAMS)
         
-        if n_samples == 10:
-            print("\nSmall dataset challenges:")
-            print("- High variance in parameter estimates")
-            print("- Multiple local optima with similar likelihood")
-            print("- Sensitive to initialization")
-            print("- Model identifiability issues when p ≈ q")
+        print("\nWhat this run shows:")
+        print("- every restart ends with the same log-likelihood and the same s;")
+        print("- the estimates of (π, p, q) depend on the initialization;")
+        print("- more data make s more precise, not (π, p, q): the")
+        print("  non-identifiability is not a small-sample problem.")
 
 # Run with original small dataset
 def run_original_small_dataset():

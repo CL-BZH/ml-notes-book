@@ -41,12 +41,18 @@ supervision comes from the data itself, here from the order of words in raw text
 Word2vec (Mikolov, Chen, Corrado and Dean, \emph{Efficient Estimation of Word Representations
 in Vector Space}, 2013) has two architectures, both with two matrices: input vectors $v_w$ (rows
 of $V_{\mathrm{in}}\in\R^{|\mathcal V|\times d}$) and output vectors $u_w$ (rows of $U\in\R^{|\mathcal V|\times d}$), where $\mathcal V$ is the vocabulary. A text $w_1,\dots,w_N$ and a window
-size $m$ define the training pairs: each \emph{centre} word $w_t$ with each \emph{context} word $w_{t+k}$, $1\leq\abs k\leq m$.
+size $m$ define the training pairs: each \emph{centre} word $w_t$ with each
+\emph{context} word $w_{t+r}$, for the
+offsets $r$ with $1\leq\abs r\leq m$ and $1\leq t + r\leq N$ (the window is cut
+at
+the two ends of the text).
 
 \paragraph{Skip-gram} predicts each context word from the centre word:
 \[
   p(c\mid w) = \frac{\exp(u_c^\top v_w)}{\sum_{c'\in\mathcal V}\exp(u_{c'}^\top v_w)},\qquad
-  \mathcal L = -\sum_{t=1}^N\sum_{1\leq\abs k\leq m}\log p(w_{t+k}\mid w_t) .
+  \mathcal L = -\sum_{t=1}^N\ \sum_{\substack{1\leq\abs r\leq m\\ 1\leq t+r\leq
+  N}}
+  \log p(w_{t+r}\mid w_t) .
 \]
 This is the neural bigram model of \cref{ch:bigram-neural} without the hidden nonlinearity and
 without biases, with the next word replaced by any word of the window: the logits are the
@@ -54,14 +60,18 @@ dot products $z = Uv_w$, and the model is \emph{log-bilinear}. For one pair $(w,
 $\nabla_z\ell = p - e_c$ (\cref{bigram-models:sec:gradient}):
 \[
   \nabla_{v_w}\ell = U^\top(p - e_c) = \sum_{c'}p(c'\mid w)\,u_{c'} - u_c,\qquad
-  \nabla_{u_{c'}}\ell = \bigl(p(c'\mid w) - [c' = c]\bigr)v_w .
+  \nabla_{u_{c'}}\ell = \bigl(p(c'\mid w) - \bbone[c' = c]\bigr)v_w ,
 \]
+where $\bbone[c' = c]$ is $1$ if $c' = c$ and $0$ otherwise.
 The centre vector moves towards the output vector of the observed context and away from
 the model's average output vector; the observed context's output vector moves towards
 $v_w$, and every other output vector moves away from it.
 
 \paragraph{CBOW} (continuous bag of words) predicts the centre word from the average of the
-input vectors of its context, $\bar v_t = \frac1{2m}\sum_{1\leq\abs k\leq m}v_{w_{t+k}}$:
+input vectors of its context, $\bar v_t = \frac1{2m}\sum_{1\leq\abs r\leq
+m}v_{w_{t+r}}$
+(for a centre word at least $m$ positions away from both ends of the text;
+near the ends the average is over the positions that exist):
 $p(w_t\mid\text{context}) = \softmax(U\bar v_t)_{w_t}$. Averaging the vectors is the same as multiplying $V_{\mathrm{in}}^\top$ by the average of the
 one-hot codes, since the lookup is linear; the order of the context words is lost, hence ``bag
 of words''.
@@ -79,7 +89,8 @@ of words''.
   \draw[ar] (w) -- node[lab, above]{lookup} (v);
   \draw[ar] (v) -- node[lab, above]{$U$} (z);
   \draw[ar] (z) -- (p);
-  \node[box, fill=bookexample!15, dashed] (c) at (11.2,-1.4) {target: each context word $w_{t+k}$};
+  \node[box, fill=bookexample!15, dashed] (c) at (11.2,-1.4) {target: each
+  context word $w_{t+r}$};
   \draw[ar, dashed, gray] (c) -- (p);
 \end{tikzpicture}
 \caption{Skip-gram. The input vectors are the embeddings that are usually kept; the softmax over the
@@ -90,9 +101,15 @@ whole vocabulary is the expensive part.}
 \paragraph{The cost of the softmax.} Each pair costs $O(d)$ for the lookup and $O(d\,|\mathcal V|)$ for the logits and the
 normalization, with $|\mathcal V|$ in the hundreds of thousands. Word2vec never computes the full softmax.
 It replaces it either by a hierarchical softmax (\cref{ch:hierarchical-softmax}) or by negative
-sampling (\cref{ch:nce-negative-sampling}), both $O(d\log|\mathcal V|)$ or $O(dk)$ per pair. Two further details of the
+sampling (\cref{ch:nce-negative-sampling}), which cost $O(d\log|\mathcal V|)$
+and $O(dk)$ per pair respectively, where $k$
+is the number of negative samples drawn for each pair (typically $5$ to
+$20$). Two further details of the
 implementation matter in practice: frequent words are randomly discarded (subsampling,
-each occurrence of $w$ dropped with probability $1 - \sqrt{s/f(w)}$, with $f(w)$ the frequency of $w$ and $s$ a threshold
+each occurrence of $w$ dropped with probability $1 -
+\sqrt{s/\operatorname{freq}(w)}$ (no discarding when this is negative), with
+$\operatorname{freq}(w)$ the relative frequency of $w$ in the corpus and $s$ a
+threshold
 around $10^{-5}$; Mikolov, Sutskever, Chen, Corrado and Dean,
 \emph{Distributed Representations of Words and Phrases and their Compositionality}, 2013), and the window size is drawn at random between $1$ and $m$ for each centre word, which
 gives nearby words more weight (Mikolov, Chen, Corrado and Dean, \emph{Efficient Estimation of Word
@@ -108,10 +125,15 @@ similar input vectors, while a large $u_c^\top v_w$ means that $c$ is likely \em
 
 GloVe (Pennington, Socher and Manning, \emph{GloVe: Global Vectors for Word Representation},
 2014) starts from the co-occurrence counts. Let $X_{ij}$ be the number of times word $j$ occurs in the
-window of word $i$ over the whole corpus (each occurrence weighted by $1/\text{distance}$). GloVe
+window of word $i$ over the whole corpus (each occurrence weighted by
+$1/\text{distance}$). Each
+word $i$ has a vector $g_i\in\R^d$ and a bias $b_i$ as a centre word, and a
+second vector $\tilde g_i\in\R^d$ and bias $\tilde b_i$ as a context word (the
+paper writes $w_i$ and $\tilde w_i$; here $w$ denotes words). GloVe
 minimizes
 \[
-  J = \sum_{i,j:\,X_{ij}>0}f(X_{ij})\,\bigl(w_i^\top\tilde w_j + b_i + \tilde b_j - \log X_{ij}\bigr)^2,\qquad
+  J = \sum_{i,j:\,X_{ij}>0}f(X_{ij})\,\bigl(g_i^\top\tilde g_j + b_i + \tilde
+  b_j - \log X_{ij}\bigr)^2,\qquad
   f(x) = \begin{cases}(x/x_{\max})^{3/4} & x < x_{\max},\\ 1 & x\geq x_{\max},\end{cases}
 \]
 with $x_{\max} = 100$ in the paper. It is a weighted least-squares fit of the log-counts by a
@@ -119,7 +141,8 @@ low-rank matrix plus biases. The sum runs over the non-zero counts only, since $
 which also makes each pass cost the number of distinct co-occurring pairs rather than
 $|\mathcal V|^2$. The weight $f$ does two things: it gives little weight to rare, noisy co-occurrences, and it
 caps the weight of very frequent pairs (``of the'') at $1$, so that they do not dominate. The
-published vectors are $w_i + \tilde w_i$. Unlike word2vec, GloVe has no softmax, so neither hierarchical
+published vectors are $g_i + \tilde g_i$. Unlike word2vec, GloVe has no softmax,
+so neither hierarchical
 softmax nor negative sampling plays any role in it.
 
 \section{fastText: subword vectors}\label{word-embeddings:sec:fasttext}
@@ -170,8 +193,10 @@ Word2vec, GloVe and fastText are \emph{static}: one vector per word type, whatev
 embeddings are computed for each occurrence by a deep network that reads the whole
 sentence. ELMo (Peters et al., \emph{Deep Contextualized Word Representations}, 2018) combines
 the hidden states of a two-layer bidirectional LSTM language model (\cref{sequence-models:sec:bidirectional})
-with learned task-specific weights. BERT (Devlin et al., 2019) uses the hidden states of a
-transformer encoder trained to predict masked words, over subword units rather than words.
+with learned task-specific weights. BERT (Devlin, Chang, Lee and Toutanova,
+\emph{BERT: Pre-training of Deep Bidirectional Transformers for Language
+Understanding}, 2019) takes the hidden states of a transformer encoder that
+is trained to predict masked words, over subword units rather than words.
 The static models are shallow: their vectors are rows of a parameter matrix, not activations
 of a deep network; the contextual ones are activations, and depend on the sentence.
 
@@ -209,7 +234,9 @@ In spaCy, \texttt{nlp(word).vector} returns a vector for any model, but the smal
 pipeline \texttt{en\_core\_web\_sm} ships without static word vectors: the vectors it returns
 are context-sensitive features of its tagger, not word embeddings, and similarities computed
 from them are unreliable. Static vectors come with the medium and large pipelines
-(\texttt{en\_core\_web\_md}, \texttt{en\_core\_web\_lg}); \texttt{token.has\_vector} tells which case applies.
+(\texttt{en\_core\_web\_md}, \texttt{en\_core\_web\_lg}). The number of static
+vectors of a loaded pipeline is \texttt{nlp.vocab.vectors.shape[0]}; it is
+$0$ for the small pipeline.
 \end{pitfall}
 
 \begin{chaptersummary}
@@ -219,7 +246,8 @@ from them are unreliable. Static vectors come with the medium and large pipeline
   \item Skip-gram predicts context words from the centre word with $p(c\mid w)\propto\exp(u_c^\top v_w)$; CBOW predicts the
         centre from the average context vector. Each word has an input and an output vector;
         the full softmax costs $O(d|\mathcal V|)$ per pair and is replaced in practice.
-  \item GloVe fits $w_i^\top\tilde w_j + b_i + \tilde b_j\approx\log X_{ij}$ by weighted least squares over the non-zero co-occurrence counts.
+  \item GloVe fits $g_i^\top\tilde g_j + b_i + \tilde b_j\approx\log X_{ij}$ by
+  weighted least squares over the non-zero co-occurrence counts.
   \item FastText sums the vectors of character $n$-grams ($3\leq n\leq6$, with boundary symbols), which gives
         vectors to unseen words.
   \item Analogy accuracy is measured with the query words excluded; without the exclusion the

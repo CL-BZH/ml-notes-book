@@ -19,7 +19,8 @@ convergence. You will learn
         tree to the pseudo-residuals extends it;
   \item the algorithm with line search and shrinkage, and the pseudo-residuals of the
         common losses;
-  \item Newton boosting, its optimal leaf values $-G/(H + \lambda)$ and split gain;
+  \item Newton boosting, its optimal leaf values $-G/(S + \lambda)$ and split
+  gain;
   \item what convergence and consistency results say, and the role of early stopping.
 \end{itemize}
 \prerequisites{\cref{ch:gradient-tangent-space} (the gradient depends on the metric);
@@ -34,7 +35,9 @@ for a function $F$ minimizing the empirical risk
 \[
   \mathcal R[F] = \sum_{i=1}^nL\bigl(y_i, F(x_i)\bigr),
 \]
-an approximation of the population risk $\E[L(Y, F(X))]$. Here the variable is the function $F$
+which, divided by $n$, approximates the population risk $\E[L(Y, F(X))]$ (the
+factor $\frac1n$ does not change the minimizers, and we omit it). Here the
+variable is the function $F$
 itself, not a parameter vector. $\mathcal R$ is a \emph{functional}: it maps functions to numbers.
 
 \section{The functional gradient}\label{gradient-boosting:sec:functional}
@@ -71,8 +74,11 @@ With the second choice, the steepest-descent step changes $F$ only at the traini
 \[
   F_{m+1}(x_i) = F_m(x_i) - \rho\,g_i,\qquad F_{m+1}(x) = F_m(x)\ \text{elsewhere}.
 \]
-Iterated, it drives the training loss to its infimum by memorizing the training set, and
-it says nothing about new inputs.
+If the $x_i$ are distinct, each value $F_m(x_i)$ then follows a
+one-dimensional gradient descent on $L(y_i,\cdot)$. When $L(y,\cdot)$ is convex
+with a $\beta$-Lipschitz derivative and $\rho\leq1/\beta$, the training loss
+decreases to its infimum (\cref{gradient-boosting:prop:exact}): the iteration
+memorizes the training set, and it says nothing about new inputs.
 
 \paragraph{Restricting the direction.} Gradient boosting chooses the descent direction
 in a class $\Hs$ of simple functions, typically regression trees of a fixed size. The best
@@ -90,6 +96,8 @@ generalizes the gradient from the training points to new inputs.
 \section{The algorithm}\label{gradient-boosting:sec:algorithm}
 
 \begin{definition}[Gradient tree boosting]\label{gradient-boosting:def:algorithm}
+Given a number of rounds $M$, a number of leaves $J$ and a \emph{shrinkage}
+(or learning rate) $\nu\in(0, 1]$:
 \begin{enumerate}[nosep]
   \item Initialize with the best constant: $F_0 = \argmin_c\sum_iL(y_i, c)$.
   \item For $m = 1,\dots,M$:
@@ -105,10 +113,12 @@ generalizes the gradient from the training points to new inputs.
 
 Step (c) is a line search, done separately in each leaf: the tree supplies the cells, the
 loss decides the values. For the squared loss it gives the leaf means of the residuals,
-the values the tree already has. The \emph{shrinkage} $0<\nu\leq1$ (the learning rate) takes only a
+the values the tree already has. The shrinkage $\nu$ takes only a
 fraction of each step; values of $0.01$ to $0.1$ with many more trees generalize markedly
 better than $\nu = 1$, an empirical fact that the analysis of early stopping explains in
-part. \emph{Stochastic} gradient boosting (Friedman, 2002) fits each tree to a random half
+part. \emph{Stochastic} gradient boosting (Friedman, \emph{Stochastic gradient
+boosting}, Computational Statistics and Data Analysis 38, 2002) fits each tree
+to a random half
 or so of the data, which both speeds it up and regularizes.
 
 \paragraph{Pseudo-residuals of the usual losses.}
@@ -154,45 +164,119 @@ each tree contributes half its fit.
 
 \section{Newton boosting}\label{gradient-boosting:sec:newton}
 
-XGBoost (Chen and Guestrin, 2016) and LightGBM use a second-order expansion of the loss
-around the current predictions. With $g_i$ and $h_i = \partial^2L/\partial F^2$ at $F_{m-1}(x_i)$, a new tree $f$ with leaf
-values $w_1,\dots,w_J$ is chosen to minimize
+XGBoost (Chen and Guestrin, \emph{XGBoost: A Scalable Tree Boosting System},
+KDD, 2016) and LightGBM use a second-order expansion of the loss around the
+current predictions. Let $g_i$ and $s_i$ be the first and second derivatives
+of $L(y_i, F)$ with respect to $F$ at $F = F_{m-1}(x_i)$. For a new tree $f$,
 \[
-  \sum_i\Bigl(g_if(x_i) + \tfrac12h_if(x_i)^2\Bigr) + \gamma J + \tfrac\lambda2\sum_jw_j^2,
+  L\bigl(y_i, F_{m-1}(x_i) + f(x_i)\bigr)\approx
+  L\bigl(y_i, F_{m-1}(x_i)\bigr) + g_if(x_i) + \tfrac12s_if(x_i)^2 ,
 \]
-where $\gamma$ penalizes the number of leaves and $\lambda$ the leaf values. Grouping the points by leaf,
-with $G_j = \sum_{x_i\in R_j}g_i$ and $H_j = \sum_{x_i\in R_j}h_i$, the objective is $\sum_j(G_jw_j + \frac12(H_j + \lambda)w_j^2) + \gamma J$, a sum of
-independent parabolas. Hence
+and the first term does not depend on $f$. A tree $f$ with leaves
+$R_1,\dots,R_J$ and leaf values $w_1,\dots,w_J$ is therefore chosen to minimize
 \[
-  w_j^* = -\frac{G_j}{H_j + \lambda},\qquad\text{objective}^* = -\frac12\sum_j\frac{G_j^2}{H_j + \lambda} + \gamma J,
+  \sum_i\Bigl(g_if(x_i) + \tfrac12s_if(x_i)^2\Bigr) + \tau J
+  + \tfrac\lambda2\sum_jw_j^2,
 \]
-and a split of a leaf into $L$ and $R$ is worth
+where $\tau\geq0$ penalizes the number of leaves and $\lambda\geq0$ the leaf
+values. Grouping the points by leaf, with $G_j = \sum_{x_i\in R_j}g_i$ and
+$S_j = \sum_{x_i\in R_j}s_i$, the objective is
+$\sum_j(G_jw_j + \frac12(S_j + \lambda)w_j^2) + \tau J$, a sum of independent
+parabolas, each with a minimum when $S_j + \lambda>0$ (which holds for a
+convex loss, $s_i\geq0$, and $\lambda>0$). Setting the derivative
+$G_j + (S_j + \lambda)w_j$ to zero,
 \[
-  \mathrm{Gain} = \frac12\Bigl(\frac{G_L^2}{H_L + \lambda} + \frac{G_R^2}{H_R + \lambda} - \frac{(G_L + G_R)^2}{H_L + H_R + \lambda}\Bigr) - \gamma,
+  w_j^* = -\frac{G_j}{S_j + \lambda},\qquad
+  \text{objective}^* = -\frac12\sum_j\frac{G_j^2}{S_j + \lambda} + \tau J,
 \]
-which replaces the impurity decrease when growing the tree. Each leaf value is a Newton
-step $-G/H$, shrunk by $\lambda$. For the squared loss ($h_i = 1$) and $\lambda = 0$ it is the mean residual; for
-the logistic loss it is $\sum r_i/\sum p_i(1 - p_i)$, the leaf value Friedman already derived for
-step (c).
+and splitting a leaf into a left child and a right child, with sums
+$G_{\mathrm l}, S_{\mathrm l}$ and $G_{\mathrm r}, S_{\mathrm r}$, lowers the
+objective by
+\[
+  \mathrm{Gain} = \frac12\Bigl(\frac{G_{\mathrm l}^2}{S_{\mathrm l} + \lambda}
+  + \frac{G_{\mathrm r}^2}{S_{\mathrm r} + \lambda}
+  - \frac{(G_{\mathrm l} + G_{\mathrm r})^2}
+         {S_{\mathrm l} + S_{\mathrm r} + \lambda}\Bigr) - \tau,
+\]
+which replaces the impurity decrease when growing the tree. Each leaf value
+is a Newton step $-G/S$, shrunk by $\lambda$. For the squared loss ($s_i = 1$)
+and $\lambda = 0$ it is the mean residual; for the logistic loss, with
+$p_i = \sigma(F_{m-1}(x_i))$ and $r_i = y_i - p_i$, it is
+$\sum r_i/\sum p_i(1 - p_i)$ (\cref{gradient-boosting:exr:2}), the leaf value
+Friedman already derived for step (c).
 
 \section{Convergence and regularization}\label{gradient-boosting:sec:theory}
 
-\paragraph{Optimization.} For a convex loss, smooth in $F$, and a class $\Hs$ rich enough, gradient
-boosting with suitable step sizes drives the empirical risk to its infimum. With
-\emph{exact} functional gradient steps on a convex smooth risk whose infimum is attained,
-the classical analysis of gradient descent gives an excess of order $C/M$ after $M$
-iterations. With weak learners that only approximate the negative gradient, rates of
-this type require further assumptions (each $h_m$ sufficiently correlated with the negative
-gradient), and the known guarantees are weaker; schematically, the excess empirical risk
-still decreases as $O(1/M)$ under such assumptions.
+\paragraph{Optimization.} With \emph{exact} functional gradient steps, the
+classical analysis of gradient descent applies to the vector of values
+$\mathbf F = (F(x_1),\dots,F(x_n))\in\R^n$, on which the empirical risk
+$\mathcal R(\mathbf F) = \sum_iL(y_i, \mathbf F_i)$ depends.
+
+\begin{proposition}[Exact functional gradient descent]
+\label{gradient-boosting:prop:exact}
+Let the $x_i$ be distinct, $L(y,\cdot)$ be convex and differentiable with a
+$\beta$-Lipschitz derivative, and $0<\rho\leq1/\beta$. The iterates
+$\mathbf F_{m+1} = \mathbf F_m - \rho\,\mathbf g_m$, with
+$\mathbf g_m = \nabla\mathcal R(\mathbf F_m)$ the vector of the $g_i$, satisfy,
+for every $\mathbf Z\in\R^n$ and every $M\geq1$,
+\[
+  \mathcal R(\mathbf F_M) - \mathcal R(\mathbf Z)
+  \leq\frac{\norm{\mathbf F_0 - \mathbf Z}^2}{2\rho M} .
+\]
+In particular $\mathcal R(\mathbf F_M)$ decreases to $\inf\mathcal R$, with an
+excess at most $\norm{\mathbf F_0 - \mathbf F^*}^2/(2\rho M)$ if the infimum is
+attained at $\mathbf F^*$.
+\end{proposition}
+
+\begin{proof}
+For a function $\ell$ of one variable with $\beta$-Lipschitz derivative,
+$\ell(a + \delta) - \ell(a) - \ell'(a)\delta
+= \int_0^1(\ell'(a + u\delta) - \ell'(a))\,\delta\,du\leq\frac\beta2\delta^2$.
+Applied to each $L(y_i,\cdot)$ with $\delta = -\rho g_i$ and summed over $i$,
+\[
+  \mathcal R(\mathbf F_{m+1})\leq\mathcal R(\mathbf F_m)
+  - \rho\bigl(1 - \tfrac{\beta\rho}2\bigr)\norm{\mathbf g_m}^2
+  \leq\mathcal R(\mathbf F_m) - \tfrac\rho2\norm{\mathbf g_m}^2 ,
+\]
+since $\beta\rho\leq1$: the risk decreases. By convexity,
+$\mathcal R(\mathbf F_m) - \mathcal R(\mathbf Z)
+\leq\mathbf g_m^\top(\mathbf F_m - \mathbf Z)$. Adding the two inequalities,
+\[
+  \mathcal R(\mathbf F_{m+1}) - \mathcal R(\mathbf Z)
+  \leq\mathbf g_m^\top(\mathbf F_m - \mathbf Z) - \tfrac\rho2\norm{\mathbf
+  g_m}^2
+  = \frac1{2\rho}\Bigl(\norm{\mathbf F_m - \mathbf Z}^2
+    - \norm{\mathbf F_{m+1} - \mathbf Z}^2\Bigr),
+\]
+as one checks by expanding
+$\norm{\mathbf F_m - \rho\,\mathbf g_m - \mathbf Z}^2$. Summing over
+$m = 0,\dots,M - 1$, the right-hand side telescopes to at most
+$\norm{\mathbf F_0 - \mathbf Z}^2/(2\rho)$, and each of the $M$ terms on the
+left is at least $\mathcal R(\mathbf F_M) - \mathcal R(\mathbf Z)$ because the
+risk decreases. Finally, the decreasing sequence $\mathcal R(\mathbf F_M)$ has
+a limit, which is at most $\mathcal R(\mathbf Z)$ for every $\mathbf Z$, hence
+equal to $\inf\mathcal R$.
+\end{proof}
+
+The squared loss has $\beta = 1$ and the logistic loss $\beta = \frac14$; the
+absolute loss is not differentiable and the exponential loss has no
+Lipschitz derivative, so the proposition does not cover them. With weak
+learners that only approximate the negative gradient, as in
+\cref{gradient-boosting:def:algorithm}, the proposition does not apply: a
+rate then requires further assumptions (each $h_m$ sufficiently correlated
+with the negative gradient, an ``edge'' condition as in
+\cref{ensemble-methods:thm:training}), studied for instance by Grubb and
+Bagnell (\emph{Generalized Boosting Algorithms for Convex Optimization}, ICML,
+2011).
 
 \paragraph{Statistics.} Driving the empirical risk to its infimum is not the goal: run to
 convergence, boosting overfits. Zhang and Yu (\emph{Boosting with Early Stopping:
 Convergence and Consistency}, Annals of Statistics, 2005) prove that it is
 \emph{consistent} when stopped early: for a loss of the form $\phi(yF)$, base learners of
-finite VC dimension (for example trees with a bounded number of leaves), restricted step
-sizes $h_k$ with $\sum_kh_k = \infty$ and $\sum_kh_k^2<\infty$, and a number of iterations
-$k_n\to\infty$ whose total step size $\sum_{k\leq k_n}h_k$ grows slowly enough with $n$, the
+finite VC dimension (for example trees with a bounded number of leaves),
+restricted step sizes $\rho_k$ with $\sum_k\rho_k = \infty$ and
+$\sum_k\rho_k^2<\infty$, and a number of iterations $k_n\to\infty$ whose total
+step size $\sum_{k\leq k_n}\rho_k$ grows slowly enough with $n$, the
 expected population risk converges to the best one in the span of the base learners,
 \[
   \E_{\mathcal{D}_n}\bigl[\E[L(Y, F_{k_n}(X))]\bigr]\;\longrightarrow\;\inf_{F\in\operatorname{span}}\E[L(Y, F(X))],
@@ -214,7 +298,9 @@ and shrinkage, subsampling and small trees keep the variance in check.
         tree to the pseudo-residuals $-g_i$ by least squares, then sets leaf values by line
         search and shrinks the step by $\nu$.
   \item Pseudo-residuals: residuals (squared loss), signs (absolute), $y - p$ (logistic).
-  \item Newton boosting uses $g_i$ and $h_i$: leaf values $-G/(H + \lambda)$ and a split gain in closed form.
+  \item Newton boosting uses the first and second derivatives $g_i$ and
+        $s_i$ of the loss: leaf values $-G/(S + \lambda)$ and a split gain in
+        closed form.
   \item Boosting run to convergence overfits; with early stopping it is consistent.
 \end{itemize}
 \end{chaptersummary}
@@ -230,7 +316,9 @@ residuals of each leaf.
 \end{exercise}
 
 \begin{exercise}\label{gradient-boosting:exr:2}
-For the logistic loss with $y\in\{0, 1\}$, compute $g_i$ and $h_i$, and show that the Newton leaf value
+For the logistic loss with $y\in\{0, 1\}$, compute the derivatives $g_i$ and
+$s_i$ of \cref{gradient-boosting:sec:newton}, and show that the Newton leaf
+value
 with $\lambda = 0$ is $\sum_{i\in R}(y_i - p_i)/\sum_{i\in R}p_i(1 - p_i)$. What is $F_0$?
 \solutionlink{gradient-boosting:exr:2}
 \end{exercise}

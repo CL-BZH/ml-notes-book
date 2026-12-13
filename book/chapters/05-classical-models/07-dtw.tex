@@ -11,7 +11,8 @@ advances, and then compares aligned samples. The best alignment is found by dyna
 programming in time proportional to the product of the lengths. You will learn
 \begin{itemize}[nosep]
   \item alignment paths and the DTW recursion, on a worked example;
-  \item a tested implementation, its cost, and the usual band constraint;
+  \item an implementation, checked on the worked example, its cost, and the
+        usual band constraint;
   \item why DTW is not a distance in the mathematical sense;
   \item soft-DTW, a differentiable relaxation, and what its gradient means.
 \end{itemize}
@@ -57,8 +58,10 @@ part of the path before it is optimal for that predecessor (otherwise replacing 
 lower the total). The infinite borders forbid paths that do not start at $(1, 1)$.
 \end{proof}
 
-The table $D$ is filled row by row in $O(nm)$ time; the optimal path is recovered by
-walking back from $(n, m)$ to the predecessor with the smallest $D$ at each step.
+The table $D$ is filled row by row in $O(nm)$ time; an optimal path is
+recovered by walking back from $(n, m)$ to the predecessor with the smallest
+$D$ at each step. There may be several optimal paths: when two predecessors
+tie, either choice gives one.
 
 \begin{example}[A worked table]\label{dtw:ex:table}
 Let $x = (1, 3, 4, 2)$ and $y = (1, 2, 4, 3, 2)$ (scalars, $q = 2$). The local costs $(x_i - y_j)^2$ and the
@@ -69,25 +72,72 @@ cumulative costs $D(i, j)$ are
 \]
 For instance $D(2, 3) = C(2, 3) + \min(D(1, 3), D(2, 2), D(1, 2)) = 1 + \min(10, 1, 1) = 2$. The cost is $D(4, 5) = 2$ and
 $\mathrm{DTW}_2 = \sqrt2$. Walking back along the bold entries gives the path
-$(1,1), (2,2), (3,3), (3,4), (4,5)$: $x_3 = 4$ is matched with both $y_3 = 4$ and $y_4 = 3$, and the total
-cost $0 + 1 + 0 + 1 + 0 = 2$ comes from the pairs of values $(3, 2)$ and $(4, 3)$. The Euclidean distance is not even
-defined here, since the lengths differ.
+$(1,1), (2,2), (3,3), (3,4), (4,5)$: $x_3 = 4$ is matched with both $y_3 = 4$
+and $y_4 = 3$, and the total cost $0 + 1 + 0 + 1 + 0 = 2$ comes from the pairs
+of values $(3, 2)$ and $(4, 3)$ (\cref{dtw:fig:alignment}). This optimal path
+is not the only one: the predecessors $(3, 4)$ and $(4, 4)$ of $(4, 5)$ tie,
+$D(3, 4) = D(4, 4) = 2$, and $(1,1), (2,2), (3,3), (4,4), (4,5)$ has cost
+$0 + 1 + 0 + 1 + 0 = 2$ as well. The Euclidean distance is not even defined
+here, since the lengths differ.
 \end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=10cm, height=6cm, xmin=0.5, xmax=5.5, ymin=-0.3, ymax=11.3,
+  xlabel={index}, xtick={1,...,5}, ytick=\empty,
+  tick label style={font=\scriptsize}, clip=false]
+  \addplot[thin, gray] coordinates {(1,7) (1,1)};
+  \addplot[thin, gray] coordinates {(2,9) (2,2)};
+  \addplot[thin, gray] coordinates {(3,10) (3,4)};
+  \addplot[thin, gray] coordinates {(3,10) (4,3)};
+  \addplot[thin, gray] coordinates {(4,8) (5,2)};
+  \addplot[very thick, bookaccent, mark=*, mark size=2pt]
+    coordinates {(1,7) (2,9) (3,10) (4,8)};
+  \addplot[very thick, bookexample, dashed, mark=square*, mark size=2pt,
+    mark options={solid}] coordinates {(1,1) (2,2) (3,4) (4,3) (5,2)};
+  \node[font=\scriptsize, above left] at (axis cs:1,7) {$1$};
+  \node[font=\scriptsize, above left] at (axis cs:2,9) {$3$};
+  \node[font=\scriptsize, above left] at (axis cs:3,10) {$4$};
+  \node[font=\scriptsize, above left] at (axis cs:4,8) {$2$};
+  \node[font=\scriptsize, below right] at (axis cs:1,1) {$1$};
+  \node[font=\scriptsize, below right] at (axis cs:2,2) {$2$};
+  \node[font=\scriptsize, below right] at (axis cs:3,4) {$4$};
+  \node[font=\scriptsize, below right] at (axis cs:4,3) {$3$};
+  \node[font=\scriptsize, below right] at (axis cs:5,2) {$2$};
+  \node[bookaccent, anchor=west] at (axis cs:4.2,8.4) {$x$};
+  \node[bookexample, anchor=west] at (axis cs:5.1,2.6) {$y$};
+\end{axis}
+\end{tikzpicture}
+\caption{The alignment of \cref{dtw:ex:table}. The sequence $x = (1, 3, 4, 2)$
+(solid line, discs) is drawn $6$ units above $y = (1, 2, 4, 3, 2)$ (dashed
+line, squares) so that the two do not overlap; the value of each sample is
+written next to it. The five grey segments join the pairs
+$(1,1), (2,2), (3,3), (3,4), (4,5)$ of the optimal path found by
+backtracking: $x_3$ is matched with both $y_3$ and $y_4$.}
+\label{dtw:fig:alignment}
+\end{figure}
 
 \section{Implementation and cost}\label{dtw:sec:implementation}
 
-The following function implements \cref{dtw:prop:recursion} with an infinite border and
-backtracking.
+The following function implements \cref{dtw:prop:recursion} with an infinite
+border and backtracking. In case of a tie it prefers the diagonal
+predecessor, then $(i - 1, j)$.
 
 \begin{lstlisting}[language=Python]
 import numpy as np
 
 def dtw(x, y, q=2):
-    """DTW between sequences of vectors x (n x d) and y (m x d).
+    """DTW between sequences x (length n) and y (length m).
 
+    A sequence is a list of n numbers, or an n x d array of n vectors.
     Returns (D[n, m] ** (1/q), optimal path as a list of (i, j), 0-based),
     where D is the cumulative cost with local cost ||x_i - y_j||^q."""
-    x, y = np.atleast_2d(x), np.atleast_2d(y)
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if x.ndim == 1:
+        x = x[:, None]  # n scalars -> n vectors of dimension 1
+    if y.ndim == 1:
+        y = y[:, None]
     n, m = len(x), len(y)
     D = np.full((n + 1, m + 1), np.inf)
     D[0, 0] = 0.0
@@ -95,36 +145,49 @@ def dtw(x, y, q=2):
         for j in range(1, m + 1):
             cost = np.linalg.norm(x[i - 1] - y[j - 1]) ** q
             D[i, j] = cost + min(D[i - 1, j], D[i, j - 1], D[i - 1, j - 1])
-    # backtrack from (n, m) to (1, 1)
+    # backtrack from (n, m) to (1, 1); ties: diagonal first
     i, j, path = n, m, [(n - 1, m - 1)]
     while (i, j) != (1, 1):
         steps = [(i - 1, j - 1), (i - 1, j), (i, j - 1)]
         i, j = min(steps, key=lambda s: D[s])
         path.append((i - 1, j - 1))
-    return D[n, m] ** (1.0 / q), path[::-1]
+    return float(D[n, m] ** (1.0 / q)), path[::-1]
 
-x = [[1], [2], [3], [4]]
-y = [[1], [1], [2], [3], [4]]
-dist, path = dtw(x, y)
-print(dist, path)  # 0.0 [(0, 0), (0, 1), (1, 2), (2, 3), (3, 4)]
+print(dtw([1, 3, 4, 2], [1, 2, 4, 3, 2]))
+# (1.4142135623730951, [(0, 0), (1, 1), (2, 2), (2, 3), (3, 4)])
+print(dtw([1, 2, 3, 4], [1, 1, 2, 3, 4]))
+# (0.0, [(0, 0), (0, 1), (1, 2), (2, 3), (3, 4)])
 \end{lstlisting}
 
-The two sequences of the example differ only by a repeated first sample, and DTW
-matches $x_1$ with both copies: the distance is $0$.
+The first call reproduces \cref{dtw:ex:table}: the distance $\sqrt2$ and the
+path found there (with indices starting at $0$). In the second call the two
+sequences differ only by a repeated first sample, and DTW matches $x_1$ with
+both copies: the distance is $0$. The file
+\texttt{code/dtw/dtw.py} of the repository contains this function with these
+two checks, and a few more, as assertions.
 
 \paragraph{Cost and constraints.} Time and memory are $O(nm)$; for long sequences this is
 too much, and unconstrained paths may also produce pathological alignments (one
-sample matched with half of the other sequence). The \emph{Sakoe--Chiba band} restricts
-paths to $\abs{i - j}\leq w$ (for sequences of equal length), which reduces the cost to $O(nw)$ and
-limits how far one sequence may run ahead; the \emph{Itakura parallelogram} limits the
-local slope instead. Lower bounds such as LB\_Keogh, cheap to compute, let a nearest-
-neighbour search discard most candidates without computing their DTW.
+sample matched with half of the other sequence). The \emph{Sakoe--Chiba band}
+(Sakoe and Chiba, \emph{Dynamic programming algorithm optimization for spoken
+word recognition}, IEEE Transactions on Acoustics, Speech and Signal
+Processing 26, 1978) restricts paths to $\abs{i - j}\leq w$ (for sequences of
+equal length), which reduces the cost to $O(nw)$ and limits how far one
+sequence may run ahead; the \emph{Itakura parallelogram} (Itakura,
+\emph{Minimum prediction residual principle applied to speech recognition},
+same journal 23, 1975) limits the local slope instead. Lower bounds such as
+LB\_Keogh (Keogh and Ratanamahatana, \emph{Exact indexing of dynamic time
+warping}, Knowledge and Information Systems 7, 2005), cheap to compute, let a
+nearest-neighbour search discard most candidates without computing their
+DTW.
 
 \begin{pitfall}[DTW is not a metric]
 DTW is symmetric and non-negative, but two different sequences can be at distance $0$ (a
 sequence and its copy with a repeated sample), and the triangle inequality fails. With
-$q = 1$ and absolute differences: $a = (0, 0)$, $b = (0, 1)$, $c = (0, 1, 1)$ give $\mathrm{DTW}(a, b) = 1$,
-$\mathrm{DTW}(b, c) = 0$ and $\mathrm{DTW}(a, c) = 2>1 + 0$. Algorithms that rely on the triangle inequality
+$q = 1$ and absolute differences, the sequences $u = (0, 0)$, $v = (0, 1)$ and
+$w = (0, 1, 1)$ give $\mathrm{DTW}(u, v) = 1$, $\mathrm{DTW}(v, w) = 0$ and
+$\mathrm{DTW}(u, w) = 2>1 + 0$ (\cref{dtw:exr:2}). Algorithms that rely on the
+triangle inequality
 (metric trees, some clustering guarantees) do not apply as such.
 \end{pitfall}
 
@@ -148,19 +211,65 @@ The soft minimum is $-\gamma\,\mathrm{LSE}(-a/\gamma)$, so by \cref{sigmoid-soft
   \min_la_l - \gamma\log k\leq\operatorname{min}^\gamma(a_1,\dots,a_k)\leq\min_la_l,
 \]
 and it tends to the minimum as $\gamma\to0$; its gradient with respect to $a$ is the softmax
-$\softmax(-a/\gamma)$. Unrolled, the soft-DTW recursion computes
+$\softmax(-a/\gamma)$ (\cref{dtw:exr:3}). Write $D_\gamma(i, j)$ for the table
+of
+the soft recursion, $\mathrm{sDTW}_\gamma(x, y) = D_\gamma(n, m)$ for its last
+entry, and $\mathrm{cost}(\pi) = \sum_{(i,j)\in\pi}c(x_i, y_j)$.
+
+\begin{proposition}[Soft-DTW as a sum over paths]\label{dtw:prop:soft}
 \[
-  \mathrm{sDTW}_\gamma(x, y) = -\gamma\log\sum_\pi\exp\Bigl(-\frac1\gamma\sum_{(i,j)\in\pi}c(x_i, y_j)\Bigr),
+  \mathrm{sDTW}_\gamma(x, y)
+  = -\gamma\log\sum_\pi\exp\Bigl(-\frac{\mathrm{cost}(\pi)}\gamma\Bigr),
 \]
-a soft minimum over \emph{all} alignment paths, still in $O(nm)$ time. Its gradient with
-respect to the cost matrix is the expected alignment matrix
-$E_{ij} = P_\gamma\bigl((i, j)\in\pi\bigr)$ under the Gibbs distribution $P_\gamma(\pi)\propto\exp(-\mathrm{cost}(\pi)/\gamma)$ over paths, and a
-backward recursion computes it in $O(nm)$ as well. As $\gamma\to0$ it concentrates on the optimal
+the sum being over all alignment paths: a soft minimum over \emph{all} paths.
+Its partial derivative with respect to the entry $C_{ij} = c(x_i, y_j)$ of the
+cost matrix is
+\[
+  \frac{\partial\,\mathrm{sDTW}_\gamma}{\partial C_{ij}}
+  = \frac{\sum_{\pi\ni(i,j)}e^{-\mathrm{cost}(\pi)/\gamma}}
+         {\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}}
+  = P_\gamma\bigl((i, j)\in\pi\bigr),
+\]
+the probability that a path passes through $(i, j)$ under the Gibbs
+distribution $P_\gamma(\pi)\propto\exp(-\mathrm{cost}(\pi)/\gamma)$ over paths.
+\end{proposition}
+
+\begin{proof}
+Let $V(i, j) = e^{-D_\gamma(i, j)/\gamma}$. Since
+$e^{-\operatorname{min}^\gamma(a_1, a_2, a_3)/\gamma} = \sum_le^{-a_l/\gamma}$,
+the soft recursion reads
+\[
+  V(i, j) = e^{-C_{ij}/\gamma}\bigl(V(i - 1, j) + V(i, j - 1)
+            + V(i - 1, j - 1)\bigr),
+\]
+with $V(0, 0) = 1$ and $V = 0$ on the rest of the border ($D_\gamma = +\infty$
+there). By induction on $i + j$,
+$V(i, j) = \sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}$, the sum being over the
+paths
+from $(1, 1)$ to $(i, j)$: this holds at $(1, 1)$, where $V =
+e^{-C_{11}/\gamma}$,
+and a path to $(i, j)$ is a path to one of the three predecessors followed
+by the cell $(i, j)$, which multiplies its weight by $e^{-C_{ij}/\gamma}$. At
+$(n, m)$ this is the first formula. For the second, a path visits each cell
+at most once (every step increases $i + j$), so
+$\partial\,\mathrm{cost}(\pi)/\partial C_{ij} = \bbone[(i, j)\in\pi]$, and
+differentiating $-\gamma\log\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}$ gives the
+ratio stated.
+\end{proof}
+
+The recursion still takes $O(nm)$ time, and so does the gradient: the matrix
+$E_{ij} = P_\gamma((i, j)\in\pi)$, the \emph{expected alignment matrix}, is
+computed by a backward recursion over the table (Cuturi and Blondel, cited
+above). As $\gamma\to0$ it concentrates on the optimal
 path; for larger $\gamma$ it spreads over near-optimal ones.
 
 \begin{pitfall}[Soft-DTW of a sequence with itself]
-$\mathrm{sDTW}_\gamma(x, x)$ is not $0$; it can be negative, since every path, not only the diagonal,
-contributes to the sum. Minimizing $\mathrm{sDTW}_\gamma(x, y)$ over $y$ therefore need not return $y = x$.
+$\mathrm{sDTW}_\gamma(x, x)$ is not $0$: it is negative as soon as $n\geq2$. In
+the sum of \cref{dtw:prop:soft}, the diagonal path has cost $0$ and
+contributes $e^0 = 1$, and every other path contributes a positive term, so
+the sum exceeds $1$ and its logarithm is positive (for $n = 1$ there is one
+path and $\mathrm{sDTW}_\gamma(x, x) = 0$). Minimizing $\mathrm{sDTW}_\gamma(x,
+y)$ over $y$ therefore need not return $y = x$.
 Blondel, Mensch and Vert (2021) proposed the \emph{soft-DTW divergence}
 $\mathrm{sDTW}_\gamma(x, y) - \frac12\mathrm{sDTW}_\gamma(x, x) - \frac12\mathrm{sDTW}_\gamma(y, y)$ (\emph{Differentiable Divergences
 Between Time Series}, AISTATS, 2021). They prove it non-negative and zero iff $x = y$ for
@@ -198,8 +307,9 @@ $\binom{n + m - 2}{n - 1}$ (count the paths that use only steps $(1, 0)$ and $(0
 \end{exercise}
 
 \begin{exercise}\label{dtw:exr:2}
-Compute $\mathrm{DTW}_1(a, c)$ for $a = (0, 0)$ and $c = (0, 1, 1)$ with absolute differences, filling the table
-$D$, and find the optimal path.
+Compute $\mathrm{DTW}_1(u, w)$ for $u = (0, 0)$ and $w = (0, 1, 1)$ with
+absolute
+differences, filling the table $D$, and find an optimal path.
 \solutionlink{dtw:exr:2}
 \end{exercise}
 

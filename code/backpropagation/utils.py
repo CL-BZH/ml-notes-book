@@ -55,7 +55,7 @@ def relu(x):
 
 def leaky_relu(x):
     """
-    ReLU function that returns the value of the relu and of the grad
+    Leaky ReLU (slope 0.001 for x <= 0): returns its value and its grad
     """
     leaky_coef = 0.001
     leak = leaky_coef * (x <= 0)

@@ -43,13 +43,35 @@ with the natural logarithm in \emph{nats}; $1$ nat $= 1/\ln2\approx1.443$ bits.
 The quantity $-\log p(x)$ is the \emph{surprise} of the outcome $x$: zero for a
 certain event, large for a rare one. Entropy is the average surprise. Its
 operational meaning comes from coding. A binary code assigns to each outcome $x$
-a codeword of length $\ell(x)$ bits; if no codeword is a prefix of another, the
-lengths satisfy Kraft's inequality $\sum_x2^{-\ell(x)}\leq1$, and conversely any
-lengths satisfying it are achievable. Shannon's source coding theorem states
-that the expected length of such a code is at least $H(p)$ bits, and that
-lengths $\ell(x) = \lceil-\log_2p(x)\rceil$ come within one bit of it. Frequent
-outcomes get short codewords, rare ones long codewords, and $-\log_2p(x)$ is the
-ideal length.
+a codeword of $\operatorname{len}(x)$ bits; if no codeword is a prefix of
+another, the lengths satisfy Kraft's inequality
+$\sum_x2^{-\operatorname{len}(x)}\leq1$ (Shalev-Shwartz and Ben-David,
+\emph{Understanding Machine Learning}, 2014, Lemma~7.6), and conversely any
+lengths satisfying it are those of a code that can be decoded without
+ambiguity (Boucheron, Lugosi and Massart, \emph{Concentration Inequalities},
+2013, Exercise~4.2). Shannon's source coding theorem states
+that the expected length of such a code is at least $H(p)$ bits, and that the
+lengths $\operatorname{len}(x) = \lceil-\log_2p(x)\rceil$ come within one bit of
+it. Both statements follow from Kraft's inequality.
+\begin{itemize}[nosep]
+  \item \emph{Lower bound.} Let $c = \sum_x2^{-\operatorname{len}(x)}\leq1$ and
+        $r(x) = 2^{-\operatorname{len}(x)}/c$, a probability distribution. Since
+        $\operatorname{len}(x) = -\log_2r(x) - \log_2c$,
+        \[
+          \E[\operatorname{len}(X)] - H(p)
+          = \sum_xp(x)\log_2\frac{p(x)}{r(x)} - \log_2c\geq0 :
+        \]
+        the sum is $\geq0$ by Gibbs' inequality
+        (\cref{bayes-decision-theory:prop:logloss}, whose proof applies to
+        countable sets), and $-\log_2c\geq0$.
+  \item \emph{Within one bit.} The lengths
+        $\operatorname{len}(x) = \lceil-\log_2p(x)\rceil$ satisfy
+        $2^{-\operatorname{len}(x)}\leq p(x)$, hence Kraft's inequality, and
+        $\operatorname{len}(x)<-\log_2p(x) + 1$, hence
+        $\E[\operatorname{len}(X)]<H(p) + 1$.
+\end{itemize}
+Frequent outcomes get short codewords, rare ones long codewords, and
+$-\log_2p(x)$ is the ideal length.
 
 \begin{example}[Coins]\label{cross-entropy:ex:coins}
 A fair coin has $H = -2\times\frac12\log_2\frac12 = 1$ bit: one bit per toss cannot be
@@ -60,8 +82,12 @@ improved. A coin with $p(\text{heads}) = 0.99$ has
 by coding long runs of tosses together, a thousand tosses can be stored in about
 $81$ bits on average. \Cref{cross-entropy:fig:binary-entropy} shows the binary entropy
 $h(p) = -p\log_2p - (1-p)\log_2(1-p)$: it is $0$ for a certain outcome and maximal, $1$ bit,
-for a fair coin. More generally, $0\leq H(p)\leq\log\abs{\Xs}$, with equality on the
-right for the uniform distribution.
+for a fair coin. More generally, for a finite $\Xs$,
+$0\leq H(p)\leq\log\abs{\Xs}$, with equality on the right exactly for the
+uniform distribution $u$: every term $-p(x)\log p(x)$ is $\geq0$, and
+$\log\abs{\Xs} - H(p) = \sum_xp(x)\log\frac{p(x)}{u(x)}\geq0$ by Gibbs'
+inequality (\cref{bayes-decision-theory:prop:logloss}), with equality iff
+$p = u$.
 \end{example}
 
 \begin{figure}[ht]
@@ -146,7 +172,9 @@ $d_n = \{(x_i,y_i)\}_{i=1}^n$. By \cref{generative-discriminative:sec:likelihood
 conditional log-likelihood is $\log\mathcal L(\theta) = \sum_i\log Q_\theta(y_i\mid x_i)$.
 
 \begin{theorem}[Maximum likelihood is minimum cross-entropy]\label{cross-entropy:thm:mle}
-Let $\hat p_n$ be the empirical distribution of the pairs $(x_i,y_i)$, $\hat p_n(x)$ its
+Let $Y$ be discrete, so that $Q_\theta(y\mid x)$ is a probability. Let
+$\hat p_n$ be the empirical distribution of the pairs $(x_i,y_i)$, $\hat p_n(x)$
+its
 marginal and $\hat p_n(y\mid x)$ the empirical frequency of $y$ among the observations
 with input $x$. Then
 \begin{align*}
@@ -171,6 +199,16 @@ have label $y$, then $\hat p_n(x) = n_x/n$, $\hat p_n(y\mid x) = n_{x,y}/n_x$, a
 \]
 Apply \cref{cross-entropy:eq:decomposition} to each inner cross-entropy.
 \end{proof}
+
+For a continuous target, $Q_\theta(\cdot\mid x)$ is a density
+$q_\theta(\cdot\mid x)$ and only
+the first equality survives: $-\frac1n\log\mathcal L(\theta)$ is still the
+empirical average $\E_{(X,Y)\sim\hat p_n}[-\log q_\theta(Y\mid X)]$, but
+$\hat p_n(\cdot\mid x)$ is concentrated on finitely many points and has no
+density, so its KL divergence to $q_\theta(\cdot\mid x)$ is infinite and the
+second line is meaningless. The KL reading then holds at the population
+level only (see the paragraph on guarantees below and
+\cref{cross-entropy:sec:continuous}).
 
 \begin{example}[Three predictions]\label{cross-entropy:ex:three}
 A binary classifier predicts $Q_\theta(1\mid x_i) = 0.8, 0.3, 0.9$ on three points with labels
@@ -214,10 +252,27 @@ objective is, by the same computation with $P$ in place of $\hat p_n$,
   \item \emph{Well-specified model}: $P(\cdot\mid x) = Q_{\theta^*}(\cdot\mid x)$ for some $\theta^*$. Under
         regularity conditions (identifiability, smoothness, $\theta^*$ interior), the
         maximum-likelihood estimator $\hat\theta_n$ is \emph{consistent},
-        $\hat\theta_n\to\theta^*$, and \emph{asymptotically normal},
-        $\sqrt n(\hat\theta_n - \theta^*)\to\mathcal N(0, I(\theta^*)^{-1})$, where $I$ is the Fisher
-        information; its asymptotic variance attains the Cramér--Rao bound. It is
-        also \emph{invariant}: the estimate of $g(\theta)$ is $g(\hat\theta_n)$.
+        $\hat\theta_n\to\theta^*$ in probability, and \emph{asymptotically
+        normal}, $\sqrt n(\hat\theta_n - \theta^*)\to\mathcal N(0,
+        F(\theta^*)^{-1})$
+        in distribution, where
+        \[
+          F(\theta) = \E_X\,\E_{Y\sim Q_\theta(\cdot\mid X)}\bigl[
+            \nabla_\theta\log Q_\theta(Y\mid X)\,
+            \nabla_\theta\log Q_\theta(Y\mid X)^\top\bigr]
+        \]
+        is the Fisher information matrix of one observation
+        (\cref{gradient-tangent-space:sec:metric}); see Almudevar,
+        \emph{Theory of Statistical Inference}, 2022, Theorem~13.1, whose
+        assumptions (A3), (A4), (A7), (A8) are the precise regularity
+        conditions, and §13.3 for the maximum-likelihood case.
+        The inverse Fisher information is the Cramér--Rao lower bound on
+        the variance of unbiased estimators, so the asymptotic variance
+        attains that bound (ibid., end of §13.3). The estimator is also
+        \emph{invariant}: the estimate of $g(\theta)$ is $g(\hat\theta_n)$,
+        since
+        for a one-to-one $g$ the model reparametrized by $g(\theta)$ takes the
+        same likelihood values.
   \item \emph{Misspecified model}: no $\theta$ gives $P$. Then $\hat\theta_n$ converges (under
         similar conditions) to the minimizer of $\E_X[\mathrm{KL}(P(\cdot\mid X)\Vert Q_\theta(\cdot\mid X))]$, the
         model closest to the truth in this particular divergence (White, \emph{Maximum Likelihood
@@ -249,10 +304,24 @@ units of $x$, and so do $h(p)$ and $h(p,q)$. Changing $x$ to $ax$ adds $\log\abs
 the differential entropy. The uniform density on $[0, \frac12]$ equals $2$, so its
 differential entropy is $-\log2<0$: differential entropy can be negative, and it is
 not a code length (a real number needs infinitely many bits). The KL divergence,
-on the other hand, is a ratio of densities: the units cancel, it is invariant
-under any smooth invertible change of variables, it is non-negative, and it is the
-limit of the discrete KL divergence between finer and finer quantizations. It is
-the quantity that keeps its meaning.
+on the other hand, involves only a ratio of densities, and it keeps its meaning.
+\begin{itemize}[nosep]
+  \item It is invariant under any smooth invertible change of variables
+        $y = g(x)$: the densities of $y$ are
+        $p(x)/\abs{\det Dg(x)}$ and $q(x)/\abs{\det Dg(x)}$, with $Dg$ the
+        Jacobian matrix, so their ratio is $p(x)/q(x)$ at corresponding
+        points and the expectation of its logarithm is unchanged (Murphy,
+        \emph{Probabilistic Machine Learning: Advanced Topics}, 2023,
+        §5.1.2.3). In particular the units cancel.
+  \item It is non-negative, and zero only if $p = q$ almost everywhere: the
+  proof
+        of Gibbs' inequality by Jensen's inequality
+        (\cref{bayes-decision-theory:prop:logloss}) applies with integrals in
+        place of sums.
+  \item It is the limit of the discrete KL divergences between finer and finer
+        quantizations of $p$ and $q$ (Cover and Thomas, \emph{Elements of
+        Information Theory}, 2nd ed., 2006).
+\end{itemize}
 
 \begin{pitfall}[Comparing log-likelihoods of continuous models]
 Differences of log-likelihoods between two models of the same data, in the same
@@ -272,7 +341,10 @@ error, with positive slope $1/(2\sigma^2)$: maximum likelihood is least squares.
 
 \section{Forward and reverse KL}\label{cross-entropy:sec:forward-reverse}
 
-Maximum likelihood minimizes $\mathrm{KL}(p\Vert q_\theta)$, with the data distribution first.
+Maximum likelihood minimizes $\mathrm{KL}(p\Vert q_\theta)$, with the data
+distribution first
+(for the empirical distribution when the target is discrete,
+\cref{cross-entropy:thm:mle}; at the population level in general).
 Variational inference (\cref{ch:em-algorithm}) minimizes $\mathrm{KL}(q\Vert p)$, with the model
 first. When the model family cannot represent $p$, the two directions select
 different approximations.
@@ -307,8 +379,9 @@ Let $p = \frac12\mathcal N(-2, 0.6^2) + \frac12\mathcal N(2, 0.6^2)$ and fit $q 
 \begin{figure}[ht]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=11cm, height=5.5cm, xmin=-5.5, xmax=5.5, ymin=0, ymax=0.72,
-  xlabel={$x$}, ytick=\empty, legend style={font=\small, draw=none, at={(0.98,0.98)}, anchor=north east},
+\begin{axis}[width=11cm, height=6.5cm, xmin=-5.5, xmax=5.5, ymin=0, ymax=1.05,
+  xlabel={$x$}, ytick=\empty,
+  legend style={font=\small, draw=none, at={(0.02,0.98)}, anchor=north west},
   legend cell align=left]
   \addplot[very thick, black, domain=-5.5:5.5, samples=301]
     {0.5*exp(-(x+2)^2/(2*0.36))/sqrt(2*pi*0.36) + 0.5*exp(-(x-2)^2/(2*0.36))/sqrt(2*pi*0.36)};
@@ -322,8 +395,10 @@ Let $p = \frac12\mathcal N(-2, 0.6^2) + \frac12\mathcal N(2, 0.6^2)$ and fit $q 
 \end{axis}
 \end{tikzpicture}
 \caption{The best single Gaussian for a two-bump distribution depends on the
-direction of the KL divergence. Forward KL (maximum likelihood) covers both bumps;
-reverse KL (variational inference) picks one.}
+direction of the KL divergence. Forward KL (maximum likelihood, dashed) covers
+both bumps;
+reverse KL (variational inference, dotted) picks one, where it is about twice
+as high as the data density $p$ (solid).}
 \label{cross-entropy:fig:bimodal}
 \end{figure}
 

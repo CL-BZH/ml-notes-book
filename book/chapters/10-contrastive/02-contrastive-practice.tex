@@ -35,8 +35,11 @@ of Visual Representations}, 2020) has four components (\cref{contrastive-practic
         composition of random cropping and colour distortion crucial: with crops alone, the colour
         histogram of an image identifies both of its crops, and the network can solve the task
         without learning anything about shapes.
-  \item \textbf{Encoder.} A network $f$ (a ResNet-50 in the paper) maps each view to a representation
-        $h = f(\tilde x)$, the vector used downstream.
+  \item \textbf{Encoder.} A network $\phi$ (a ResNet-50 in the paper; it is the
+  encoder
+        $\phi_\theta$ of \cref{ch:contrastive-learning}, with $\theta$ dropped
+        from the notation) maps each view to a representation
+        $h = \phi(\tilde x)$, the vector used downstream.
   \item \textbf{Projection head.} A small MLP $g$ maps $h$ to $z = g(h)$, of dimension $128$, on which the loss is computed.
   \item \textbf{Loss.} The NT-Xent loss (normalized temperature-scaled cross-entropy), an InfoNCE over the
         $2B$ views of the batch.
@@ -52,7 +55,8 @@ of Visual Representations}, 2020) has four components (\cref{contrastive-practic
   \node[box, fill=bookaccent!12] (x1) at (2.4,0.9) {view $\tilde x_1$};
   \node[box, fill=bookaccent!12] (x2) at (2.4,-0.9) {view $\tilde x_2$};
   \draw[ar] (x) -- node[lab, above left]{$t\sim\mathcal T$} (x1); \draw[ar] (x) -- node[lab, below left]{$t'\sim\mathcal T$} (x2);
-  \node[box, fill=bookexample!15] (f1) at (4.7,0.9) {encoder $f$}; \node[box, fill=bookexample!15] (f2) at (4.7,-0.9) {encoder $f$};
+  \node[box, fill=bookexample!15] (f1) at (4.7,0.9) {encoder $\phi$}; \node[box,
+  fill=bookexample!15] (f2) at (4.7,-0.9) {encoder $\phi$};
   \node[box, fill=bookkey!12] (h1) at (6.6,0.9) {$h_1$}; \node[box, fill=bookkey!12] (h2) at (6.6,-0.9) {$h_2$};
   \node[box, fill=bookdef!15] (g1) at (8.3,0.9) {head $g$}; \node[box, fill=bookdef!15] (g2) at (8.3,-0.9) {head $g$};
   \node[box] (z1) at (9.9,0.9) {$z_1$}; \node[box] (z2) at (9.9,-0.9) {$z_2$};
@@ -70,7 +74,8 @@ projection head; the loss compares the projections, and the representation $h$ b
 \paragraph{The NT-Xent loss.} Number the $2B$ views so that $2k - 1$ and $2k$ come from image $k$, let $s_{ij} = \cos(z_i, z_j)$, and let $\pi(i)$ be
 the partner of view $i$. Each view is an anchor whose candidates are the $2B - 1$ other views:
 \[
-  \ell_i = -\log\frac{e^{s_{i\pi(i)}/\tau}}{\sum_{k\neq i}e^{s_{ik}/\tau}},\qquad\mathcal L = \frac1{2B}\sum_{i=1}^{2B}\ell_i .
+  \ell_i = -\log\frac{e^{s_{i\pi(i)}/\tau}}{\sum_{l\neq
+  i}e^{s_{il}/\tau}},\qquad\mathcal L = \frac1{2B}\sum_{i=1}^{2B}\ell_i .
 \]
 It is the symmetric in-batch InfoNCE of \cref{contrastive-learning:sec:batch} with $N = 2B - 1$ candidates, $2B - 2$ of them
 negatives. A batch is a $2B\times2B$ similarity matrix: the diagonal is excluded, each row is a softmax
@@ -87,7 +92,8 @@ def nt_xent(z, tau):
     partner = torch.arange(z.shape[0]) ^ 1    # xor: 0<->1, 2<->3, ...
     return F.cross_entropy(sim, partner)      # mean of the l_i
 \end{lstlisting}
-Setting the diagonal to $-\infty$ gives it probability $0$ in the softmax, which removes the term $k = i$ from the
+Setting the diagonal to $-\infty$ gives it probability $0$ in the softmax, which
+removes the term $l = i$ from the
 denominator without changing the tensor's shape.
 
 \begin{example}[Four views in the plane]\label{contrastive-practice:ex:ntxent}
@@ -125,16 +131,22 @@ A self-supervised representation is judged by what it makes easy downstream.
   \item \textbf{Fine-tuning and transfer.} Use the encoder as initialization and train it on a
         downstream task, possibly with few labels, as in \cref{ch:transfer-learning}.
 \end{itemize}
-The contrastive loss itself is a poor guide: a lower InfoNCE does not imply better downstream
-accuracy (\cref{contrastive-learning:sec:infonce}).
+The contrastive loss itself is a poor guide: a lower InfoNCE loss is a
+tighter bound on the mutual information between the views, and a larger
+mutual information does not imply a better downstream accuracy
+(\cref{contrastive-learning:rem:mi}).
 
 \section{MoCo: a queue and a momentum encoder}\label{contrastive-practice:sec:moco}
 
 SimCLR's negatives are limited by the batch. MoCo (He, Fan, Wu, Xie and Girshick, \emph{Momentum
 Contrast for Unsupervised Visual Representation Learning}, 2020) keeps a \emph{queue} of the
 $K$ most recently encoded keys ($K = 65\,536$ in the paper) and uses them as negatives, so the
-number of negatives no longer depends on the batch size. For a query $q = f_q(\tilde x)$ and its positive key
-$k_+ = f_k(\tilde x')$ (normalized vectors),
+number of negatives no longer depends on the batch size. A \emph{query encoder}
+$\phi_q$, with parameters $\theta_q$, and a
+\emph{key encoder} $\phi_k$, with parameters $\theta_k$, have the same
+architecture. For a query $q = \phi_q(\tilde x)$ and its positive key
+$k_+ = \phi_k(\tilde x')$ (normalized vectors), and the keys $k_1,\dots,k_K$ of
+the queue,
 \[
   \ell = -\log\frac{e^{q^\top k_+/\tau}}{e^{q^\top k_+/\tau} + \sum_{i=1}^Ke^{q^\top k_i/\tau}},
 \]
@@ -147,15 +159,17 @@ average of the query encoder,
   \theta_k\leftarrow m\,\theta_k + (1 - m)\,\theta_q,\qquad m = 0.999,
 \]
 so that consecutive keys are produced by nearly the same function; with $m = 0$ (the key encoder
-copied at each step) the authors report that training fails. A training step:
+copied at each step) the authors report that training fails. A training step, in
+which \texttt{enc\_q} and \texttt{enc\_k} are the two
+encoders $\phi_q$ and $\phi_k$:
 \begin{lstlisting}[language=Python]
 def moco_step(x_q, x_k):                       # two augmented views of the same batch
     global queue                               # (K, d) normalized keys of earlier batches
-    q = F.normalize(f_q(x_q), dim=1)           # queries, (B, d)
+    q = F.normalize(enc_q(x_q), dim=1)         # queries, (B, d)
     with torch.no_grad():                      # no gradient flows into the keys
-        for p_k, p_q in zip(f_k.parameters(), f_q.parameters()):
+        for p_k, p_q in zip(enc_k.parameters(), enc_q.parameters()):
             p_k.mul_(m).add_((1 - m) * p_q)    # momentum update of the key encoder
-        k = F.normalize(f_k(x_k), dim=1)       # positive keys, (B, d)
+        k = F.normalize(enc_k(x_k), dim=1)     # positive keys, (B, d)
     l_pos = (q * k).sum(1, keepdim=True)       # (B, 1)
     l_neg = q @ queue.T                        # (B, K) similarities to the queue
     logits = torch.cat([l_pos, l_neg], 1) / tau
@@ -171,13 +185,19 @@ with batches of $256$.
 \section{CLIP: contrasting images with text}\label{contrastive-practice:sec:clip}
 
 CLIP (Radford et al., \emph{Learning Transferable Visual Models from Natural Language
-Supervision}, 2021) applies the same loss across modalities: an image encoder $f_I$ and a text
-encoder $f_T$ are trained on $400$ million image--caption pairs collected from the web. For a batch of $B$ pairs
-$(I_i, T_i)$, with normalized embeddings, the logits are $\ell_{ij} = f_I(I_i)^\top f_T(T_j)/\tau$, and the loss is the average of two
+Supervision}, 2021) applies the same loss across modalities: an image encoder
+$\phi_I$ and a text
+encoder $\phi_T$ are trained on $400$ million image--caption pairs collected
+from the web. For a batch of $B$ pairs
+$(I_i, T_i)$, with normalized embeddings, the similarities are $s_{ij} =
+\phi_I(I_i)^\top\phi_T(T_j)$, the logits are $s_{ij}/\tau$, and the loss is the
+average of two
 cross-entropies over the $B\times B$ matrix, one over each row (which text matches image $i$?) and one over each
 column (which image matches text $j$?):
 \[
-  \mathcal L = \frac12\Bigl(-\frac1B\sum_i\log\frac{e^{\ell_{ii}}}{\sum_je^{\ell_{ij}}} - \frac1B\sum_j\log\frac{e^{\ell_{jj}}}{\sum_ie^{\ell_{ij}}}\Bigr).
+  \mathcal L =
+  \frac12\Bigl(-\frac1B\sum_i\log\frac{e^{s_{ii}/\tau}}{\sum_je^{s_{ij}/\tau}}
+  - \frac1B\sum_j\log\frac{e^{s_{jj}/\tau}}{\sum_ie^{s_{ij}/\tau}}\Bigr).
 \]
 The batch size is $32\,768$, and the temperature is learned, as a log-parametrized scale initialized to
 $1/0.07$ and clipped at $100$. Because the text encoder can embed any phrase, CLIP classifies images
@@ -188,24 +208,63 @@ the class whose prompt embedding has the highest cosine with the image embedding
 
 Wang and Isola (\emph{Understanding Contrastive Representation Learning through Alignment
 and Uniformity on the Hypersphere}, 2020) describe what the contrastive loss does to normalized
-representations $f(x)\in S^{d-1}$ with two quantities:
+representations $\phi(x)\in S^{d-1}$ (the unit sphere of $\R^d$) with two
+quantities,
+where $p_{\mathrm{pos}}$ is the distribution of the positive pairs and
+$p_{\mathrm{data}}$ that of the inputs:
 \[
-  \mathcal L_{\mathrm{align}} = \E_{(x,y)\sim p_{\mathrm{pos}}}\norm{f(x) - f(y)}^2,\qquad
-  \mathcal L_{\mathrm{uniform}} = \log\E_{x,x'\sim p_{\mathrm{data}}}e^{-2\norm{f(x) - f(x')}^2} .
+  \mathcal L_{\mathrm{align}} = \E_{(x,y)\sim p_{\mathrm{pos}}}\norm{\phi(x) -
+  \phi(y)}^2,\qquad
+  \mathcal L_{\mathrm{uniform}} = \log\E_{x,x'\sim
+  p_{\mathrm{data}}}e^{-2\norm{\phi(x) - \phi(x')}^2} .
 \]
 Alignment is small when positives are mapped close together; uniformity is small when the
 representations spread over the sphere (the expectation is over independent pairs).
 
 \begin{theorem}[Asymptotic decomposition; Wang and Isola]\label{contrastive-practice:thm:alignment}
-For normalized representations, critic $f(x)^\top f(y)/\tau$ and $M$ negatives,
+Let the representations be normalized, the critic be
+$\phi(x)^\top\phi(y)/\tau$ with a fixed $\tau > 0$, the positive pair $(x, y)$
+have the distribution $p_{\mathrm{pos}}$, and the $M$ negatives
+$x^-_1,\dots,x^-_M$ be i.i.d.\ from $p_{\mathrm{data}}$ and independent of
+$(x, y)$. Then the InfoNCE loss $\mathcal L_{M+1}$ with these $M + 1$
+candidates satisfies
 \[
-  \lim_{M\to\infty}\bigl(\mathcal L_{M+1} - \log M\bigr) = -\frac1\tau\E_{p_{\mathrm{pos}}}\bigl[f(x)^\top f(y)\bigr] + \E_x\Bigl[\log\E_{x^-}\bigl[e^{f(x)^\top f(x^-)/\tau}\bigr]\Bigr].
+  \lim_{M\to\infty}\bigl(\mathcal L_{M+1} - \log M\bigr)
+  = -\frac1\tau\E_{p_{\mathrm{pos}}}\bigl[\phi(x)^\top\phi(y)\bigr]
+  + \E_x\Bigl[\log\E_{x^-}\bigl[e^{\phi(x)^\top\phi(x^-)/\tau}\bigr]\Bigr],
 \]
+where $x^-\sim p_{\mathrm{data}}$ is independent of $x$.
 \end{theorem}
 
+\begin{proof}
+Let $u_0 = \phi(x)^\top\phi(y)/\tau$ and $u_i = \phi(x)^\top\phi(x^-_i)/\tau$.
+All
+these numbers lie in $[-\frac1\tau, \frac1\tau]$, since the representations are
+unit vectors. By the definition of the loss,
+\[
+  \mathcal L_{M+1} - \log M
+  = \E\Bigl[-u_0 + \log\Bigl(e^{u_0} + \sum_{i=1}^Me^{u_i}\Bigr)\Bigr] - \log M
+  = -\E[u_0] + \E[\log A_M],
+\]
+where $A_M = \frac1Me^{u_0} + \frac1M\sum_{i=1}^Me^{u_i}$.
+The first term is the first term of the statement. For the second, fix $x$:
+the variables $e^{u_i}$ are i.i.d.\ and bounded, so by the strong law of
+large numbers (\cref{lln-clt-inference:thm:lln}) their average converges
+almost surely to $G(x) = \E_{x^-}\bigl[e^{\phi(x)^\top\phi(x^-)/\tau}\bigr]$,
+while
+$e^{u_0}/M\to0$. Hence $A_M\to G(x)$ almost surely. Moreover
+$e^{-1/\tau}\leq A_M\leq\frac{M+1}Me^{1/\tau}\leq2e^{1/\tau}$, so
+$\abs{\log A_M}\leq\frac1\tau + \log2$ for every $M$, and the dominated
+convergence theorem (Durrett, \emph{Probability: Theory and Examples}, 5th
+ed., Theorem~1.6.7) gives $\E[\log A_M]\to\E[\log G(x)]$.
+\end{proof}
+
 The first term equals $\frac1{2\tau}\mathcal L_{\mathrm{align}} - \frac1\tau$, since $\norm{a - b}^2 = 2 - 2a^\top b$ for unit vectors
-(\cref{contrastive-practice:exr:2}); the second is minimized, under mild conditions, by representations
-uniformly distributed on the sphere, which $\mathcal L_{\mathrm{uniform}}$ measures in a related form. The contrastive loss thus
+(\cref{contrastive-practice:exr:2}). Wang and Isola prove in the same paper
+that the second term is minimized by encoders whose representations are
+uniformly distributed on the sphere, when such an encoder exists; $\mathcal
+L_{\mathrm{uniform}}$ measures the same spreading in a related form. The
+contrastive loss thus
 trades off two goals: make positives coincide, and spread everything else out. Wang and Isola
 find that directly optimizing $\mathcal L_{\mathrm{align}} + \lambda\mathcal L_{\mathrm{uniform}}$ gives representations as good as InfoNCE, and that
 both quantities predict downstream accuracy.
@@ -216,7 +275,8 @@ both quantities predict downstream accuracy.
 positive pairs are perfectly aligned and the representation is useless. \emph{Dimensional
 collapse} is subtler: the representations vary, but only in a subspace of dimension much lower
 than $d$. It is measured by the spectrum of the covariance matrix of the representations,
-$\Sigma = \E\bigl[(f(x) - \mu)(f(x) - \mu)^\top\bigr]$ with $\mu = \E f(x)$: many near-zero eigenvalues indicate dimensional collapse. Negatives
+$\Sigma = \E\bigl[(\phi(x) - \mu)(\phi(x) - \mu)^\top\bigr]$ with $\mu =
+\E\phi(x)$: many near-zero eigenvalues indicate dimensional collapse. Negatives
 prevent complete collapse, since the uniformity term penalizes it, but Jing et al.\
 (\emph{Understanding Dimensional Collapse in Contrastive Self-Supervised Learning}, 2022)
 observe dimensional collapse in contrastive methods too, and relate it to strong
@@ -226,18 +286,29 @@ augmentations and to the implicit regularization of training.
 collapse. Several methods nonetheless learn good representations from positives only.
 \begin{itemize}
   \item \textbf{BYOL} (Grill et al., \emph{Bootstrap Your Own Latent}, 2020): an \emph{online} network with an extra
-        predictor MLP $q$ predicts the projection that a \emph{target} network gives to the other view; the
+        predictor MLP, written $\operatorname{pred}$, predicts the projection
+        that a \emph{target} network gives to the other view; the
         target is a momentum average of the online network, as in MoCo, and receives no gradient.
-        The loss is $\norm{\bar q(z_1) - \bar z'_2}^2$ for normalized vectors, symmetrized.
+        With $z_1$ the online projection of the first view, $z'_2$ the
+        target network's projection of the second view and
+        $\bar v = v/\norm v$ the normalization of a vector, the loss is
+        $\norm{\overline{\operatorname{pred}(z_1)} - \bar z'_2}^2$, symmetrized
+        by exchanging the two views.
   \item \textbf{SimSiam} (Chen and He, \emph{Exploring Simple Siamese Representation Learning}, 2021):
         no momentum encoder; the same network on both views, a predictor on one side and a
         \emph{stop-gradient} on the other. The authors show that removing the stop-gradient makes
         training collapse immediately.
-  \item \textbf{Barlow Twins} (Zbontar et al., 2021): standardize each dimension of the two batches of
+  \item \textbf{Barlow Twins} (Zbontar et al., \emph{Barlow Twins:
+        Self-Supervised Learning via Redundancy Reduction}, 2021): standardize
+        each dimension of the two batches of
         embeddings, compute their $d\times d$ cross-correlation matrix $C$, and minimize
         $\sum_i(1 - C_{ii})^2 + \lambda\sum_{i\neq j}C_{ij}^2$: corresponding dimensions of the two views must agree, different
-        dimensions must be decorrelated, which rules out complete and dimensional collapse.
-  \item \textbf{VICReg} (Bardes, Ponce and LeCun, 2022): an invariance term (mean squared distance
+        dimensions must be decorrelated, which penalizes both complete and
+        dimensional collapse (neither is compatible with the minimum $0$ of
+        this loss).
+  \item \textbf{VICReg} (Bardes, Ponce and LeCun, \emph{VICReg:
+        Variance-Invariance-Covariance Regularization for Self-Supervised
+        Learning}, 2022): an invariance term (mean squared distance
         between the two views), a variance term (a hinge keeping the standard deviation of every
         dimension above a threshold) and a covariance term (penalizing off-diagonal
         covariances).
@@ -269,7 +340,8 @@ having negatives does not rule out dimensional collapse.
         uniformity term on the sphere.
   \item Complete collapse is prevented by negatives or by explicit variance/decorrelation terms
         (Barlow Twins, VICReg); BYOL and SimSiam avoid it through asymmetry and stop-gradients.
-        Dimensional collapse can occur in all of them.
+        Dimensional collapse can still occur in contrastive methods,
+        negatives notwithstanding.
 \end{itemize}
 \end{chaptersummary}
 
@@ -284,7 +356,8 @@ In \cref{contrastive-practice:ex:ntxent}, compute $\ell_3$. How does $\mathcal L
 \begin{exercise}\label{contrastive-practice:exr:2}
 Show that for unit vectors $\norm{a - b}^2 = 2 - 2a^\top b$, and deduce that
 \[
-  -\frac1\tau\E[f(x)^\top f(y)] = \frac1{2\tau}\mathcal L_{\mathrm{align}} - \frac1\tau .
+  -\frac1\tau\E[\phi(x)^\top\phi(y)] = \frac1{2\tau}\mathcal L_{\mathrm{align}}
+  - \frac1\tau .
 \]
 \solutionlink{contrastive-practice:exr:2}
 \end{exercise}

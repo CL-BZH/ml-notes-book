@@ -34,8 +34,16 @@ probability,
   p(w_1,\dots,w_T) = \prod_{t=1}^Tp(w_t\mid w_0,\dots,w_{t-1}),
 \]
 so a language model is an autoregressive model (\cref{sequence-models:sec:autoregressive}): a
-model of the next word given all the previous ones. The end symbol makes the probabilities
-of sentences of all lengths sum to $1$. A recurrent network can condition on the whole prefix.
+model of the next word given all the previous ones. With the end symbol, the
+probabilities of the sentences of all lengths sum to the probability that
+$\langle/s\rangle$ is eventually produced. This probability is $1$ as soon as,
+for example, there is an $\varepsilon > 0$ with
+$p(\langle/s\rangle\mid w_0,\dots,w_{t-1})\geq\varepsilon$ for every prefix:
+the probability that no end symbol has appeared after $T$ words is then
+at most $(1 - \varepsilon)^T$, which tends to $0$. Without such a condition
+the sum can be smaller than $1$ (a model that never predicts
+$\langle/s\rangle$ gives probability $0$ to every finite sentence). A recurrent
+network can condition on the whole prefix.
 The \emph{bigram} model makes the Markov assumption that only the last word matters:
 \[
   p(w_t\mid w_0,\dots,w_{t-1}) = p(w_t\mid w_{t-1}) .
@@ -54,7 +62,12 @@ probability distributions, by $\hat\theta_{ij} = C_{ij}/C_i$ for every $i$ with 
 \begin{proof}
 The log-likelihood is a sum of one term per row, $\sum_jC_{ij}\log\theta_{ij}$, and the rows are constrained
 separately, so each row is maximized separately. For $C_i > 0$, $\sum_jC_{ij}\log\theta_{ij} = C_i\sum_j\hat\theta_{ij}\log\theta_{ij}$, and by Gibbs'
-inequality ($\mathrm{KL}(\hat\theta_{i\cdot}\Vert\theta_{i\cdot})\geq0$, \cref{ch:cross-entropy}) $\sum_j\hat\theta_{ij}\log\theta_{ij}\leq\sum_j\hat\theta_{ij}\log\hat\theta_{ij}$, with equality iff $\theta_{i\cdot} = \hat\theta_{i\cdot}$.
+inequality, $\mathrm{KL}(\hat\theta_{i\cdot}\Vert\theta_{i\cdot})\geq0$, which is
+proved in \cref{bayes-decision-theory:prop:logloss},
+\[
+  \sum_j\hat\theta_{ij}\log\theta_{ij}\leq\sum_j\hat\theta_{ij}\log\hat\theta_{ij},
+\]
+with equality iff $\theta_{i\cdot} = \hat\theta_{i\cdot}$.
 \end{proof}
 
 \begin{example}[A four-sentence corpus]\label{bigram-models:ex:corpus}
@@ -119,7 +132,10 @@ weights leaving the active unit (blue), that is row ``the'' of $W$, contribute t
 \label{bigram-models:fig:network}
 \end{figure}
 
-\paragraph{The bias is redundant.} Since $\sum_ix_i = 1$ for a one-hot vector, $W^\top x + b = (W + \mathbf 1b^\top)^\top x$, where
+\paragraph{The bias is redundant.} Let $\mathbf 1\in\R^V$ be the vector whose
+entries are all $1$.
+Since $\sum_ix_i = \mathbf 1^\top x = 1$ for a one-hot vector, $W^\top x + b =
+(W + \mathbf 1b^\top)^\top x$, where
 $\mathbf 1b^\top$ adds $b^\top$ to every row of $W$. Any model with a bias equals a model without bias, so the bias does not
 enlarge the set of conditional tables the model can represent. It is harmless and can
 help optimization (it learns the part of the logits shared by all contexts, the unigram
@@ -161,16 +177,21 @@ Group the $N$ terms by bigram: $(i, j)$ appears $C_{ij}$ times, so the left side
 \]
 \end{proof}
 
-\paragraph{Gradient with respect to the logits.} With $\ell = -z_j + \log\sum_ke^{z_k}$,
+\paragraph{Gradient with respect to the logits.} Write $\bbone[A]$ for the
+indicator of a statement $A$: $1$ if $A$ is true, $0$ otherwise. With $\ell =
+-z_j + \log\sum_ke^{z_k}$,
 \[
-  \frac{\partial\ell}{\partial z_k} = -[k = j] + \frac{e^{z_k}}{\sum_{k'}e^{z_{k'}}} = p_k - y_k,\qquad\text{that is}\qquad\nabla_z\ell = p - y
+  \frac{\partial\ell}{\partial z_k} = -\bbone[k = j] +
+  \frac{e^{z_k}}{\sum_{k'}e^{z_{k'}}} = p_k - y_k,\qquad\text{that
+  is}\qquad\nabla_z\ell = p - y
 \]
 (\cref{backpropagation:sec:output}): predicted minus observed. Writing $\ell$ as $-\log p_j$ and differentiating
-the softmax gives the same result through $\partial p_j/\partial z_k = p_j([k = j] - p_k)$, and the factor $p_j$ cancels against the
+the softmax gives the same result through $\partial p_j/\partial z_k =
+p_j(\bbone[k = j] - p_k)$, and the factor $p_j$ cancels against the
 derivative $-1/p_j$ of the logarithm.
 
 \paragraph{Gradient with respect to $W$.} The logit $z_k = \sum_iw_{ik}x_i + b_k$ depends on the column $k$ of $W$, and
-$\partial z_k/\partial w_{ik'} = x_i[k = k']$. By the chain rule,
+$\partial z_k/\partial w_{ik'} = x_i\,\bbone[k = k']$. By the chain rule,
 \[
   \frac{\partial\ell}{\partial w_{ik}} = \sum_{k'}\frac{\partial\ell}{\partial z_{k'}}\frac{\partial z_{k'}}{\partial w_{ik}} = x_i\,(p_k - y_k),
 \]
@@ -214,12 +235,93 @@ but it is not attained: driving the probability of the unseen bigram to $0$ requ
 \end{proposition}
 
 \begin{proof}
-By \cref{bigram-models:prop:empirical} and Gibbs' inequality, the loss is at least that of the count
+By \cref{bigram-models:prop:empirical} and Gibbs' inequality
+(\cref{bayes-decision-theory:prop:logloss}), the loss is at least that of the
+count
 model, with equality iff $p_\theta(\cdot\mid i) = \hat p(\cdot\mid i)$ for every observed context. The softmax reaches a distribution $q$
 iff $q$ has no zero entry, with logits $\log q$ plus a constant. If $\hat p(j\mid i) = 0$, the distributions $\softmax(z)$ with $z_j$
 decreasing to $-\infty$ and the other logits fixed at $\log\hat p(\cdot\mid i)$ approach $\hat p(\cdot\mid i)$, so the loss approaches its lower
 bound without reaching it.
 \end{proof}
+
+\Cref{bigram-models:prop:same} identifies the minimizers of the loss. That
+gradient descent approaches them is a separate fact, which rests on the
+convexity of the loss.
+
+\begin{proposition}[Gradient descent converges to the counts]%
+\label{bigram-models:prop:gd}
+Let $J(W)$ be the average loss $\frac1N\sum_n-\log p_\theta(j_n\mid i_n)$ of the
+model without bias, and let
+$W^{(k+1)} = W^{(k)} - \eta\,\nabla J(W^{(k)})$ with a step $0 < \eta\leq1$.
+Then, for every matrix $W'$ and every $k\geq1$,
+\[
+  J(W^{(k)}) - J(W')\leq\frac{\norm{W^{(0)} - W'}^2}{2\eta k},
+\]
+where $\norm\cdot$ is the Frobenius norm. Consequently $J(W^{(k)})$ decreases
+to $\inf J$, the loss of the count model, and
+$\mathrm{KL}\bigl(\hat p(\cdot\mid i)\,\Vert\,p_{W^{(k)}}(\cdot\mid
+i)\bigr)\to0$ for every
+context $i$ with $C_i > 0$.
+\end{proposition}
+
+\begin{proof}
+\emph{$J$ is convex, with a Hessian of norm at most $1$.} By
+\cref{bigram-models:prop:empirical}, $J$ is a sum over the contexts $i$ of
+the functions
+$J_i(W_{i\cdot}) = \frac{C_i}N\sum_j\hat p(j\mid i)\,\ell(W_{i\cdot}, e_j)$,
+where
+$\ell(z, e_j) = -z_j + \log\sum_ke^{z_k}$, and $J_i$ depends on row $i$ only.
+The
+Hessian of $z\mapsto\ell(z, e_j)$ is $\diag(p) - pp^\top$ with $p =
+\softmax(z)$, and
+for every $v\in\R^V$,
+$0\leq v^\top(\diag(p) - pp^\top)v = \sum_kp_kv_k^2 - (\sum_kp_kv_k)^2
+\leq\sum_kp_kv_k^2\leq\norm v^2$ (\cref{sigmoid-softmax:prop:convex}). The
+Hessian of
+$J_i$ is $\frac{C_i}N(\diag(p) - pp^\top)$, since $\sum_j\hat p(j\mid i) = 1$,
+and
+the Hessian of $J$ is block diagonal with these blocks. So $J$ is convex, and
+its Hessian has spectral norm at most $\max_iC_i/N\leq1$: $J$ is $1$-smooth
+(the remark that precedes \cref{lipschitz-continuity:lem:descent}).
+
+\emph{One step.} Write $W$ for $W^{(k)}$, $W^+$ for $W^{(k+1)}$ and
+$G = \nabla J(W)$, and let $\inner{\cdot}{\cdot}$ be the entrywise inner
+product of matrices. By \cref{lipschitz-continuity:lem:descent} with
+$\beta = 1$ and $\eta\leq1$,
+$J(W^+)\leq J(W) - \eta(1 - \frac\eta2)\norm G^2\leq J(W) - \frac\eta2\norm
+G^2$.
+A differentiable convex function lies above its tangents:
+$J(W')\geq J(W) + \inner{G}{W' - W}$. Together,
+\[
+  J(W^+) - J(W')\leq\inner{G}{W - W'} - \frac\eta2\norm G^2
+  = \frac1{2\eta}\Bigl(\norm{W - W'}^2 - \norm{W^+ - W'}^2\Bigr),
+\]
+the last equality being the expansion of
+$\norm{W^+ - W'}^2 = \norm{W - W' - \eta G}^2
+= \norm{W - W'}^2 - 2\eta\inner{G}{W - W'} + \eta^2\norm G^2$.
+
+\emph{Summation.} Adding these inequalities for the steps $0,\dots,k-1$, the
+right-hand sides telescope:
+$\sum_{m=1}^k\bigl(J(W^{(m)}) - J(W')\bigr)\leq\norm{W^{(0)} - W'}^2/(2\eta)$.
+The first inequality of the previous step shows that $J(W^{(m)})$ is
+non-increasing in $m$, so the left-hand side is at least
+$k\,\bigl(J(W^{(k)}) - J(W')\bigr)$, which gives the bound.
+
+\emph{Consequences.} Let $k\to\infty$ in the bound:
+$\lim_kJ(W^{(k)})\leq J(W')$ for every $W'$, so the limit is $\inf J$, which
+is the loss of the count model by \cref{bigram-models:prop:same}. By
+\cref{bigram-models:prop:empirical} and the identity
+$H(q, p) = H(q, q) + \mathrm{KL}(q\Vert p)$,
+$J(W) - \inf J = \sum_{i:\,C_i>0}\frac{C_i}N\,
+\mathrm{KL}\bigl(\hat p(\cdot\mid i)\,\Vert\,p_W(\cdot\mid i)\bigr)$, a sum of
+non-negative terms that tends to $0$, so each term tends to $0$.
+\end{proof}
+
+When some bigram is unseen, the infimum is not attained and the weights
+$W^{(k)}$ do not converge (the logit of the unseen word decreases without
+bound, as in \cref{bigram-models:ex:fit} below), but the loss and the
+predicted distributions do. This is the sense in which training converges
+to the counts.
 
 So the one-layer softmax model with a one-hot input is not a different model from the
 count model: it is the count model, parametrized by logits and fitted by gradient descent.
@@ -294,6 +396,12 @@ In PyTorch the same model is \texttt{nn.Embedding(V, V)} followed by
 \texttt{F.cross\_entropy}, which combines the log-softmax and the negative log-likelihood in a
 numerically stable way and takes the target as a class index, not as a one-hot vector.
 
+The notebook \texttt{notebooks/bigram\_multinomial\_logistic\_regression.ipynb}
+of the repository runs this loop, with the (redundant) bias, on a few lines
+of text; its last section trains the model on the corpus of
+\cref{bigram-models:ex:corpus} by full-batch gradient descent and prints the
+numbers of \cref{bigram-models:ex:fit}.
+
 \begin{chaptersummary}
 \begin{itemize}
   \item A language model is an autoregressive model of the next word; the bigram model
@@ -304,7 +412,9 @@ numerically stable way and takes the target as a class index, not as a one-hot v
   \item $\nabla_z\ell = p - y$ and $\nabla_W\ell = x(p - y)^\top$; one example updates only the row of its context.
   \item Summed over the corpus, the one-hot cross-entropies equal the cross-entropy with the
         empirical conditional distributions: the one-hot target is exact, not an approximation.
-  \item Training converges to the counts; unseen bigrams push logits to $-\infty$, which smoothing or
+  \item The loss is convex, and gradient descent with a step $\eta\leq1$ drives
+        it to its infimum: training converges to the counts. Unseen bigrams push
+        logits to $-\infty$, which smoothing or
         regularization prevents. Perplexity is the exponential of the average negative
         log-likelihood.
 \end{itemize}

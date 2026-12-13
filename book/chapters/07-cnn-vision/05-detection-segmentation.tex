@@ -33,7 +33,8 @@ cross-entropy and the focal loss (\cref{surrogate-losses:sec:beyond}).}
         cars form one ``car'' region (\cref{fully-convolutional:sec:segmentation}).
   \item \textbf{Instance segmentation}: a class and a pixel mask for each object: ``car 1'' and ``car 2'' have
         separate masks, which may be adjacent.
-  \item \textbf{Panoptic segmentation} (Kirillov et al., CVPR, 2019): every pixel gets a class, and pixels of
+  \item \textbf{Panoptic segmentation} (Kirillov et al., \emph{Panoptic
+        Segmentation}, CVPR, 2019): every pixel gets a class, and pixels of
         countable objects (\emph{things}: cars, people) also get an instance identifier; amorphous
         regions (\emph{stuff}: sky, road) do not.
 \end{itemize}
@@ -78,7 +79,9 @@ a threshold $\tau$ (often $0.5$).
 Boxes $b_1 = (0,0,4,4)$, $b_2 = (1,0,5,4)$, $b_3 = (6,6,9,9)$, $b_4 = (0,1,4,5)$ with scores $0.9, 0.8, 0.7, 0.6$, $\tau = 0.5$.
 Keep $b_1$; $\mathrm{IoU}(b_1, b_2) = 12/20 = 0.6$ and $\mathrm{IoU}(b_1, b_4) = 0.6$, so $b_2$ and $b_4$ are removed; $b_3$ does not overlap and is
 kept. Result: $\{b_1, b_3\}$. NMS can wrongly remove a true object heavily overlapped by another one
-(a crowd); Soft-NMS lowers scores instead of removing boxes.
+(a crowd); Soft-NMS lowers scores instead of removing boxes (Bodla, Singh,
+Chellappa and Davis, \emph{Soft-NMS: Improving Object Detection with One
+Line of Code}, ICCV, 2017).
 \end{example}
 
 \paragraph{Box regression.} A detector refines a reference box $(x_a, y_a, w_a, h_a)$ (a proposal or an
@@ -87,8 +90,10 @@ anchor) into a predicted box by predicting four numbers $t = (t_x, t_y, t_w, t_h
   x = x_a + w_at_x,\qquad y = y_a + h_at_y,\qquad w = w_ae^{t_w},\qquad h = h_ae^{t_h} .
 \]
 Offsets are relative to the reference size, so that small and large boxes are treated alike,
-and sizes are on a log scale, so that the predicted size is always positive (Girshick et al.,
-2014). The training targets are obtained by inverting these formulas for the ground-truth
+and sizes are on a log scale, so that the predicted size is always positive
+(this
+parametrization is that of R-CNN, cited below). The training targets are
+obtained by inverting these formulas for the ground-truth
 box, and the loss is a smooth $L^1$ (Huber) loss on $t$. For the anchor $(50, 50, 20, 40)$ and the
 ground truth $(54, 46, 30, 40)$, the targets are $t = (0.2, -0.1, \log1.5, 0) = (0.2, -0.1, 0.405, 0)$.
 
@@ -98,7 +103,9 @@ ground truth $(54, 46, 30, 40)$, the targets are $t = (0.2, -0.1, \log1.5, 0) = 
 Accurate Object Detection and Semantic Segmentation}, CVPR, 2014) treats detection as
 classification of regions:
 \begin{enumerate}[nosep]
-  \item about $2000$ region proposals per image from Selective Search (Uijlings et al., IJCV, 2013),
+  \item about $2000$ region proposals per image from Selective Search (Uijlings
+  et al.,
+        \emph{Selective Search for Object Recognition}, IJCV, 2013),
         a bottom-up grouping of superpixels;
   \item each proposal warped to $227\times227$ and passed through a CNN pretrained on ImageNet and
         fine-tuned (\cref{ch:transfer-learning}), giving a $4096$-dimensional feature vector;
@@ -107,7 +114,8 @@ classification of regions:
 \end{enumerate}
 It was a large jump in accuracy, but slow: $2000$ CNN passes per image.
 
-\paragraph{Fast R-CNN} (Girshick, ICCV, 2015) runs the CNN once on the whole image and
+\paragraph{Fast R-CNN} (Girshick, \emph{Fast R-CNN}, ICCV, 2015) runs the CNN
+once on the whole image and
 extracts each proposal's features from the shared feature map by \emph{RoI pooling}: the
 proposal is projected onto the feature map (divided by the stride, e.g.\ $16$), rounded to
 integer cells, divided into a fixed grid of $7\times7$ bins (also rounded), and each bin is max-pooled.
@@ -130,11 +138,13 @@ Fast R-CNN head. The whole detector is one network, two stages
 \centering
 \begin{tikzpicture}[>=Stealth, op/.style={draw, rounded corners=2pt, fill=#1!15, font=\small, minimum height=7mm, align=center}]
   \node[op=gray] (img) at (0,0) {image};
-  \node[op=bookaccent] (bb) at (2.4,0) {backbone\\(CNN, FPN)};
+  \node[op=bookaccent] (bb) at (2.4,0) {backbone\\(CNN)};
   \node[op=bookdef] (rpn) at (5.5,1.3) {RPN: objectness\\and boxes per anchor};
-  \node[op=bookpitfall] (roi) at (5.5,-1.0) {RoI Align\\$C\times7\times7$ per proposal};
-  \node[op=bookexample] (head) at (9.6,-0.2) {class scores\\box refinement};
-  \node[op=bookexample] (mask) at (9.6,-1.8) {mask $28\times28$\\(Mask R-CNN)};
+  \node[op=bookpitfall] (roi) at (5.5,-1.0)
+    {RoI pooling:\\fixed-size features\\per proposal};
+  \node[op=bookexample] (head) at (9.9,-0.2) {class scores\\box refinement};
+  \node[op=bookexample] (mask) at (9.9,-1.8)
+    {mask branch\\(Mask R-CNN)};
   \draw[->] (img) -- (bb);
   \draw[->] (bb.east) -- (rpn.west);
   \draw[->] (bb.east) -- (roi.west);
@@ -142,13 +152,16 @@ Fast R-CNN head. The whole detector is one network, two stages
   \draw[->] (roi.east) -- (head.west);
   \draw[->] (roi.east) -- (mask.west);
 \end{tikzpicture}
-\caption{Faster R-CNN, and Mask R-CNN with its extra branch. The backbone runs once per
+\caption{Faster R-CNN, and the extra mask branch of Mask R-CNN
+(\cref{detection-segmentation:sec:mask}, where RoI pooling is replaced by
+RoI Align). The backbone runs once per
 image; the heads run once per proposal on fixed-size RoI features.}
 \label{detection-segmentation:fig:faster}
 \end{figure}
 
 \paragraph{Feature pyramids.} Objects come in all sizes. A feature pyramid network (Lin et
-al., CVPR, 2017) adds a top-down path with lateral connections to the backbone, so that
+al., \emph{Feature Pyramid Networks for Object Detection}, CVPR, 2017) adds a
+top-down path with lateral connections to the backbone, so that
 every scale has semantically strong features; small objects are handled on fine levels,
 large ones on coarse levels.
 
@@ -186,16 +199,19 @@ classes and boxes densely, directly from the feature maps:
   \item \textbf{YOLO} (Redmon, Divvala, Girshick and Farhadi, \emph{You Only Look Once},
         CVPR, 2016) divides the image into an $S\times S$ grid; each cell predicts a few boxes with
         confidences and class probabilities, in one forward pass, in real time.
-  \item \textbf{SSD} (Liu et al., ECCV, 2016) predicts anchor-based boxes from several feature maps of
+  \item \textbf{SSD} (Liu et al., \emph{SSD: Single Shot MultiBox Detector},
+        ECCV, 2016) predicts anchor-based boxes from several feature maps of
         different resolutions.
-  \item \textbf{RetinaNet} (Lin, Goyal, Girshick, He and Dollár, ICCV, 2017) identified the main
+  \item \textbf{RetinaNet} (Lin, Goyal, Girshick, He and Dollár, \emph{Focal
+        Loss for Dense Object Detection}, ICCV, 2017) identified the main
         problem of dense detectors: about $100\,000$ anchors per image, almost all easy background,
         whose many small losses dominate the cross-entropy. The \emph{focal loss}
         (\cref{surrogate-losses:sec:beyond}) down-weights well-classified examples, and brought
         one-stage accuracy to the level of two-stage detectors.
 \end{itemize}
 Instance segmentation also has one-stage methods. \textbf{YOLACT} (Bolya, Zhou, Xiao and Lee,
-ICCV, 2019) predicts a set of $k$ prototype masks for the whole image and, for each detection, $k$
+\emph{YOLACT: Real-Time Instance Segmentation}, ICCV, 2019) predicts a set of
+$k$ prototype masks for the whole image and, for each detection, $k$
 coefficients; the instance mask is the sigmoid of the linear combination of the prototypes,
 cropped to the box. \textbf{SOLO} (Wang, Kong, Shen, Jiang and Li, \emph{SOLO: Segmenting
 Objects by Locations}, ECCV, 2020) avoids boxes: the image is divided into an $S\times S$ grid, and the
@@ -236,8 +252,9 @@ For which shift is it $0.5$?
 \end{exercise}
 
 \begin{exercise}\label{detection-segmentation:exr:2}
-Run NMS on the boxes of \cref{detection-segmentation:ex:nms} with $\tau = 0.7$, and with the scores of $b_1$ and $b_2$
-exchanged.
+Run NMS on the boxes of \cref{detection-segmentation:ex:nms} (a) with
+$\tau = 0.7$ and the scores of the example; (b) with $\tau = 0.5$ and the
+scores of $b_1$ and $b_2$ exchanged.
 \solutionlink{detection-segmentation:exr:2}
 \end{exercise}
 
@@ -248,7 +265,8 @@ $t = (0.1, -0.25, \log2, 0)$. Why is $t_w = \log(w/w_a)$ a better regression tar
 \end{exercise}
 
 \begin{exercise}\label{detection-segmentation:exr:4}
-Show that bilinear interpolation reproduces exactly any function of the form $f(x,y) = a + bx + cy + dxy$, and
+Show that bilinear interpolation reproduces exactly any function of the form
+$f(x,y) = c_0 + c_1x + c_2y + c_3xy$, and
 compute the derivative of the interpolated value with respect to $f_{11}$ and to $\alpha$.
 \solutionlink{detection-segmentation:exr:4}
 \end{exercise}

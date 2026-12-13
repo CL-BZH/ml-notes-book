@@ -6,7 +6,7 @@ Created on Mon Jul 15 13:46:21 2024
 @author: chris
 """
 import numpy as np
-from utils import relu, leaky_relu, adam
+from utils import leaky_relu, adam
 
 class NN:
     def __init__(self, input_size, hidden_layer_size, output_size, learning_rate=0.1, adam_optimizer=False):

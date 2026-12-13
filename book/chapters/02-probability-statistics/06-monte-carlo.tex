@@ -88,19 +88,31 @@ $p(x,y) = p(x)\,p(y\mid x)$, so we only need samples of the joint.
 \subsection{Ancestral sampling}
 
 \begin{definition}[Ancestral sampling]\label{monte-carlo:def:ancestral}
-Let $p(z_1,\dots,z_T) = \prod_{t=1}^Tp(z_t\mid\mathrm{pa}(z_t))$, where the parents
-$\mathrm{pa}(z_t)$ of each variable are among $z_1,\dots,z_{t-1}$ (a Bayesian network
-listed in a topological order, \cref{bayesian-reasoning:sec:explaining-away}).
+Let the joint distribution of $z_1,\dots,z_T$ be given as a product of
+conditional distributions,
+\[
+  p(z_1,\dots,z_T) = \prod_{t=1}^Tp\bigl(z_t\mid z_{\mathrm{pa}(t)}\bigr),
+\]
+where $\mathrm{pa}(t)\subseteq\{1,\dots,t-1\}$ is the set of indices of the
+variables on which the conditional distribution of $z_t$ depends, and
+$z_{\mathrm{pa}(t)}$ denotes these variables, the \emph{parents} of $z_t$
+(none for $t = 1$). Such a factorization is called a \emph{Bayesian network};
+the burglar model
+$p(B)\,p(E)\,p(A\mid B,E)\,p(R\mid E)$ of \cref{bayesian-reasoning:ex:burglar}
+is one, with the parents $B$, $E$ for $A$ and the parent $E$ for $R$.
 \emph{Ancestral sampling} draws
 \[
-  \dot z_1\sim p(z_1),\quad \dot z_2\sim p(z_2\mid\mathrm{pa}(\dot z_2)),\quad\dots,\quad
-  \dot z_T\sim p(z_T\mid\mathrm{pa}(\dot z_T)),
+  \dot z_1\sim p(z_1),\quad
+  \dot z_2\sim p\bigl(z_2\mid\dot z_{\mathrm{pa}(2)}\bigr),\quad\dots,\quad
+  \dot z_T\sim p\bigl(z_T\mid\dot z_{\mathrm{pa}(T)}\bigr),
 \]
 each variable from its conditional distribution given the values \emph{already
 drawn} for its parents.
 \end{definition}
 
-The dot marks a sampled value. Two facts make ancestral sampling the workhorse of
+The dot marks a sampled value. (In \cref{ch:covariance-estimation} and
+\cref{ch:pca-overview} a dot marks a centred quantity instead; the two uses
+never meet.) Two facts make ancestral sampling the workhorse of
 latent-variable models.
 \begin{enumerate}[nosep]
   \item \emph{It is exact.} The probability of drawing $(\dot z_1,\dots,\dot z_T)$ is the
@@ -148,12 +160,66 @@ $Y_{i1},\dots,Y_{iM}\sim p(y\mid X_i)$. Set
 \]
 \end{definition}
 
-For $M = 1$ this is plain ancestral sampling of $N$ independent pairs. Reusing each
+\Cref{monte-carlo:fig:tree} shows the draws.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth,
+  outer/.style={circle, draw=bookaccent, fill=bookaccent!12,
+    minimum size=8.5mm, inner sep=0pt},
+  inner/.style={circle, draw=bookexample!80!black, fill=bookexample!15,
+    minimum size=8.5mm, inner sep=0pt}]
+  \foreach \i/\x in {1/0, 2/4.8, 3/9.6} {
+    \node[outer] (X\i) at (\x,0) {$X_\i$};
+    \foreach \j/\dx in {1/-1.25, 2/0, 3/1.25} {
+      \node[inner] (Y\i\j) at (\x+\dx,-1.7) {$Y_{\i\j}$};
+      \draw[->] (X\i) -- (Y\i\j);
+    }
+    \node at (\x,-2.75)
+      {$\hat\gamma_3(X_\i) = \frac13\sum_{j=1}^3g(X_\i,Y_{\i j})$};
+  }
+  \node[left] at (-1.9,0) {outer};
+  \node[left] at (-1.9,-1.7) {inner};
+\end{tikzpicture}
+\caption{The draws of the two-stage estimator for $N = 3$ and $M = 3$. Top
+row: the outer draws $X_i\sim p(x)$, independent. Middle row: for each $X_i$,
+the inner draws $Y_{i1}, Y_{i2}, Y_{i3}\sim p(y\mid X_i)$, independent given
+$X_i$. The three pairs $(X_i,Y_{ij})$ below one $X_i$ share its value and
+form a cluster. Bottom row: the inner average of each cluster; the estimator
+$\hat\mu_{3,3}$ is the mean of the three inner averages.}
+\label{monte-carlo:fig:tree}
+\end{figure}
+
+The variance of such estimators is computed with one identity.
+
+\begin{lemma}[Law of total variance]\label{monte-carlo:lem:total-variance}
+Let $Z$ be a random variable with $\E[Z^2]<\infty$, let $X$ be any random
+variable, and write $\Var(Z\mid X) = \E[Z^2\mid X] - \E[Z\mid X]^2$ for the
+conditional variance. Then
+\[
+  \Var(Z) = \E\bigl[\Var(Z\mid X)\bigr] + \Var\bigl(\E[Z\mid X]\bigr).
+\]
+\end{lemma}
+
+\begin{proof}
+By the tower property, $\E\bigl[\E[Z^2\mid X]\bigr] = \E[Z^2]$ and
+$\E\bigl[\E[Z\mid X]\bigr] = \E[Z]$. Hence
+\begin{align*}
+  \E\bigl[\Var(Z\mid X)\bigr] &= \E[Z^2] - \E\bigl[\E[Z\mid X]^2\bigr],\\
+  \Var\bigl(\E[Z\mid X]\bigr) &= \E\bigl[\E[Z\mid X]^2\bigr] - (\E[Z])^2,
+\end{align*}
+and the sum of the two lines is $\E[Z^2] - (\E[Z])^2 = \Var(Z)$.
+\end{proof}
+
+For $M = 1$ the two-stage estimator is plain ancestral sampling of $N$
+independent pairs. Reusing each
 $X_i$ for $M>1$ inner draws is tempting when $X$ is expensive to produce (a forward
 pass through a large network, say) and $Y\mid X$ is cheap. Each pair $(X_i,Y_{ij})$
 is still an exact draw from the joint, but pairs that share an $X_i$ are no longer
 independent: they form a \emph{cluster}. The variance tells us what this costs. Let
-$\sigma^2 = \Var(g(X,Y))$ and split it with the law of total variance:
+$\sigma^2 = \Var(g(X,Y))$, assumed finite, and split it with
+\cref{monte-carlo:lem:total-variance} (for $Z = g(X,Y)$, whose conditional
+mean is $\gamma(X)$):
 \[
   \sigma^2 = \underbrace{\Var\bigl(\gamma(X)\bigr)}_{\sigma_B^2\ \text{(between clusters)}}
   + \underbrace{\E\bigl[\Var(g(X,Y)\mid X)\bigr]}_{\sigma_W^2\ \text{(within clusters)}} .
@@ -170,7 +236,8 @@ For every $N\geq1$ and $M\geq1$, $\E[\hat\mu_{N,M}] = \mu$ and
 Given $X_i$, the $g(X_i,Y_{ij})$ are i.i.d.\ with mean $\gamma(X_i)$ and variance
 $v(X_i) = \Var(g\mid X_i)$, so $\E[\hat\gamma_M(X_i)\mid X_i] = \gamma(X_i)$ and
 $\Var(\hat\gamma_M(X_i)\mid X_i) = v(X_i)/M$. Taking expectations over $X_i$,
-$\E[\hat\gamma_M(X_i)] = \E[\gamma(X)] = \mu$, and by the law of total variance
+$\E[\hat\gamma_M(X_i)] = \E[\gamma(X)] = \mu$, and by
+\cref{monte-carlo:lem:total-variance} applied to $Z = \hat\gamma_M(X_i)$
 \[
   \Var\bigl(\hat\gamma_M(X_i)\bigr) = \Var\bigl(\gamma(X_i)\bigr) + \E\Bigl[\frac{v(X_i)}M\Bigr]
   = \sigma_B^2 + \frac{\sigma_W^2}M .
@@ -191,21 +258,28 @@ statistics, where this is called two-stage or cluster sampling): when it is larg
 the $M$ pairs of a cluster carry little more information than one pair.
 \end{intuition}
 
-\paragraph{Allocating a budget.} If outer and inner draws cost the same, a budget of
-$T = NM$ evaluations gives $\Var = (M\sigma_B^2 + \sigma_W^2)/T$, which increases with
-$M$: $M = 1$ is optimal, and spending everything on one $X$ ($M = T$) is the worst
-design. If an outer draw costs $c_1$ and an inner draw $c_2$, a budget $C$ buys
-$N = C/(c_1 + Mc_2)$ clusters, and
+\paragraph{Allocating a budget.} Suppose first that only the $NM$ evaluations
+of $g$ are counted, the outer draws being free. A budget of $T = NM$
+evaluations then gives $N = T/M$ and $\Var = (M\sigma_B^2 + \sigma_W^2)/T$,
+which increases with $M$: $M = 1$ is optimal, and spending everything on one
+$X$ ($M = T$) is the worst design. In general, let an outer draw cost $c_1$
+and an inner draw, with its evaluation of $g$, cost $c_2$ (the first case is
+$c_1 = 0$, $c_2 = 1$). A budget $C$ buys $N = C/(c_1 + Mc_2)$ clusters, and
 \[
   \Var = \frac1C\Bigl(\sigma_B^2 + \frac{\sigma_W^2}M\Bigr)(c_1 + Mc_2)
   = \frac1C\Bigl(\sigma_B^2c_1 + \sigma_W^2c_2 + M\sigma_B^2c_2 + \frac{\sigma_W^2c_1}M\Bigr).
 \]
-Setting the derivative in $M$ to zero, $\sigma_B^2c_2 = \sigma_W^2c_1/M^2$, so
+The bracket is a convex function of $M>0$ when $c_1>0$. Setting its
+derivative in $M$ to zero, $\sigma_B^2c_2 = \sigma_W^2c_1/M^2$, so the minimum
+is at
 \[
   \boxed{\;M^\star = \sqrt{\frac{c_1}{c_2}\cdot\frac{\sigma_W^2}{\sigma_B^2}}\;}
 \]
-(rounded to an integer at least $1$): reuse outer draws more when they are expensive
-and when most of the variability is within clusters.
+(rounded to an integer at least $1$). Reusing outer draws pays, $M^\star>1$,
+only when $c_1\sigma_W^2>c_2\sigma_B^2$: when they are expensive enough and
+enough of the variability is within clusters. With equal costs $c_1 = c_2$,
+for instance, $M^\star = \sigma_W/\sigma_B$, which exceeds $1$ only if
+$\sigma_W>\sigma_B$.
 
 \paragraph{Rao--Blackwellization.} As $M\to\infty$ the within term vanishes. If
 $\gamma(x)$ is available in closed form, that limit is free: the \emph{conditional
@@ -226,9 +300,22 @@ an observation $x$ is drawn as
   x\mid z_1,z_2\sim\mathcal N\bigl(z_1^2 + z_2^2,\ 1\bigr),
   \qquad\text{observed value } x = 1 .
 \]
-Take $g = \ell(z_1,z_2) = \log p(x\mid z_1,z_2) = -\tfrac12\log2\pi - \tfrac12(1 - S)^2$ with
-$S = z_1^2 + z_2^2$. Here $\mu = \E[\ell]$ is available by hand. Since $\E[Z_k^2] = 1$,
-$\E[Z_k^4] = 3$ and $\E[Z_1^2Z_2^2] = 1 + 2\rho^2$ (Isserlis' theorem),
+In this example the outer variable (the $X$ of the general notation) is
+$z_1$, the inner variable (the $Y$) is $z_2$, and $x$ is a fixed number, not
+the outer variable. Take
+$g(z_1,z_2) = \log p(x\mid z_1,z_2) = -\tfrac12\log2\pi - \tfrac12(1 - S)^2$
+with $S = z_1^2 + z_2^2$. Here $\mu = \E[g(Z_1,Z_2)]$ is available by hand.
+For a standard Gaussian, $\E[Z_k^2] = 1$, $\E[Z_k^3] = 0$ and $\E[Z_k^4] = 3$.
+Writing $Z_2 = \rho Z_1 + \sqrt{1-\rho^2}\,\varepsilon$ with
+$\varepsilon\sim\mathcal N(0,1)$ independent of $Z_1$
+(\cref{monte-carlo:ex:pair}),
+\begin{align*}
+  \E[Z_1^2Z_2^2] &= \rho^2\,\E[Z_1^4]
+  + 2\rho\sqrt{1-\rho^2}\,\E[Z_1^3]\,\E[\varepsilon]
+  + (1-\rho^2)\,\E[Z_1^2]\,\E[\varepsilon^2]\\
+  &= 3\rho^2 + 0 + (1 - \rho^2) = 1 + 2\rho^2 ,
+\end{align*}
+so
 \begin{align*}
   \E[S] &= 2,\qquad \E[S^2] = 3 + 3 + 2(1 + 2\rho^2) = 8 + 4\rho^2,\\
   \E[(1-S)^2] &= 1 - 2\E[S] + \E[S^2] = 1 - 4 + 8 + 4\rho^2 = 5 + 4\rho^2,
@@ -240,9 +327,11 @@ $\sigma_W^2\approx47.23$.
   \item With $N = 100$ outer and $M = 10$ inner samples, the standard deviation of
         $\hat\mu_{N,M}$ is $\sqrt{59.77/100 + 47.23/1000}\approx0.80$. With $1000$ independent
         joint draws it is $\sqrt{107/1000}\approx0.33$: for the same $1000$ likelihood
-        evaluations, the two-stage design is about $2.5$ times noisier, because $\ell$
+        evaluations, the two-stage design is about $2.5$ times noisier, because
+        $g$
         depends strongly on the outer variable $z_1$ (through $z_1^2$) and $\sigma_B^2$ is large.
-  \item $Z_2\mid Z_1$ is Gaussian and $\ell$ is a polynomial in $z_2$, so $\gamma(z_1)$ has a
+  \item $Z_2\mid Z_1$ is Gaussian and $g$ is a polynomial in $z_2$, so
+  $\gamma(z_1)$ has a
         closed form, and Rao--Blackwellizing $z_2$ removes the fraction
         $\sigma_W^2/\sigma^2\approx44\%$ of the variance. Since $Z_1$ and $Z_2$ play symmetric
         roles, integrating out $z_1$ instead would remove the same fraction: the larger share
@@ -273,6 +362,9 @@ $Y_{i1},\dots,Y_{iM}\sim p(y\mid X_i)$. Set
 \]
 \end{definition}
 
+The draws are those of \cref{monte-carlo:fig:tree}; the only change is that
+$f$ is applied to each inner average before the outer average is taken.
+
 The inner estimate is unbiased given $X_i$: $\E[\hat\gamma_M(X_i)\mid X_i] = \gamma(X_i)$.
 But $f$ is applied \emph{after} the averaging, and expectation does not commute
 with a nonlinear function.
@@ -298,6 +390,36 @@ strictly convex, the conditional inequality is strict whenever
 $\hat\gamma_M(X)$ is not a.s.\ constant given $X$, i.e.\ whenever
 $\Var(g\mid X)>0$; if this happens with positive probability, the strict
 inequality survives the outer expectation. Concave $f$ is symmetric.
+\end{proof}
+
+\begin{proposition}[The bias shrinks as $M$
+  grows]\label{monte-carlo:prop:monotone}
+If $f$ is concave, then
+$\E[f(\hat\gamma_{M-1}(X))]\leq\E[f(\hat\gamma_M(X))]\leq\theta$ for every
+$M\geq2$ (the expectations being assumed finite): the bias, which is
+negative or zero, can only move towards $0$ when $M$ increases. If $f$ is
+convex the inequalities are reversed.
+\end{proposition}
+
+\begin{proof}
+Write $g_j = g(X,Y_j)$ for the $M$ inner terms and, for $k = 1,\dots,M$, let
+$\hat\gamma^{(-k)} = \frac1{M-1}\sum_{j\neq k}g_j$ be the average of all the
+terms but the $k$-th. Each $g_j$ appears in $M-1$ of these $M$ averages, so
+\[
+  \frac1M\sum_{k=1}^M\hat\gamma^{(-k)}
+  = \frac1M\cdot\frac1{M-1}\cdot(M-1)\sum_{j=1}^Mg_j = \hat\gamma_M(X) :
+\]
+the average of $M$ terms is the average of its $M$ leave-one-out averages.
+For concave $f$, Jensen's inequality for this finite average gives
+\[
+  f\bigl(\hat\gamma_M(X)\bigr)\geq\frac1M\sum_{k=1}^Mf\bigl(\hat\gamma^{(-k)}\bigr).
+\]
+Given $X$, each $\hat\gamma^{(-k)}$ is an average of $M-1$ i.i.d.\ inner
+terms, so it has the same distribution as $\hat\gamma_{M-1}(X)$, and
+$\E[f(\hat\gamma^{(-k)})] = \E[f(\hat\gamma_{M-1}(X))]$ for every $k$. Taking
+expectations, $\E[f(\hat\gamma_M(X))]\geq\E[f(\hat\gamma_{M-1}(X))]$. The upper
+bound by $\theta$ is \cref{monte-carlo:thm:bias}. For convex $f$, apply the
+result to $-f$.
 \end{proof}
 
 For a nonlinear $f$ that is neither convex nor concave, the conditional biases can
@@ -336,9 +458,11 @@ $\frac1N\sum_is_i^2$.
 
 \begin{keyidea}
 Polynomials of conditional moments admit unbiased nested estimators (products
-over distinct inner samples, as above). General nonlinear functions --- $\log$,
-$\max$, ratios --- do not, and their nested estimators are biased for every
-finite $M$.
+over distinct inner samples, as above). For general nonlinear functions ---
+$\log$, $\max$, ratios --- no such construction is available, and for a
+strictly convex or strictly concave $f$ the plug-in estimator
+$\hat\theta_{N,M}$ is biased for every finite $M$
+(\cref{monte-carlo:thm:bias}).
 \end{keyidea}
 
 \begin{example}[The running model, nested]\label{monte-carlo:ex:running-nested}
@@ -350,17 +474,21 @@ $I(z_1) = p(x\mid z_1) = \E_{Z_2\mid z_1}\bigl[p(x\mid z_1,Z_2)\bigr]$, and the 
 \]
 This is a nested expectation with $f = \log$ and $g = p(x\mid z_1,z_2)$, a
 \emph{likelihood} rather than a log-likelihood. The nested estimator averages $M$
-likelihoods $p(x\mid Z_{1i},Z_{2ij})$ before taking the logarithm. Its bias
-$b(M) = \E[\hat J_{N,M}] - J$ is
+likelihoods $p(x\mid Z_{1i},Z_{2ij})$ before taking the logarithm; call it
+$\hat J_{N,M}$. Its bias $\beta(M) = \E[\hat J_{N,M}] - J$, which does not
+depend on $N$, is
 \begin{itemize}[nosep]
   \item negative for every $M$, by \cref{monte-carlo:thm:bias} ($\log$ is concave);
   \item at its worst for $M = 1$, where $\log$ of a single likelihood is the
-        log-likelihood and $\E[\hat J_{N,1}] = \mu$: $b(1) = \mu - J\approx-1.71$;
-  \item increasing in $M$ (an average of $M$ terms is the average of its
-        $(M-1)$-subset averages, and Jensen applies once more), and asymptotically
-        $b(M)\approx-0.239/M$, the constant being
-        $\E\bigl[\Var(p(x\mid Z_1,Z_2)\mid Z_1)/(2I(Z_1)^2)\bigr]$ by
-        \cref{monte-carlo:prop:taylor}.
+        log-likelihood and $\E[\hat J_{N,1}] = \mu$:
+        $\beta(1) = \mu - J\approx-1.71$;
+  \item non-decreasing in $M$, by \cref{monte-carlo:prop:monotone};
+  \item asymptotically $\beta(M)\approx-0.239/M$, the constant being
+        $\E\bigl[\Var(p(x\mid Z_1,Z_2)\mid Z_1)/(2I(Z_1)^2)\bigr]\approx0.2388$.
+        This is the expansion of \cref{monte-carlo:prop:taylor} below, used
+        here heuristically, because $\log$ does not satisfy its hypotheses;
+        \cref{monte-carlo:fig:bias} compares it with the bias computed
+        numerically.
 \end{itemize}
 The three numbers are ordered:
 \[
@@ -373,23 +501,125 @@ logarithm outward past an expectation raises the value; \cref{em-algorithm:sec:m
 will read this chain as a sequence of evidence lower bounds.
 \end{example}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[width=0.62\textwidth, height=6cm,
+  xlabel={inner sample size $M$}, ylabel={$-\beta(M)$},
+  xmin=0.8, xmax=80, ymin=0.002, ymax=3,
+  xtick={1,2,4,8,16,32,64}, xticklabels={1,2,4,8,16,32,64},
+  legend style={font=\small, at={(0.97,0.97)}, anchor=north east},
+  grid=major, grid style={gray!25}]
+  \addplot[only marks, mark=*, mark size=1.6pt, bookaccent] coordinates
+    {(1,1.7102) (2,0.4480) (3,0.2242) (4,0.1420) (6,0.0766) (8,0.0506)
+    (12,0.0290) (16,0.0199) (24,0.0121) (32,0.0086) (48,0.0055) (64,0.0040)};
+  \addlegendentry{computed $-\beta(M)$}
+  \addplot[thick, dashed, bookpitfall, domain=1:64, samples=2] {0.2388/x};
+  \addlegendentry{$0.2388/M$}
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{Bias of the nested estimator of $J$ in the running model, with
+the sign changed, on logarithmic axes. Dots: $-\beta(M)$ for
+$M = 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64$, computed by Gauss--Hermite
+quadrature in $z_1$ and $2\times10^5$ to $4\times10^5$ simulated inner
+samples per quadrature node (the value at $M = 1$ is the exact $J - \mu$).
+Dashed line: the leading term $0.2388/M$. The bias decreases with $M$ and
+approaches the line from above; for small $M$ it is several times larger
+than the leading term ($1.71$ against $0.24$ at $M = 1$).}
+\label{monte-carlo:fig:bias}
+\end{figure}
+
 \section{Consistency and the bias--variance trade-off}\label{monte-carlo:sec:tradeoff}
 
 \begin{proposition}[Size of the bias]\label{monte-carlo:prop:taylor}
-If $f$ is twice continuously differentiable with bounded $f''$, and $g$ has finite
-conditional variance $v(X) = \Var(g(X,Y)\mid X)$, then
+Let $f$ be twice continuously differentiable with bounded $f''$, and let
+$g(X,Y)$ have finite variance $\sigma^2$. With the conditional variance
+$v(X) = \Var(g(X,Y)\mid X)$,
 \[
-  \E[\hat\theta_{N,M}] - \theta = \frac{1}{2M}\E\bigl[f''(\gamma(X))\,v(X)\bigr] + o\Bigl(\frac1M\Bigr).
+  \E[\hat\theta_{N,M}] - \theta = \frac{1}{2M}\E\bigl[f''(\gamma(X))\,v(X)\bigr]
+  + o\Bigl(\frac1M\Bigr)
+  \qquad(M\to\infty).
 \]
 \end{proposition}
 
-\begin{proof}[Proof sketch]
-Expand $f$ around $\gamma(X)$:
-$f(\hat\gamma_M) = f(\gamma) + f'(\gamma)(\hat\gamma_M - \gamma) + \frac12f''(\xi)(\hat\gamma_M - \gamma)^2$
-for some $\xi$ between $\hat\gamma_M$ and $\gamma$. Given $X$, the linear term
-has mean zero and $\E[(\hat\gamma_M - \gamma)^2\mid X] = v(X)/M$. Replacing
-$f''(\xi)$ by $f''(\gamma)$ costs $o(1/M)$, because $\hat\gamma_M\to\gamma$ and $f''$
-is bounded and continuous.
+\begin{proof}
+Write $\gamma = \gamma(X)$, $\Delta_M = \hat\gamma_M(X) - \gamma(X)$ and
+$\norm{f''}_\infty = \sup_z\abs{f''(z)}$.
+
+\emph{Step 1: Taylor's formula.} With the integral form of the remainder,
+$f(\gamma + \Delta) = f(\gamma) + f'(\gamma)\Delta
++ \Delta^2\int_0^1(1-s)\,f''(\gamma + s\Delta)\,ds$. Since
+$\int_0^1(1-s)\,ds = \frac12$, this reads
+\begin{gather*}
+  f(\hat\gamma_M) = f(\gamma) + f'(\gamma)\,\Delta_M
+  + \tfrac12f''(\gamma)\,\Delta_M^2 + \Delta_M^2\,R_M,
+  \\
+  \text{where}\quad
+  R_M = \int_0^1(1-s)\bigl[f''(\gamma + s\Delta_M) - f''(\gamma)\bigr]\,ds,
+\end{gather*}
+with $\abs{R_M}\leq\int_0^1(1-s)\,2\norm{f''}_\infty\,ds = \norm{f''}_\infty$.
+
+\emph{Step 2: expectations.} Given $X$, $\E[\Delta_M\mid X] = 0$ and
+$\E[\Delta_M^2\mid X] = v(X)/M$ (proof of
+\cref{monte-carlo:prop:two-stage}). All four terms are integrable: because
+$f''$ is bounded, $\abs{f'(z)}\leq\abs{f'(0)} + \norm{f''}_\infty\abs z$ and
+$\abs{f(z)}\leq\abs{f(0)} + \abs{f'(0)}\abs z + \frac12\norm{f''}_\infty z^2$,
+while $\gamma(X)$ and $\Delta_M$ are square integrable
+($\E[\gamma(X)^2]\leq\E[g(X,Y)^2]$ and $\E[\Delta_M^2] = \E[v(X)]/M$). Taking
+the expectation given $X$ and then over $X$,
+\begin{gather*}
+  \E[\hat\theta_{N,M}] - \theta = \E\bigl[f(\hat\gamma_M) - f(\gamma)\bigr]
+  = \frac1{2M}\E\bigl[f''(\gamma(X))\,v(X)\bigr] +
+  \frac1M\,\E\bigl[h_M(X)\bigr],
+  \\
+  \text{where}\quad h_M(X) = \E\bigl[M\Delta_M^2R_M\mid X\bigr].
+\end{gather*}
+It remains to prove that $\E[h_M(X)]\to0$. Since
+$\abs{h_M(X)}\leq\norm{f''}_\infty v(X)$, which is integrable, by dominated
+convergence it is enough to prove $h_M(x)\to0$ for each fixed $x$.
+
+\emph{Step 3: $R_M$ is small.} Fix $x$; all expectations below are given
+$X = x$. Let $\eta>0$. As $f''$ is continuous at $\gamma(x)$, there is
+$\delta>0$ such that $\abs{f''(\gamma(x) + u) - f''(\gamma(x))}\leq2\eta$ for
+$\abs u\leq\delta$, hence $\abs{R_M}\leq\eta$ when $\abs{\Delta_M}\leq\delta$.
+By Chebyshev's inequality (\cref{lln-clt-inference:lem:chebyshev}),
+\[
+  \E[R_M^2]\leq\eta^2 + \norm{f''}_\infty^2\,\Prob(\abs{\Delta_M}>\delta)
+  \leq\eta^2 + \norm{f''}_\infty^2\,\frac{v(x)}{M\delta^2},
+\]
+so $\limsup_M\E[R_M^2]\leq\eta^2$ for every $\eta$: $\E[R_M^2]\to0$.
+
+\emph{Step 4: truncation.} Let $d_j = g(x,Y_j) - \gamma(x)$, $j = 1,\dots,M$:
+these are i.i.d.\ with mean $0$ and variance $v(x)$, and
+$\sqrt M\Delta_M = M^{-1/2}\sum_jd_j$. For a level $L>0$ set
+\begin{gather*}
+  a_j = d_j\bbone[\abs{d_j}\leq L] - \E\bigl[d_j\bbone[\abs{d_j}\leq L]\bigr],
+  \qquad b_j = d_j - a_j,
+  \\
+  A_M = \frac1{\sqrt M}\sum_{j=1}^Ma_j,\qquad
+  B_M = \frac1{\sqrt M}\sum_{j=1}^Mb_j .
+\end{gather*}
+Then $a_j$ and $b_j$ have mean $0$, $\abs{a_j}\leq2L$, and
+$\epsilon(L) = \Var(b_j)\leq\E\bigl[d_j^2\bbone[\abs{d_j}>L]\bigr]$ tends to
+$0$ as $L\to\infty$ (dominated convergence, $d_j^2$ being integrable). The
+$b_j$ are independent, so $\E[B_M^2] = \epsilon(L)$. In the expansion of
+$\E\bigl[(\sum_ja_j)^4\bigr]$ a product of four factors has mean zero as soon
+as one index appears exactly once; there remain the $M$ terms $\E[a_j^4]$ and
+the $3M(M-1)$ terms $\E[a_j^2]\,\E[a_k^2]$, $j\neq k$, so
+\[
+  \E[A_M^4] = \frac{M\,\E[a_1^4] + 3M(M-1)\,\E[a_1^2]^2}{M^2}
+  \leq(2L)^4 + 3\,(2L)^4 = 64L^4 .
+\]
+\emph{Step 5: conclusion.} From $\sqrt M\Delta_M = A_M + B_M$,
+$M\Delta_M^2\leq2A_M^2 + 2B_M^2$. Using the Cauchy--Schwarz inequality for the
+first term and $\abs{R_M}\leq\norm{f''}_\infty$ for the second,
+\[
+  \abs{h_M(x)}\leq2\,\E\bigl[A_M^2\abs{R_M}\bigr] +
+  2\,\E\bigl[B_M^2\abs{R_M}\bigr]
+  \leq2\sqrt{64L^4}\,\sqrt{\E[R_M^2]} + 2\norm{f''}_\infty\,\epsilon(L).
+\]
+By Step~3, $\limsup_M\abs{h_M(x)}\leq2\norm{f''}_\infty\,\epsilon(L)$ for every
+$L$, and letting $L\to\infty$ gives $h_M(x)\to0$.
 \end{proof}
 
 For $f = \log$, used below and in \cref{ch:em-algorithm}, $f''(z) = -1/z^2$ is unbounded near
@@ -401,26 +631,58 @@ For $f(z) = z^2$, $f'' = 2$ and the formula gives back the exact bias
 $\E[v(X)]/M$ of \cref{monte-carlo:ex:square}.
 
 \paragraph{Consistency.} As $N, M\to\infty$, $\hat\theta_{N,M}\to\theta$ in mean square
-under mild conditions. A clean sufficient condition is that $f$ be $L$-Lipschitz
-and $\E[v(X)]<\infty$: then, by Jensen's inequality,
+under mild conditions. A clean sufficient condition is that $f$ be
+  $L$-Lipschitz,
+$\E[v(X)]<\infty$ and $\Var\bigl(f(\gamma(X))\bigr)<\infty$. Then, by Jensen's
+inequality,
 \[
-  \abs{\E[\hat\theta_{N,M}] - \theta}\leq L\,\E\abs{\hat\gamma_M(X) - \gamma(X)}\leq L\sqrt{\E[v(X)]/M},
-\] and $\Var(\hat\theta_{N,M}) = \Var(f(\hat\gamma_M(X)))/N\to0$.
+  \abs{\E[\hat\theta_{N,M}] - \theta}\leq L\,\E\abs{\hat\gamma_M(X) -
+  \gamma(X)}\leq L\sqrt{\E[v(X)]/M} .
+\]
+For the variance, write
+$f(\hat\gamma_M) = f(\gamma) + \bigl(f(\hat\gamma_M) - f(\gamma)\bigr)$ and use
+$\Var(U + V)\leq2\Var(U) + 2\,\E[V^2]$ with
+$\E\bigl[(f(\hat\gamma_M) - f(\gamma))^2\bigr]\leq L^2\,\E[(\hat\gamma_M -
+  \gamma)^2]
+= L^2\,\E[v(X)]/M$:
+\[
+  \Var(\hat\theta_{N,M}) = \frac{\Var\bigl(f(\hat\gamma_M(X))\bigr)}N
+  \leq\frac{2\Var\bigl(f(\gamma(X))\bigr) + 2L^2\,\E[v(X)]/M}{N} .
+\]
+Both the bias and the variance tend to $0$, hence so does the mean squared
+error, their combination by \cref{stats-and-proba:prop:mse}.
 (The naive argument ``inner LLN, then outer LLN'' needs care, because the terms of
 the outer average change with $M$.)
 
-\paragraph{Allocating a budget.} With a smooth $f$, the mean squared error behaves like
+\paragraph{Allocating a budget.} With a smooth $f$,
+\cref{monte-carlo:prop:taylor} gives the bias $b_1/M + o(1/M)$, where
 \[
-  \mathrm{MSE}(\hat\theta_{N,M}) = \mathrm{Bias}^2 + \Var\approx\frac{b^2}{M^2} + \frac{c}{N}
+  b_1 = \tfrac12\,\E\bigl[f''(\gamma(X))\,v(X)\bigr] .
 \]
-for constants $b, c$. Under a budget of $C = NM$ inner evaluations, substituting
-$N = C/M$ gives $b^2/M^2 + cM/C$, minimized for $M\propto C^{1/3}$, and then
-$\mathrm{MSE}\propto C^{-2/3}$ --- slower than the $C^{-1}$ of plain Monte Carlo
-(Rainforth et al., \emph{On Nesting Monte Carlo Estimators}, 2018). Both levels
-must grow: putting all the budget into $N$ leaves the bias untouched.
+The variance is $\Var(f(\hat\gamma_M(X)))/N$, which for large $M$ is close to
+$\kappa/N$, where $\kappa = \Var(f(\gamma(X)))$. So the mean squared error
+behaves like
+\[
+  \mathrm{MSE}(\hat\theta_{N,M}) = \mathrm{Bias}^2 +
+  \Var\approx\frac{b_1^2}{M^2} + \frac{\kappa}{N} .
+\]
+Under a budget of $C = NM$ inner evaluations, substituting $N = C/M$ gives
+$b_1^2/M^2 + \kappa M/C$. Its derivative in $M$, $-2b_1^2/M^3 + \kappa/C$,
+vanishes at $M = (2b_1^2C/\kappa)^{1/3}$: the best $M$ grows like $C^{1/3}$,
+and then $\mathrm{MSE}\propto C^{-2/3}$ --- slower than the $C^{-1}$ of plain
+Monte Carlo. (This rate, and conditions under which it holds, are the subject
+of T.~Rainforth, R.~Cornish, H.~Yang, A.~Warrington and F.~Wood, \emph{On
+Nesting Monte Carlo Estimators}, International Conference on Machine Learning,
+2018.) Both levels must grow: putting all the budget into $N$ leaves the bias
+untouched.
 
-\paragraph{Removing the leading bias.} Since the bias is $b/M + O(1/M^2)$, combining two
-inner sample sizes cancels the leading term (Richardson extrapolation):
+\paragraph{Removing the leading bias.} Suppose moreover that the bias is
+$b_1/M + O(1/M^2)$. This asks for more than \cref{monte-carlo:prop:taylor}; it
+holds, for instance, when $f''$, $f'''$ and $f''''$ are bounded and
+$\E[(g(X,Y) - \gamma(X))^4]<\infty$, by one more term of Taylor's formula,
+because $\E[\Delta_M^3\mid X]$ and $\E[\Delta_M^4\mid X]$ are of order $1/M^2$
+for $\Delta_M = \hat\gamma_M(X) - \gamma(X)$. Then combining two inner sample
+sizes cancels the leading term (Richardson extrapolation):
 \[
   \hat\theta^{\mathrm{RE}}_{N,M} = \frac1N\sum_{i=1}^N\Bigl(2f\bigl(\hat\gamma_{2M}(X_i)\bigr) - f\bigl(\hat\gamma_M(X_i)\bigr)\Bigr),
   \qquad \E\bigl[\hat\theta^{\mathrm{RE}}_{N,M}\bigr] - \theta = O\Bigl(\frac1{M^2}\Bigr),
@@ -428,11 +690,15 @@ inner sample sizes cancels the leading term (Richardson extrapolation):
 where $\hat\gamma_M$ reuses the first $M$ of the $2M$ inner samples, so nothing new is
 drawn. The expansion must already be accurate at $M$: for small $M$ the correction
 can overshoot and flip the sign of the bias. Applied over a whole ladder of inner
-sizes, the same idea gives multilevel Monte Carlo (Giles, 2015).
+sizes, the same idea gives multilevel Monte Carlo (M.~B.~Giles,
+\emph{Multilevel Monte Carlo methods}, Acta Numerica 24, 2015).
+
+\Cref{monte-carlo:tab:comparison} compares the three estimators of the
+chapter.
 
 \begin{table}[ht]
 \centering
-\caption{Plain versus nested Monte Carlo.}
+\caption{Plain, two-stage and nested Monte Carlo.}
 \label{monte-carlo:tab:comparison}
 \begin{tabular}{@{}llll@{}}
 \toprule
@@ -457,12 +723,15 @@ best MSE for cost $C$ & $\propto C^{-1}$ & $\propto C^{-1}$, $M^\star$ fixed & $
         their densities.
   \item Iterated expectations with no nonlinearity between the levels are plain
         expectations (tower property): the two-stage estimator is unbiased for every
-        $N$ and $M$, with variance $\sigma_B^2/N + \sigma_W^2/(NM)$. Reuse outer draws only
-        when they are expensive, $M^\star = \sqrt{(c_1/c_2)(\sigma_W^2/\sigma_B^2)}$, and integrate
+        $N$ and $M$, with variance $\sigma_B^2/N + \sigma_W^2/(NM)$. Reuse outer
+        draws
+        ($M>1$) only when $c_1\sigma_W^2>c_2\sigma_B^2$, with
+        $M^\star = \sqrt{(c_1/c_2)(\sigma_W^2/\sigma_B^2)}$, and integrate
         out analytically what you can.
   \item Nested Monte Carlo applies a nonlinear $f$ to an inner average; its
         expectation $\E[f(\hat\gamma_M(X))]$ does not depend on $N$, and by
-        Jensen it is biased upward for convex $f$ and downward for concave $f$.
+        Jensen it is biased upward for convex $f$ and downward for concave $f$;
+        the bias can only shrink when $M$ grows.
   \item The bias is $\frac1{2M}\E[f''(\gamma)v]+o(1/M)$; for $f(z) = z^2$ it is exactly
         $\E[\Var(Y\mid X)]/M$ and can be removed with products of distinct inner
         samples.
@@ -482,8 +751,10 @@ half-width $0.001$?
 
 \begin{exercise}\label{monte-carlo:exr:2}
 Let $\theta = \log\E[Z]$ for a positive random variable $Z$, estimated by
-$\log\bigl(\frac1M\sum_jZ_j\bigr)$. In which direction is it biased? Using
-\cref{monte-carlo:prop:taylor}, give the leading term of the bias.
+$\log\bigl(\frac1M\sum_jZ_j\bigr)$. In which direction is it biased? Using the
+expansion of \cref{monte-carlo:prop:taylor} (heuristically, since
+$f = \log$ has an unbounded second derivative near $0$), give the leading term
+of the bias.
 \solutionlink{monte-carlo:exr:2}
 \end{exercise}
 
@@ -513,8 +784,9 @@ same $X_i$. Interpret the cases $r = 0$ and $r = 1$.
 \end{exercise}
 
 \begin{exercise}\label{monte-carlo:exr:6}
-Assuming $\E[\hat\theta_{N,M}] - \theta = b/M + c/M^2 + o(1/M^2)$, show that the
-Richardson estimator $\hat\theta^{\mathrm{RE}}_{N,M}$ has bias $-c/(2M^2) + o(1/M^2)$.
+Assuming $\E[\hat\theta_{N,M}] - \theta = b_1/M + b_2/M^2 + o(1/M^2)$ for two
+constants $b_1$, $b_2$, show that the Richardson estimator
+$\hat\theta^{\mathrm{RE}}_{N,M}$ has bias $-b_2/(2M^2) + o(1/M^2)$.
 \solutionlink{monte-carlo:exr:6}
 \end{exercise}
 \end{notechapter}

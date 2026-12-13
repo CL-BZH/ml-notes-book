@@ -38,11 +38,20 @@ A \emph{linear-Gaussian state-space model} with inputs $u_t$ is
   z_t = Az_{t-1} + Bu_t + w_t,\quad w_t\sim\mathcal N(0, Q),\qquad
   x_t = Cz_t + v_t,\quad v_t\sim\mathcal N(0, R),
 \]
-with independent noises. Every variable is a linear function of Gaussian variables, so every
-conditional distribution of states given observations is Gaussian, with mean and
+for $t = 1,\dots,T$. The initial state $z_0$ is fixed (or Gaussian), and the
+noises $w_1,\dots,w_T$, $v_1,\dots,v_T$ are independent of each other and of
+$z_0$. Then $(z_{1:T}, x_{1:T})$ is an affine function of the independent
+Gaussian variables $z_0, w_{1:T}, v_{1:T}$, so it is jointly Gaussian, and
+the conditional distributions of a jointly Gaussian vector are Gaussian
+(Bishop, \emph{Pattern Recognition and Machine Learning}, 2006,
+Section~2.3.1). Every
+conditional distribution of states given observations is therefore Gaussian,
+with mean and
 covariance given by recursions: the Kalman filter computes $p(z_t\mid x_{1:t})$ (Kalman, \emph{A New Approach
 to Linear Filtering and Prediction Problems}, 1960), and the Rauch--Tung--Striebel smoother
-computes $p(z_t\mid x_{1:T})$ with a backward pass (Rauch, Tung and Striebel, 1965).
+computes $p(z_t\mid x_{1:T})$ with a backward pass (Rauch, Tung and Striebel,
+\emph{Maximum
+Likelihood Estimates of Linear Dynamic Systems}, 1965).
 
 The \emph{deep Kalman filter} (Krishnan, Shalit and Sontag, \emph{Deep Kalman Filters}, 2015) keeps
 the structure and replaces the linear maps by neural networks:
@@ -60,17 +69,21 @@ The question of this chapter is which form $q_\phi$ should have.
 
 \begin{definition}[Bayesian network]\label{dkf:def:bn}
 A \emph{Bayesian network} is a directed acyclic graph whose nodes are random variables
-$v_1,\dots,v_n$, together with a joint distribution of the form
+$\xi_1,\dots,\xi_N$, together with a joint distribution of the form
 \[
-  p(v_1,\dots,v_n) = \prod_{k=1}^np\bigl(v_k\mid\mathrm{pa}(v_k)\bigr),
+  p(\xi_1,\dots,\xi_N) = \prod_{k=1}^Np\bigl(\xi_k\mid\mathrm{pa}(\xi_k)\bigr),
 \]
-where $\mathrm{pa}(v_k)$ is the set of parents of $v_k$ in the graph.
+where $\mathrm{pa}(\xi_k)$ is the set of parents of $\xi_k$ in the graph.
 \end{definition}
 
 The graph says which variables each factor may depend on. It also implies conditional
 independences, which d-separation reads off the graph without any computation. A
-\emph{path} between two nodes is a sequence of adjacent nodes, \emph{regardless of the direction of the
-edges}: in $A\leftarrow B\to C$ there is a path from $A$ to $C$. Each intermediate node $B$ of a path is of one of three
+\emph{path} between two nodes is a sequence of pairwise distinct nodes, each
+adjacent to the next, \emph{regardless of the direction of the
+edges}: in $A\leftarrow B\to C$ there is a path from $A$ to $C$. Since the nodes
+of a path
+are distinct, a node with a single neighbour can only be an end of a path. Each
+intermediate node $B$ of a path is of one of three
 kinds, according to the two edges of the path that meet at it (\cref{dkf:fig:connections}).
 
 \begin{figure}[ht]
@@ -94,23 +107,39 @@ kinds, according to the two edges of the path that meet at it (\cref{dkf:fig:con
 \end{figure}
 
 \begin{definition}[d-separation]\label{dkf:def:dsep}
-Let $\mathcal S$ be a set of observed nodes. A path is \emph{blocked} by $\mathcal S$ if it has an intermediate node $B$
+Let $\mathcal A$, $\mathcal B$ and $\mathcal S$ be three disjoint sets of
+nodes; $\mathcal S$ is the set of observed nodes. A path is \emph{blocked} by
+$\mathcal S$ if it has an intermediate node $B$
 such that either $B$ is a chain or fork node and $B\in\mathcal S$, or $B$ is a collider and neither $B$ nor any of its
-descendants is in $\mathcal S$. Otherwise the path is \emph{active}. Two sets of nodes $\mathcal X$ and $\mathcal Y$ are \emph{d-separated}
-by $\mathcal S$ if every path between a node of $\mathcal X$ and a node of $\mathcal Y$ is blocked.
+descendants is in $\mathcal S$. Otherwise the path is \emph{active}. The sets
+$\mathcal A$ and $\mathcal B$ are \emph{d-separated}
+by $\mathcal S$ if every path between a node of $\mathcal A$ and a node of
+$\mathcal B$ is blocked.
 \end{definition}
 
 \begin{theorem}[Soundness of d-separation]\label{dkf:thm:dsep}
-If $\mathcal X$ and $\mathcal Y$ are d-separated by $\mathcal S$, then $\mathcal X\indep\mathcal Y\mid\mathcal S$ in every distribution that factorizes as in
-\cref{dkf:def:bn}. Conversely, if they are not d-separated, there is a distribution that
-factorizes over the graph in which they are dependent given $\mathcal S$.
+If $\mathcal A$ and $\mathcal B$ are d-separated by $\mathcal S$, then $\mathcal
+A\indep\mathcal B\mid\mathcal S$ in every distribution that factorizes as in
+\cref{dkf:def:bn}.
 \end{theorem}
 
 The theorem is due to Pearl and his collaborators (Pearl, \emph{Probabilistic Reasoning in
-Intelligent Systems}, 1988); a complete treatment is in Koller and Friedman, \emph{Probabilistic
-Graphical Models}, 2009, Chapter~3. We use it without proof. The second statement is why a
-missing d-separation is read as ``dependent in general'': the graph alone does not
-guarantee independence, and for generic parameters it does not hold.
+Intelligent Systems}, 1988). It is stated in this form in Bishop,
+\emph{Pattern Recognition and Machine Learning}, 2006, Section~8.2.2, which
+refers to Lauritzen, \emph{Graphical Models}, 1996, for a formal proof. We
+use it without proof.
+
+The theorem has a converse, the \emph{completeness} of d-separation, which
+is treated together with it in Koller and Friedman, \emph{Probabilistic
+Graphical Models}, 2009: if $\mathcal A$ and $\mathcal B$ are not d-separated
+by $\mathcal S$, there is a distribution that factorizes over the graph in
+which they are dependent given $\mathcal S$. This is why a missing
+d-separation is read as ``dependent in general'': the graph alone does not
+guarantee the independence. The converse says nothing about a particular
+family of distributions over the graph, such as the one defined by the
+networks of a DKF, nor about particular parameters. No proof of this chapter
+relies on it: where a dependence is claimed below, it is read from the
+formula of the conditional distribution concerned.
 
 \paragraph{The two mechanisms.} \emph{Chains and forks: screening off.} Let $A$ = ``it rains'',
 $B$ = ``the grass is wet'', $C$ = ``someone slips'', $A\to B\to C$. Without information about the grass,
@@ -179,13 +208,14 @@ The graph simplifies each factor.
   p_\theta(z_{1:T}\mid x_{1:T}, u_{1:T}) = \prod_{t=1}^Tp_\theta(z_t\mid z_{t-1},\ x_{t:T},\ u_{t:T}) .
 \]
 The past states $z_{1:t-2}$, the past observations $x_{1:t-1}$ and the past inputs $u_{1:t-1}$ drop out; the future
-observations and the future inputs do not.
+observations and the future inputs are not removed by the graph.
 \end{proposition}
 
 \begin{proof}
 We show that $z_t$ is d-separated from $\mathcal P = \{z_{1:t-2}, x_{1:t-1}, u_{1:t-1}\}$ by $\mathcal S = \{z_{t-1}, x_{t:T}, u_{t:T}\}$; by
 \cref{dkf:thm:dsep}, the factor then does not depend on $\mathcal P$. Every $x_s$ and every $u_s$ has a single
-neighbour ($z_s$), so it cannot be an intermediate node of a path; every path from $\mathcal P$ to $z_t$
+neighbour ($z_s$), so it cannot be an intermediate node of a path (the nodes
+of a path are distinct); every path from $\mathcal P$ to $z_t$
 therefore runs through the latent chain. In the graph, the only edge between $\{z_0,\dots,z_{t-1}\}$ and
 $\{z_t,\dots,z_T\}$ is $z_{t-1}\to z_t$, so the path reaches $z_t$ through $z_{t-1}$, as an intermediate node entered from $z_{t-2}$,
 $x_{t-1}$ or $u_{t-1}$:
@@ -195,10 +225,30 @@ $x_{t-1}$ or $u_{t-1}$:
 (If $\mathcal P$ contains $x_{t-1}$ or $u_{t-1}$ itself, that node is the start of the path, and $z_{t-1}$ is still an
 intermediate chain or fork node.) Since $z_{t-1}\in\mathcal S$, every such path is blocked.
 
-The future does not drop out: $z_t\to x_t$ is an edge, which nothing can block, and
+The same argument does not remove the future: $z_t\to x_t$ is an edge, which
+nothing can block, and
 $z_t\to z_{t+1}\to x_{t+1}$ is a chain whose middle node $z_{t+1}$ is not observed, hence active. For the inputs,
 $z_t\to z_{t+1}\leftarrow u_{t+1}$ has the collider $z_{t+1}$, whose descendant $x_{t+1}$ is observed: the path is active.
+So $z_t$ is not d-separated from $x_{t:T}$ and $u_{t+1:T}$, and the graph does
+not imply that the factor is independent of them.
 \end{proof}
+
+That the future does matter, and not only that the graph allows it, is seen
+on the factor itself. By \cref{dkf:eq:generative}, with the states
+$z_{t+1:T}$ integrated out, the factor is, as a function of $z_t$,
+\[
+  p_\theta(z_t\mid z_{t-1}, x_{t:T}, u_{t:T})\ \propto\
+  p_\theta(z_t\mid z_{t-1}, u_t)\,p_\theta(x_t\mid z_t)\,
+  p_\theta(x_{t+1:T}\mid z_t, u_{t+1:T}),
+\]
+where $p_\theta(x_{t+1:T}\mid z_t, u_{t+1:T}) = \int\prod_{s=t+1}^T
+p_\theta(z_s\mid z_{s-1}, u_s)\,p_\theta(x_s\mid z_s)\,dz_{t+1:T}$. The
+observation $x_t$ enters through the decoder and the later observations and
+inputs through the last factor. In the simplest case, $t = T$, the last
+factor is absent and the posterior factor is proportional to
+$p_\theta(z_T\mid z_{T-1}, u_T)\,p_\theta(x_T\mid z_T)$: it is the transition
+reweighted by the likelihood of $x_T$, which changes with $x_T$ as soon as
+the decoder does not ignore its argument.
 
 \begin{intuition}
 Once the state at time $t-1$ is known, the past observations have nothing more to say about
@@ -341,18 +391,25 @@ by the forward pass above, gives the unbiased estimator
 (\cref{em-algorithm:prop:unbiased}). Each KL term compares two Gaussians and has a closed form.
 
 \begin{proposition}[KL between diagonal Gaussians]\label{dkf:prop:kl}
-For $q = \mathcal N(\mu_q, \diag v_q)$ and $p = \mathcal N(\mu_p, \diag v_p)$ on $\R^d$,
+For $q = \mathcal N(\mu_q, \diag\sigma_q^2)$ and $p = \mathcal N(\mu_p,
+\diag\sigma_p^2)$ on $\R^d$,
+with $\sigma_q^2 = (\sigma_{q,1}^2,\dots,\sigma_{q,d}^2)$ the vector of the
+variances of $q$, and likewise for $p$,
 \[
-  \mathrm{KL}(q\,\Vert\,p) = \frac12\sum_{j=1}^d\Bigl(\log\frac{v_{p,j}}{v_{q,j}} + \frac{v_{q,j} + (\mu_{q,j} - \mu_{p,j})^2}{v_{p,j}} - 1\Bigr).
+  \mathrm{KL}(q\,\Vert\,p) =
+  \frac12\sum_{j=1}^d\Bigl(\log\frac{\sigma_{p,j}^2}{\sigma_{q,j}^2} +
+  \frac{\sigma_{q,j}^2 + (\mu_{q,j} - \mu_{p,j})^2}{\sigma_{p,j}^2} - 1\Bigr).
 \]
 \end{proposition}
 
 \begin{proof}
 Both densities are products over coordinates, so the KL is a sum over $j$, and it suffices to
-treat $d = 1$. With $z\sim q$, $\E_q[(z - \mu_q)^2] = v_q$ and $\E_q[(z - \mu_p)^2] = v_q + (\mu_q - \mu_p)^2$, so
+treat $d = 1$. With $z\sim q$, $\E_q[(z - \mu_q)^2] = \sigma_q^2$ and $\E_q[(z -
+\mu_p)^2] = \sigma_q^2 + (\mu_q - \mu_p)^2$, so
 \[
-  \E_q[\log q(z)] = -\tfrac12\log(2\pi v_q) - \tfrac12,\qquad
-  \E_q[\log p(z)] = -\tfrac12\log(2\pi v_p) - \frac{v_q + (\mu_q - \mu_p)^2}{2v_p},
+  \E_q[\log q(z)] = -\tfrac12\log(2\pi \sigma_q^2) - \tfrac12,\qquad
+  \E_q[\log p(z)] = -\tfrac12\log(2\pi \sigma_p^2) - \frac{\sigma_q^2 + (\mu_q -
+  \mu_p)^2}{2\sigma_p^2},
 \]
 and $\mathrm{KL}(q\Vert p) = \E_q[\log q(z)] - \E_q[\log p(z)]$ is the stated expression.
 \end{proof}
@@ -385,7 +442,8 @@ The training loss (\texttt{Utils/loss\_fcts.py}) drops the factors $\tfrac12$ an
 both terms: its reconstruction term is $\sum_{t,j}\bigl((x_{t,j} - \mu^x_j)^2/\sigma^{x\,2}_j + \log\sigma^{x\,2}_j\bigr)$ (or $\sum_t\norm{x_t - \mu^x}^2$ with the
 \texttt{mse} option, a unit variance), and its KL term is $2\,\mathrm{KL}$ plus a constant, weighted by $\beta$. Both terms are
 doubled, so for $\beta = 1$ the loss is $-2\,\widehat{\mathrm{ELBO}}/T$ up to an additive constant: the same minimizers, and
-gradients that differ by the factor $2/T$ only. A value $\beta\neq1$ weights the KL term as in the $\beta$-VAE.
+gradients that are twice those of the loss $-\widehat{\mathrm{ELBO}}/T$ above. A
+value $\beta\neq1$ weights the KL term as in the $\beta$-VAE.
 \end{remark}
 
 \paragraph{Forecasting.} To predict the continuation of an observed sequence, infer a trajectory
@@ -463,13 +521,32 @@ and the graph does not imply that $p_\theta(z_t\mid z_{t-1}, x_{1:T})$ is indepe
 \emph{Earlier states drop out.} Let $s\leq t-2$ and take a path from $z_s$ to $z_t$, with all observations and
 $z_{t-1}$ observed. If the path has an observation $x_r$ as an intermediate node, it is blocked there: $x_r$ has at
 most one parent ($z_r$, none for $x_0$), so at most one of the two path edges at $x_r$ points into it, and $x_r$ is a chain or
-fork node, which is observed. Otherwise the path uses latent nodes only, so it is the chain
+fork node, which is observed. Otherwise the path uses latent nodes only; its
+nodes being distinct, it is the chain
 $z_s\to\cdots\to z_{t-1}\to z_t$, blocked at the observed chain node $z_{t-1}$.
 
 \emph{Past observations do not drop out.} For $t\geq2$, $x_{t-1}$ is a parent of $z_t$: the edge $x_{t-1}\to z_t$ is a path with no
-intermediate node, which no conditioning set can block. By the second part of
-\cref{dkf:thm:dsep}, the dependence holds for generic parameters.
+intermediate node, which no conditioning set can block. So $z_t$ is not
+d-separated from $x_{t-1}$, and \cref{dkf:thm:dsep} does not apply: the graph
+does not imply the independence.
 \end{proof}
+
+The dependence is visible directly. By \cref{dkf:eq:ar}, with the states
+$z_{t+1:T}$ integrated out, the factor is, as a function of $z_t$,
+\[
+  p_\theta(z_t\mid z_{t-1}, x_{1:T})\ \propto\
+  p_\theta(z_t\mid z_{t-1}, x_{0:t-1})\,p_\theta(x_t\mid z_t)\,
+  \int\prod_{s=t+1}^Tp_\theta(z_s\mid z_{s-1}, x_{0:s-1})\,p_\theta(x_s\mid
+  z_s)\,
+  dz_{t+1:T} .
+\]
+Its first factor is the transition, whose mean and variance are functions
+of the summary $h_{t-1}$ of $x_{0:t-1}$: this is how the past observations
+enter the posterior factor. In the simplest case, $t = T$, the integral is
+absent and the posterior factor is the transition
+$p_\theta(z_T\mid z_{T-1}, x_{0:T-1})$ reweighted by the likelihood
+$p_\theta(x_T\mid z_T)$, a function of $z_T$ in which the past observations do
+not appear: it changes with $x_{0:T-1}$ whenever the transition does.
 
 In the vanilla DKF the past observations influence $z_t$ only \emph{through} $z_{t-1}$, so knowing $z_{t-1}$ makes
 them redundant. In the AR DKF they influence $z_t$ \emph{directly}, and they can never become
