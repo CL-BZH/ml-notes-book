@@ -1,0 +1,252 @@
+% Essentials of the chapter "Hierarchical Softmax and Huffman Trees"
+\esschapter{ch:hierarchical-softmax}{Hierarchical Softmax and Huffman
+Trees}{Hierarchical softmax replaces the choice among $V$ words by a
+sequence of binary logistic decisions along the path from the root of a
+binary tree to the word's leaf. The product of the decisions is
+normalized for any parameters, and only the nodes of one path are
+evaluated and updated. The Huffman tree minimizes the average path
+length, which lies within one bit of the entropy of the word
+frequencies; in word2vec that tree is built once from the counts and
+never changes.}
+
+\esssection{The model}
+
+\begin{essdef}[3]{Hierarchical softmax}{hierarchical-softmax:sec:model}
+Arrange the $V$ words as the leaves of a binary tree with $V-1$
+internal nodes; each internal node $n$ carries a vector $u_n\in\R^d$.
+For a word $w$, let $n_1(w),\dots,n_{L(w)}(w)$ be the internal nodes on
+the path from the root to the leaf $w$, and $\epsilon_k(w)=+1$ if the
+path goes to the left child at $n_k(w)$, $-1$ if it goes to the right.
+Given a context vector $h$ (the centre-word vector in skip-gram, the
+averaged context in CBOW), with $\sigma$ the logistic sigmoid,
+\[
+  p(w\mid h)=\prod_{k=1}^{L(w)}
+  \sigma\bigl(\epsilon_k(w)\,u_{n_k(w)}^\top h\bigr).
+\]
+At each node, $\sigma(u_n^\top h)$ is the probability of going left and
+$\sigma(-u_n^\top h)=1-\sigma(u_n^\top h)$ that of going right.
+\end{essdef}
+
+\begin{essthm}[3]{Normalization}{hierarchical-softmax:prop:normalized}
+In the hierarchical softmax, for every $h$ and every choice of node
+vectors, $\sum_wp(w\mid h)=1$.
+\esswords{no normalization over the vocabulary is ever computed: it is
+built into the tree. Computing $p(w\mid h)$ costs $L(w)$ dot products
+instead of $V$.}
+\end{essthm}
+
+\begin{essproof}[3]{Induction from the leaves up}%
+{hierarchical-softmax:prop:normalized}
+For a node $n$, let $m(n)$ be the sum of $p(w\mid h)$ over the leaves
+below $n$, each product being restricted to the nodes from $n$ down.
+For a leaf the product is empty, $m=1$. For an internal node with
+children $n'$, $n''$,
+$m(n)=\sigma(u_n^\top h)\,m(n')+\sigma(-u_n^\top h)\,m(n'')
+=\sigma(u_n^\top h)+\sigma(-u_n^\top h)=1$.
+\end{essproof}
+
+\esssection{The gradient}
+
+\begin{essthm}[3]{One logistic gradient per node of the path}%
+{hierarchical-softmax:sec:gradient}
+For the hierarchical softmax, let $\ell=-\log p(w\mid h)
+=-\sum_k\log\sigma(\epsilon_ks_k)$ with $s_k=u_{n_k}^\top h$, and
+$t_k=(1+\epsilon_k)/2$ ($1$ if the path goes left at $n_k$, $0$ if it
+goes right). Then
+\[
+  \frac{\partial\ell}{\partial s_k}=\sigma(s_k)-t_k,\qquad
+  \nabla_{u_{n_k}}\ell=\bigl(\sigma(s_k)-t_k\bigr)h,\qquad
+  \nabla_h\ell=\sum_{k=1}^{L(w)}\bigl(\sigma(s_k)-t_k\bigr)u_{n_k}.
+\]
+Only the $L(w)$ node vectors of the path receive a gradient; each term
+is the binary cross-entropy of a logistic regression with label $t_k$.
+\end{essthm}
+
+\begin{essex}[3]{Four words}{hierarchical-softmax:ex:four}
+Root $R$; its left child $A$ has the leaves cat (left) and dog (right),
+its right child $B$ the leaves apple (left) and banana (right). With
+$h=(1,-0.5)$, $u_R=(0.4,0.2)$, $u_A=(1,1)$, $u_B=(-0.5,0.8)$: scores
+$s_R=0.3$, $s_A=0.5$, $s_B=-0.9$, and $\sigma(s_R)=0.5744$,
+$\sigma(s_A)=0.6225$, $\sigma(s_B)=0.2891$. Then
+$p(\text{cat})=0.5744\times0.6225=0.3576$,
+$p(\text{dog})=0.5744\times0.3775=0.2169$,
+$p(\text{apple})=0.4256\times0.2891=0.1230$,
+$p(\text{banana})=0.4256\times0.7109=0.3025$, which sum to $1$. For the
+target ``dog'' (left at $R$, right at $A$): $\ell=-\log0.2169=1.5284$,
+$\partial\ell/\partial s_R=-0.4256$, $\partial\ell/\partial s_A=0.6225$,
+so $\nabla_{u_R}\ell=(-0.4256,0.2128)$,
+$\nabla_{u_A}\ell=(0.6225,-0.3112)$, $\nabla_{u_B}\ell=0$ and
+$\nabla_h\ell=(0.4522,0.5373)$. A gradient step sends more mass to the
+left subtree and, within it, to dog; $u_B$ is unchanged.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}[
+  nd/.style={draw=bookaccent, thick, circle, fill=bookaccent!8,
+    minimum size=7mm, inner sep=0pt, font=\small},
+  lf/.style={draw=bookexample!80!black, rounded corners=2pt,
+    fill=bookexample!20, inner sep=3pt, font=\scriptsize,
+    align=center},
+  lab/.style={font=\scriptsize, inner sep=1.5pt}]
+  \node[nd] (R) at (0,0) {$R$};
+  \node[nd] (A) at (-2.6,-1.3) {$A$};
+  \node[nd] (B) at (2.6,-1.3) {$B$};
+  \node[lf] (cat) at (-3.9,-2.8) {cat\\$0.3576$};
+  \node[lf] (dog) at (-1.3,-2.8) {dog\\$0.2169$};
+  \node[lf] (apple) at (1.3,-2.8) {apple\\$0.1230$};
+  \node[lf] (ban) at (3.9,-2.8) {banana\\$0.3025$};
+  \draw[very thick, bookpitfall] (R) -- node[lab, above left=2pt]
+    {$\sigma(s_R)=0.5744$} (A);
+  \draw (R) -- node[lab, above right=2pt] {$0.4256$} (B);
+  \draw (A) -- node[lab, left=5pt] {$0.6225$} (cat);
+  \draw[very thick, bookpitfall] (A) -- node[lab, right=5pt]
+    {$0.3775$} (dog);
+  \draw (B) -- node[lab, left=5pt] {$0.2891$} (apple);
+  \draw (B) -- node[lab, right=5pt] {$0.7109$} (ban);
+\end{tikzpicture}}{The tree of
+Example~\bk{hierarchical-softmax:ex:four}. Each edge carries the
+probability of taking it; each leaf, the product along its path. The
+thick red path is that of the target ``dog'': only $u_R$ and $u_A$
+receive a gradient.}
+
+\esssection{Huffman trees}
+
+\begin{essmethod}[3]{build a Huffman tree}
+\begin{steps}
+  \item Create one leaf per word, with weight its count.
+  \item Repeatedly remove the two trees of smallest weights and join
+        them under a new internal node whose weight is the sum of
+        theirs.
+  \item Stop when one tree is left. Ties can be broken arbitrarily:
+        different choices give different trees with the same average
+        depth.
+\end{steps}
+\end{essmethod}
+
+\begin{essthm}[3]{Huffman}{hierarchical-softmax:thm:huffman}
+Let $V\ge2$ and $f_w>0$ for every word, with $\sum_wf_w=1$; let $L(w)$
+be the depth of the leaf $w$. Among all binary trees with the words as
+leaves in which every internal node has two children, the Huffman tree
+minimizes the average depth $\bar L=\sum_wf_wL(w)$, and
+\[
+  H(f)\le\bar L<H(f)+1,\qquad H(f)=-\sum_wf_w\log_2f_w.
+\]
+\esswords{training visits each word in proportion to its frequency, so
+$\bar L$ is the expected cost per example. A balanced tree has depth at
+most $\lceil\log_2V\rceil$ and $H(f)\le\log_2V$: for the skewed
+frequencies of language the Huffman tree is shorter on average. The
+worst case can reach $V-1$: ``hierarchical softmax costs $O(\log V)$''
+is a statement about the average.}
+\end{essthm}
+
+\begin{essproof}[2]{Kraft equality, Gibbs, and an exchange
+argument}{hierarchical-softmax:thm:huffman}
+(1) With $h=0$ in the normalization, every factor is $\frac12$:
+$\sum_w2^{-L(w)}=1$ for every tree. (2) So $q_w=2^{-L(w)}$ is a
+distribution and
+$\bar L-H(f)=\mathrm{KL}(f\Vert q)/\log2\ge0$. (3) Some tree has
+$L(w)\le\lceil-\log_2f_w\rceil$, hence $\bar L<H(f)+1$ (lay intervals
+of lengths $2^{-\lceil-\log_2f_w\rceil}$ side by side in $[0,1)$ and
+read their binary strings as paths). (4) Exchanging two words $w$, $w'$
+changes $\bar L$ by $(f_w-f_{w'})(L(w')-L(w))$; so in some minimizing
+tree the two rarest words are siblings at maximal depth. (5) Merging
+them into one word of weight $f_x+f_y$ gives
+$\bar L(T)=\bar L(T')+f_x+f_y$: induction on $V$.
+\end{essproof}
+
+\esstikz{\begin{forest}
+for tree={circle, draw=bookaccent, thick, fill=bookaccent!8,
+  font=\scriptsize, minimum size=2.9em, inner sep=1pt,
+  s sep=10pt, l sep=4pt, align=center},
+where n children=0{fill=bookexample!20,
+  draw=bookexample!80!black}{}
+[39
+  [17
+    [dog\\8]
+    [9
+      [banana\\5]
+      [elephant\\4]
+    ]
+  ]
+  [22
+    [cat\\10]
+    [12
+      [apple\\6]
+      [6
+        [zebra\\3]
+        [3
+          [giraffe\\2]
+          [lion\\1]
+        ]
+      ]
+    ]
+  ]
+]
+\end{forest}}{A Huffman tree for the counts cat $10$, dog $8$, apple
+$6$, banana $5$, elephant $4$, zebra $3$, giraffe $2$, lion $1$ (book,
+Figure~\bk{hierarchical-softmax:fig:huffman}). Leaves (orange) show
+the word and its count, internal nodes (blue) their weights; the merges
+are $1+2$, $3+3$, $4+5$, $6+6$, $8+9$, $10+12$, $17+22$.}
+
+\begin{essex}[2]{Average path length}{hierarchical-softmax:ex:huffman}
+In the tree above the depths are $2$ for cat and dog, $3$ for apple,
+banana and elephant, $4$ for zebra and $5$ for giraffe and lion. With
+$f_w=\text{count}/39$,
+$\bar L=(2\cdot18+3\cdot15+4\cdot3+5\cdot3)/39=108/39=2.769$, against
+$3$ for the balanced tree with $8$ leaves; the entropy is $H=2.745$
+bits, so $\bar L$ is within $0.03$ bit of the bound. The rarest words
+pay with a depth of $5$.
+\end{essex}
+
+\esssection{Hierarchical softmax in word2vec}
+
+\begin{essthm}[2]{What word2vec actually does}%
+{hierarchical-softmax:sec:word2vec}
+In word2vec with hierarchical softmax, the probability of a context
+word $c$ given the centre word $w$ is $p(c\mid v_w)$ computed by the
+tree, with $h=v_w$.
+\begin{tight}
+  \item \emph{The tree is fixed.} It is built once, by Huffman's
+        algorithm on the word counts of the training corpus, before
+        training, and never changes. Only the vectors are learned.
+  \item \emph{The node vectors replace the output vectors.} There are
+        $V-1$ node vectors $u_n$ and no output vector per word; the
+        logistic classifier at a node \emph{is} its vector (no bias).
+        The input vectors $v_w$ are the embeddings.
+  \item \emph{GloVe does not use it} (it has no softmax). FastText
+        offers hierarchical softmax, mainly for its supervised text
+        classifier with many labels.
+\end{tight}
+\end{essthm}
+
+\begin{esspitfall}
+\begin{tight}
+  \item The Huffman tree minimizes the \emph{expected cost per
+        training example}. It does not make the model more accurate
+        and does not group similar words: leaves are placed by
+        frequency alone, so ``cat'' and ``dog'' may be far apart while
+        ``cat'' and an unrelated word of similar frequency share most
+        of their path. Each internal node must separate two arbitrary
+        groups of words with one linear classifier, a real constraint;
+        trees built from word similarity (Mnih and Hinton, 2009) make
+        the decisions easier.
+  \item $O(\log V)$ is the average cost; a very rare word can sit at
+        depth up to $V-1$ (the caterpillar tree of
+        \exr{hierarchical-softmax:exr:4}).
+  \item ``Updating the node vectors and the binary classifiers''
+        describes one update, not two.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{hierarchical-softmax:exr:1}: the gradients of the
+        four-word example for another target; the node off the path
+        gets a zero gradient.
+  \item \exr{hierarchical-softmax:exr:2}: a full binary tree with $V$
+        leaves has $V-1$ internal nodes (count the edges).
+  \item \exr{hierarchical-softmax:exr:3}: a Huffman tree by hand,
+        $\bar L=2.24$ against $H=2.22$ bits.
+  \item \exr{hierarchical-softmax:exr:4}: dyadic counts give a
+        caterpillar tree with $\bar L=H=2-2^{2-V}$ exactly.
+\end{tight}
+\end{essexercises}

@@ -1,0 +1,338 @@
+% Essentials of "Contrastive Learning and the InfoNCE Loss"
+\esschapter{ch:contrastive-learning}{Contrastive Learning and the
+InfoNCE Loss}{Contrastive learning trains an encoder without labels so
+that two views of the same object get similar representations and
+views of different objects dissimilar ones; the negatives are what
+prevents the constant encoder. The InfoNCE loss is the cross-entropy of
+picking the positive among $N$ candidates: its optimal critic is the
+pointwise mutual information up to a per-anchor constant, and for every
+critic $\log N$ minus the loss is a lower bound on the mutual
+information, never above $\log N$. The temperature and the composition
+of the batch decide what the gradient does.}
+
+\esssection{The contrastive setting}
+
+\begin{essdef}[3]{Encoder, positive pairs, negatives}%
+{contrastive-learning:sec:setting}
+An \emph{encoder} $\phi_\theta:\mathcal X\to\R^d$ maps an input to its
+\emph{representation}. \emph{Positive pairs} are pairs of inputs known
+to share their meaning, obtained by data augmentation (two random
+transformations of the same image), by temporal or spatial proximity
+(neighbouring frames, nearby words), or from several modalities (an
+image and its caption). Pairs formed from unrelated inputs are
+\emph{negatives}. A similarity $s(z,z')$ between representations,
+usually the cosine $z^\top z'/(\norm z\,\norm{z'})$, is trained to be
+high on positive pairs and low on negative ones. Representations are
+judged on \emph{downstream} tasks, typically by the accuracy of a
+linear classifier trained on the frozen encoder.
+\end{essdef}
+
+\esssection{The contrastive structure of maximum likelihood}
+
+\begin{essthm}[3]{Gradient of a softmax log-likelihood}%
+{contrastive-learning:prop:mle}
+Let $p_\theta(x)=e^{s_\theta(x)}/Z_\theta$ over a finite set
+$\mathcal V$, with score $s_\theta$ and
+$Z_\theta=\sum_{x'}e^{s_\theta(x')}$. Then
+\[
+  \nabla_\theta\log p_\theta(x)=g_x-\bar g,\qquad
+  g_x=\nabla_\theta s_\theta(x),\qquad
+  \bar g=\E_{x'\sim p_\theta}[g_{x'}]=\sum_{x'}p_\theta(x')\,g_{x'}.
+\]
+\esswords{a \emph{positive phase} raises the score of the observed
+item, a \emph{negative phase} lowers the scores of everything in
+proportion to its current probability. To first order, one ascent step
+of size $\eta$ changes $\log p_\theta(x')$ by
+$\eta\,(g_{x'}-\bar g)^\top(g_x-\bar g)$: the observed item gains
+$\eta\norm{g_x-\bar g}^2\ge0$, items with a similar centred gradient
+rise with it, and probability is conserved. The average $\bar g$ is a
+sum over $\mathcal V$, the whole cost of softmax models over large
+sets; NCE, negative sampling and InfoNCE replace it by sampled items.}
+\end{essthm}
+
+\esssection{InfoNCE}
+
+\begin{essdef}[3]{Density ratio, mutual information, InfoNCE loss}%
+{contrastive-learning:sec:infonce}
+Let $(X,Y)$ have the joint density $p(x,y)$ (two views of the same
+image, say). Their \emph{density ratio} is
+$r(x,y)=\frac{p(x,y)}{p(x)p(y)}=\frac{p(y\mid x)}{p(y)}$; its logarithm
+is the pointwise mutual information, and
+\[
+  \mathrm I(X;Y)=\E_{p(x,y)}\bigl[\log r(X,Y)\bigr]
+  =\mathrm{KL}\bigl(p(x,y)\,\Vert\,p(x)p(y)\bigr)
+\]
+is the mutual information. Draw $x\sim p(x)$, a positive
+$y_0\sim p(y\mid x)$ and $N-1$ negatives
+$y_1,\dots,y_{N-1}\sim p(y)$, independently. A \emph{critic} $f(x,y)$,
+for example $\cos(\phi_\theta(x),\phi_\theta(y))/\tau$, defines the
+classifier $\softmax_jf(x,y_j)$ over the candidates; its cross-entropy
+is the \emph{InfoNCE} loss (van den Oord, Li and Vinyals, 2018)
+\[
+  \mathcal L_N(f)=\E\Bigl[-\log\frac{e^{f(x,y_0)}}
+  {\sum_{j=0}^{N-1}e^{f(x,y_j)}}\Bigr].
+\]
+\end{essdef}
+
+\begin{essthm}[3]{Bayes-optimal identification}%
+{contrastive-learning:prop:bayes}
+In the setting above, place the positive at a uniformly random
+position among the $N$ candidates. Given $x$ and the candidates, the
+probability that candidate $j$ is the positive is
+\[
+  \Prob(\text{positive}=j\mid x,y_0,\dots,y_{N-1})
+  =\frac{r(x,y_j)}{\sum_{k=0}^{N-1}r(x,y_k)}.
+\]
+\end{essthm}
+
+\begin{essproof}[2]{Bayes' rule with a uniform prior}%
+{contrastive-learning:prop:bayes}
+If candidate $j$ is the positive, the candidates have density
+$p(y_j\mid x)\prod_{k\neq j}p(y_k)$; the posterior is proportional to
+it. Dividing by $\prod_kp(y_k)$, which does not depend on $j$, leaves
+$p(y_j\mid x)/p(y_j)=r(x,y_j)$.
+\end{essproof}
+
+\begin{essthm}[3]{The optimal critic}{contrastive-learning:thm:critic}
+Assume that $p(y\mid x)>0$ wherever $p(x)\,p(y)>0$. Then:
+\begin{tight}
+  \item over all critics, $\mathcal L_N$ is minimized by
+        $f^*(x,y)=\log r(x,y)+c(x)$, for any function $c$ of $x$
+        alone, and $\mathcal L_N(f^*)\le\log N$;
+  \item for $N\ge2$, only critics of this form minimize it: if
+        $\mathcal L_N(f)=\mathcal L_N(f^*)$, there is a function $c$
+        such that $f(x,y)=\log r(x,y)+c(x)$ for $p(x)p(y)$-almost
+        every $(x,y)$.
+\end{tight}
+\esswords{what training aims at: the similarity between two
+representations should be the pointwise mutual information of the
+inputs, up to a per-anchor constant. A critic of the form
+$\cos(\phi_\theta(x),\phi_\theta(y))/\tau$ can only approximate it.}
+\end{essthm}
+
+\begin{essproof}[2]{The loss is an expected cross-entropy}%
+{contrastive-learning:thm:critic}
+The position of the positive does not change the loss, so
+$\mathcal L_N(f)=\E[H(\pi,q)]$, where $\pi$ is the Bayes posterior over
+the position and $q$ the softmax of the critic. By Gibbs' inequality
+$H(\pi,q)\ge H(\pi,\pi)$, with equality iff $q=\pi$, which holds for
+$f^*$; and $H(\pi,\pi)\le H(\pi,u)=\log N$ with $u$ uniform. Equality
+of the losses forces $q=\pi$ almost surely, that is
+$f(x,y)-\log r(x,y)$ takes the same value on all candidates, hence
+depends on $x$ only.
+\end{essproof}
+
+\begin{essthm}[3]{InfoNCE bounds the mutual information}%
+{contrastive-learning:thm:bound}
+For every critic $f$ and every number $N$ of candidates,
+\[
+  \mathrm I(X;Y)\ge\log N-\mathcal L_N(f).
+\]
+\esswords{since $\mathcal L_N\ge0$, the bound never exceeds $\log N$:
+with $N$ candidates InfoNCE certifies at most $\log N$ nats, however
+strongly $X$ and $Y$ depend on each other. This ceiling is not specific
+to InfoNCE (McAllester and Stratos, 2020). A constant critic gives
+$\mathcal L_N=\log N$ and the bound $0$; a loss above $\log N$ means
+the critic does worse than ignoring its inputs.}
+\end{essthm}
+
+\begin{essproof}[2]{A variational bound applied to the whole
+batch}{contrastive-learning:thm:bound}
+For distributions $P$, $Q$ and any function $T$,
+$\mathrm{KL}(P\Vert Q)\ge\E_P[T]-\E_Q[e^{T-1}]$ (Nguyen, Wainwright and
+Jordan). Take $P$ the joint law of $(x,\mathbf Y)$,
+$\mathbf Y=(y_0,\dots,y_{N-1})$, and $Q$ the product of its marginals:
+their density ratio is $r(x,y_0)$, so
+$\mathrm{KL}(P\Vert Q)=\mathrm I(X;Y)$. Take
+$T=1+\log\bigl(e^{f(x,y_0)}/m\bigr)$ with
+$m=\frac1N\sum_je^{f(x,y_j)}$. Under $Q$ the $y_j$ are i.i.d.\ and
+independent of $x$, so by symmetry $\E_Q[e^{f(x,y_0)}/m]=\E_Q[m/m]=1$.
+Hence $\mathrm I(X;Y)\ge\E_P[T]-1=\log N-\mathcal L_N(f)$.
+\end{essproof}
+
+\begin{essex}[2]{Correlated Gaussians}{contrastive-learning:ex:gauss}
+Let $(X,Y)$ be standard normal with correlation $\rho$:
+$\mathrm I(X;Y)=-\frac12\log(1-\rho^2)$. With the optimal critic, Monte
+Carlo estimates of $\log N-\mathcal L_N(f^*)$ show two regimes. For
+$\rho=0.9$, $\mathrm I=0.830$ nats, and the bound rises from $0.337$
+($N=2$) to $0.808$ ($N=64$): tens of negatives suffice. For
+$\rho=0.999$, $\mathrm I=3.108$ nats; the bound stays close to the
+ceiling for small $N$ ($0.654$ for $N=2$, $\log2=0.693$; $1.830$ for
+$N=8$, $\log8=2.079$) and still falls short with $N=1024$ ($3.086$).
+The optimal critic cannot do better: the gap is a property of the
+bound.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=0.72\textwidth, height=5.4cm, xmode=log,
+  log basis x=2, xlabel={number of candidates $N$}, ylabel={nats},
+  xmin=2, xmax=1024, ymin=0, ymax=3.6, grid=major,
+  grid style={gray!20},
+  legend style={font=\scriptsize, at={(0.98,0.5)}, anchor=east},
+  tick label style={font=\scriptsize}, label style={font=\small}]
+\addplot[thick, gray, dashed, domain=2:1024, samples=50] {ln(x)};
+\addlegendentry{$\log N$}
+\addplot[thick, bookpitfall, mark=*, mark size=1.2pt] coordinates {
+  (2,0.654) (4,1.274) (8,1.830) (16,2.294) (32,2.627) (64,2.838)
+  (128,2.961) (256,3.030) (512,3.066) (1024,3.086)};
+\addlegendentry{bound, $\rho=0.999$}
+\addplot[thin, bookpitfall, densely dotted, domain=2:1024, forget plot]
+  {3.108};
+\addplot[thick, bookaccent, mark=*, mark size=1.2pt] coordinates {
+  (2,0.337) (4,0.554) (8,0.680) (16,0.751) (32,0.788) (64,0.808)
+  (128,0.818) (256,0.824) (512,0.827) (1024,0.829)};
+\addlegendentry{bound, $\rho=0.9$}
+\addplot[thin, bookaccent, densely dotted, domain=2:1024, forget plot]
+  {0.830};
+\end{axis}
+\end{tikzpicture}}{The InfoNCE bound $\log N-\mathcal L_N(f^*)$ with
+the optimal critic for correlated Gaussians (the Monte Carlo estimates
+of the book's Figure~\bk{contrastive-learning:fig:gauss}; red:
+$\rho=0.999$, blue: $\rho=0.9$), against the true mutual information of
+each (dotted line of the same colour) and the ceiling $\log N$ (grey,
+dashed).}
+
+\esssection{Temperature}
+
+\begin{essthm}[3]{Effect of the temperature}%
+{contrastive-learning:prop:temperature}
+With cosine similarities $s_j=s(x,y_j)\in[-1,1]$ and a temperature
+$\tau>0$, the critic is $s/\tau$ and the loss of one anchor is
+$\ell=-\log\bigl(e^{s_0/\tau}/\sum_{j=0}^{N-1}e^{s_j/\tau}\bigr)$.
+\begin{tight}
+  \item If $s_0>s_j$ for all $j\ge1$, then $\ell\to0$ as
+        $\tau\to0^+$; as $\tau\to\infty$, $\ell\to\log N$ whatever the
+        similarities.
+  \item $\ell\ge\log\bigl(1+(N-1)e^{-2/\tau}\bigr)>0$: with $\tau=1$
+        and $N=4096$ the loss cannot go below $6.32$ (with
+        $\tau=0.1$: $8.4\times10^{-6}$).
+  \item $\nabla_\theta\ell=\frac1\tau\bigl(\sum_jp_j\nabla_\theta s_j
+        -\nabla_\theta s_0\bigr)$ with $p_j=\softmax_j(s_j/\tau)$:
+        each negative is pushed with weight $p_j$.
+\end{tight}
+\esswords{a small temperature is needed with cosine similarities,
+because the logits are confined to an interval of width $2/\tau$. As
+$\tau$ decreases the weights concentrate on the \emph{hard negatives},
+those of highest similarity; as $\tau$ increases all negatives are
+pushed alike. Typical values: $0.07$ (memory bank, MoCo), $0.1$ to
+$0.5$ (SimCLR), learned (CLIP).}
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[ybar=5pt, width=0.66\textwidth, height=4.4cm,
+  bar width=14pt,
+  ymin=0, ymax=0.9, ylabel={softmax weight $p_j$},
+  xlabel={similarity $s_j$ (the first is the positive)},
+  symbolic x coords={0.9,0.8,0.1,-0.5}, xtick=data,
+  enlarge x limits=0.18,
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={
+    /pgf/number format/.cd, fixed, precision=4},
+  legend style={font=\scriptsize, at={(1.02,0.6)}, anchor=west},
+  tick label style={font=\scriptsize}]
+  \addplot[fill=gray!40, draw=gray] coordinates {
+    (0.9,0.3845) (0.8,0.3479) (0.1,0.1728) (-0.5,0.0948)};
+  \addlegendentry{$\tau=1$}
+  \addplot[fill=bookaccent!50, draw=bookaccent] coordinates {
+    (0.9,0.7309) (0.8,0.2689) (0.1,0.0002) (-0.5,0.0000)};
+  \addlegendentry{$\tau=0.1$}
+\end{axis}
+\end{tikzpicture}}{The softmax weights for the similarities
+$(0.9,0.8,0.1,-0.5)$ at two temperatures
+(\exr{contrastive-learning:exr:5}). With $\tau=1$ (grey) the three
+negatives receive comparable pushes and the loss is $0.956$; with
+$\tau=0.1$ (blue) the hard negative of similarity $0.8$ receives almost
+all the repulsion and the loss is $0.314$.}
+
+\esssection{From the population loss to a batch}
+
+\begin{essdef}[3]{In-batch InfoNCE}{contrastive-learning:sec:batch}
+Given $B$ positive pairs $(x_i,y_i)$, the other $y_j$ of the batch
+serve as negatives for $x_i$:
+\[
+  \hat{\mathcal L}=-\frac1B\sum_{i=1}^B
+  \log\frac{e^{f(x_i,y_i)}}{\sum_{j=1}^Be^{f(x_i,y_j)}}.
+\]
+If the $B$ pairs are i.i.d., $\E[\hat{\mathcal L}]=\mathcal L_B$: the
+batch loss is an unbiased estimate of the objective with $N=B$
+candidates (the terms share candidates and are dependent, which affects
+the variance, not the mean). When both sides are views of the same
+kind, the loss is averaged with the one obtained by exchanging the
+roles of $x$ and $y$ (SimCLR, CLIP).
+\end{essdef}
+
+\esssection{Related losses}
+
+\begin{essdef}[2]{Triplet, $N$-pair and supervised contrastive
+losses}{contrastive-learning:sec:related}
+\emph{Triplet loss}: with an anchor $a$, a positive $a^+$, a negative
+$a^-$, a distance $\operatorname{dist}$ and a margin $\mu>0$,
+$\max\bigl(0,\ \operatorname{dist}(a,a^+)^2
+-\operatorname{dist}(a,a^-)^2+\mu\bigr)$. InfoNCE with one negative and
+the critic $-\operatorname{dist}^2/\tau$ is
+$\log\bigl(1+\exp\bigl((\operatorname{dist}(a,a^+)^2
+-\operatorname{dist}(a,a^-)^2)/\tau\bigr)\bigr)$, a smooth version with
+no margin: small but never $0$ when the negative is far.
+\emph{$N$-pair loss}:
+$\log\bigl(1+\sum_{j=1}^{N-1}e^{f(a,a^-_j)-f(a,a^+)}\bigr)$, exactly
+InfoNCE with $N-1$ negatives. \emph{Supervised contrastive loss}: with
+labels, every other sample of the same class is a positive; for anchor
+$i$ with set of positives $P(i)$,
+\[
+  \ell_i=-\frac1{\abs{P(i)}}\sum_{k\in P(i)}
+  \log\frac{e^{f(x_i,x_k)}}{\sum_{l\neq i}e^{f(x_i,x_l)}},
+\]
+which removes the false negatives by construction.
+\end{essdef}
+
+\begin{esspitfall}
+\begin{tight}
+  \item \emph{Why negatives are needed}: the constant encoder
+        $\phi_\theta(x)=z_0$ makes every pair perfectly similar and
+        carries no information. Something must push different inputs
+        apart.
+  \item \emph{A tempting but wrong proof of the bound} plugs in the
+        optimal critic and claims that $r(x,y_j)=1$ for the negatives
+        ``because $y_j$ is independent of $x$''. The ratio at a sampled
+        point is a random variable; only its mean under $p(x)p(y)$ is
+        $1$, and under the joint distribution
+        $\E[r]=1+\chi^2\bigl(p(x,y)\Vert p(x)p(y)\bigr)\ge1$. Besides,
+        a statement about the optimal critic could not give a bound
+        valid for every critic.
+  \item \emph{Mutual information is not the whole story}: any
+        invertible function of a representation has the same mutual
+        information with the other view, yet linear classifiers may
+        perform very differently on the two. The critic family, the
+        architecture and the augmentations matter as much as the
+        bound.
+  \item The batch loss is \emph{not} an unbiased estimate of the
+        objective with more candidates: $\mathcal L_N$ is the
+        expectation of a logarithm of a sum, and changes with $N$.
+  \item \emph{False negatives}: negatives are drawn from $p(y)$, not
+        from ``inputs with a different meaning''. With $C$ equally
+        frequent classes, each anchor has about $(B-1)/C$ same-class
+        images among its negatives (about $4$ images for ImageNet and
+        $B=4096$), pushed away although they should not be.
+  \item It is $\log p$, not the score, that a likelihood step raises
+        for the observed item: scores are defined only up to a common
+        constant.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{contrastive-learning:exr:1}: the mean of the density
+        ratio under the product ($1$) and under the joint
+        ($1+\chi^2$); $r\neq1$ at a sampled point.
+  \item \exr{contrastive-learning:exr:2}: proof of the variational
+        bound $\mathrm{KL}(P\Vert Q)\ge\E_P[T]-\E_Q[e^{T-1}]$ by a
+        pointwise maximization.
+  \item \exr{contrastive-learning:exr:3}: a constant critic has loss
+        $\log N$ and bound $0$; reading a loss above $\log N$.
+  \item \exr{contrastive-learning:exr:4}: InfoNCE with one negative as
+        a softplus, compared with the triplet hinge.
+  \item \exr{contrastive-learning:exr:5}: the minimal loss at
+        $\tau=0.1$ and the weights of the negatives at two
+        temperatures.
+\end{tight}
+\end{essexercises}

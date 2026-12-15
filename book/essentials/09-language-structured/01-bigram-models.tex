@@ -1,0 +1,317 @@
+% Essentials of "Bigram Language Models and Softmax Regression"
+\esschapter{ch:bigram-models}{Bigram Language Models and Softmax
+Regression}{A bigram model predicts each word from the previous word
+only; its maximum-likelihood estimate is the table of conditional
+frequencies. Softmax regression on the one-hot code of the previous
+word is the same model, parametrized by logits: the gradient is
+``predicted minus observed'', one example updates one row, the loss is
+convex and gradient descent drives it to the loss of the counts. Unseen
+bigrams get probability zero, or logits running to $-\infty$, which
+smoothing or regularization prevents.}
+
+\esssection{Language models and the bigram assumption}
+
+\begin{essdef}[3]{Language model, bigram model}{bigram-models:sec:bigram}
+Let the vocabulary be $\{1,\dots,V\}$, with a start symbol
+$\langle s\rangle$ and an end symbol $\langle/s\rangle$; a sentence is
+$w_0=\langle s\rangle,w_1,\dots,w_T=\langle/s\rangle$. A \emph{language
+model} is an autoregressive model of the next word,
+$p(w_1,\dots,w_T)=\prod_{t=1}^Tp(w_t\mid w_0,\dots,w_{t-1})$. The
+\emph{bigram} model makes the Markov assumption that only the last
+word matters,
+\[
+  p(w_t\mid w_0,\dots,w_{t-1})=p(w_t\mid w_{t-1}),
+\]
+and is described by a $V\times V$ table
+$\theta_{ij}=p(\text{next}=j\mid\text{previous}=i)$, each row a
+probability distribution.
+\end{essdef}
+
+\begin{essthm}[3]{Count estimate}{bigram-models:prop:counts}
+Cut the training sentences into $N$ bigrams $(i_n,j_n)$; let $C_{ij}$
+be the number of occurrences of the bigram $(i,j)$ and
+$C_i=\sum_jC_{ij}$. The log-likelihood
+$\sum_n\log\theta_{i_nj_n}=\sum_{i,j}C_{ij}\log\theta_{ij}$ is
+maximized, over all tables whose rows are probability distributions,
+by
+\[
+  \hat\theta_{ij}=\frac{C_{ij}}{C_i}\qquad
+  \text{for every $i$ with $C_i>0$.}
+\]
+Rows with $C_i=0$ are not determined.
+\end{essthm}
+
+\begin{essproof}[2]{Row by row, Gibbs' inequality}%
+{bigram-models:prop:counts}
+The log-likelihood is a sum of one term per row and the rows are
+constrained separately. For $C_i>0$,
+$\sum_jC_{ij}\log\theta_{ij}=C_i\sum_j\hat\theta_{ij}\log\theta_{ij}$,
+and by Gibbs' inequality
+($\mathrm{KL}(\hat\theta_{i\cdot}\Vert\theta_{i\cdot})\ge0$) this is at
+most $C_i\sum_j\hat\theta_{ij}\log\hat\theta_{ij}$, with equality iff
+$\theta_{i\cdot}=\hat\theta_{i\cdot}$.
+\end{essproof}
+
+\begin{essex}[3]{A four-sentence corpus}{bigram-models:ex:corpus}
+Sentences \emph{the cat sat}, \emph{the dog sat}, \emph{the cat ran},
+\emph{a cat sat}; vocabulary $\langle s\rangle$, the, a, cat, dog, sat,
+ran, $\langle/s\rangle$ ($V=8$); four bigrams per sentence, $N=16$.
+The non-zero estimates are
+$\hat p(\text{the}\mid\langle s\rangle)=\frac34$,
+$\hat p(\text{a}\mid\langle s\rangle)=\frac14$,
+$\hat p(\text{cat}\mid\text{the})=\frac23$,
+$\hat p(\text{dog}\mid\text{the})=\frac13$,
+$\hat p(\text{sat}\mid\text{cat})=\frac23$,
+$\hat p(\text{ran}\mid\text{cat})=\frac13$, and
+$\hat p(\text{cat}\mid\text{a})=\hat p(\text{sat}\mid\text{dog})
+=\hat p(\langle/s\rangle\mid\text{sat})
+=\hat p(\langle/s\rangle\mid\text{ran})=1$. The row of
+$\langle/s\rangle$ is empty. Then
+$p(\text{the cat ran})=\frac34\cdot\frac23\cdot\frac13\cdot1=\frac16$,
+and the training perplexity is $e^{6.0684/16}=1.461$
+(\exr{bigram-models:exr:1}).
+\end{essex}
+
+\esssection{Softmax regression on a one-hot input}
+
+\begin{essdef}[3]{Softmax regression for the bigram model}%
+{bigram-models:sec:softmax}
+Encode the previous word $i$ by the one-hot vector $x=e_i\in\R^V$ and
+compute, with $W\in\R^{V\times V}$ and $b\in\R^V$,
+\[
+  z=W^\top x+b,\qquad p=\softmax(z),\qquad
+  p_j=\frac{e^{z_j}}{\sum_{k=1}^Ve^{z_k}}
+  =p_\theta(\text{next}=j\mid\text{previous}=i);
+\]
+$z$ is the vector of \emph{logits}. For a one-hot input the product is
+a \emph{row lookup}: $W^\top e_i=(W_{i\cdot})^\top$, the transpose of
+row $i$. Row $i$ of $W$ is the vector of logits used after the word
+$i$, and nothing else: one free parameter vector per context.
+Implementations index the row (\texttt{W[i]}), at a cost of $V$
+operations instead of $V^2$.
+\end{essdef}
+
+\begin{essthm}[2]{Redundancies of the parametrization}%
+{bigram-models:sec:softmax}
+Let $\mathbf 1\in\R^V$ be the vector of ones. For a one-hot $x$,
+$W^\top x+b=(W+\mathbf 1b^\top)^\top x$: any model with a bias equals a
+model without bias, so the bias does not enlarge the set of conditional
+tables (it can help optimization, by learning the part of the logits
+shared by all contexts). Adding the same constant to all the logits of
+a row does not change $p$ either. The bigram model has $V(V-1)$ free
+conditional probabilities; the $V^2+V$ parameters of $(W,b)$ have $2V$
+redundant directions (\exr{bigram-models:exr:2}).
+\end{essthm}
+
+\esssection{The loss and its gradient}
+
+\begin{essthm}[3]{Empirical cross-entropy}{bigram-models:prop:empirical}
+For one bigram $(i,j)$ the loss is the cross-entropy between the
+one-hot target $y=e_j$ and the prediction,
+$\ell=-\log p_j=-\sum_ky_k\log p_k$. Let $\hat\pi_i=C_i/N$ and
+$\hat p(j\mid i)=C_{ij}/C_i$. For any model $p_\theta$,
+\[
+  \frac1N\sum_{n=1}^N-\log p_\theta(j_n\mid i_n)
+  =\sum_{i:\,C_i>0}\hat\pi_i\,
+  H\bigl(\hat p(\cdot\mid i),\,p_\theta(\cdot\mid i)\bigr),\qquad
+  H(q,p)=-\sum_jq_j\log p_j.
+\]
+\esswords{summed over the corpus, the one-hot losses are \emph{exactly}
+the cross-entropy with the empirical distribution of the next word
+(group the $N$ terms by bigram). Training on one-hot targets is maximum
+likelihood, and it fits the full conditional distribution.}
+\end{essthm}
+
+\begin{essthm}[3]{Gradients of the cross-entropy}%
+{bigram-models:sec:gradient}
+For the softmax regression above, with input $x$, target $y=e_j$ and
+loss $\ell=-z_j+\log\sum_ke^{z_k}$,
+\[
+  \nabla_z\ell=p-y,\qquad
+  \nabla_W\ell=x\,(p-y)^\top,\qquad\nabla_b\ell=p-y.
+\]
+For $x=e_i$ only row $i$ of $\nabla_W\ell$ is non-zero: one example
+updates only the logits of its own context,
+$W_{i\cdot}\leftarrow W_{i\cdot}-\eta\,(p-e_j)^\top$. The step raises
+the logit of the observed word by $\eta(1-p_j)$ and lowers every other
+logit $k$ by $\eta p_k$.
+\esswords{predicted minus observed. The formula $\nabla_z\ell=p-y$
+holds for any target distribution $y$ (label smoothing included).}
+\end{essthm}
+
+\begin{essex}[2]{One gradient step}{bigram-models:ex:step}
+In the four-sentence corpus, start from $W=0$, $b=0$: every prediction
+is uniform, $p_k=1/8$, and the loss of the bigram (the, cat) is
+$\log8=2.0794$. The gradient row is $p-e_{\text{cat}}$: $-0.875$ at
+cat, $0.125$ elsewhere. One step with $\eta=1$ gives
+$p(\text{cat}\mid\text{the})=e^{0.875}/(e^{0.875}+7e^{-0.125})=0.2797$,
+up from $0.125$.
+\end{essex}
+
+\esssection{What training converges to}
+
+\begin{essthm}[3]{Softmax regression learns the counts}%
+{bigram-models:prop:same}
+The full-batch gradient of the average loss with respect to row $i$ is
+$\frac{C_i}N\bigl(p_\theta(\cdot\mid i)-\hat p(\cdot\mid i)\bigr)$. For
+every context $i$ with $C_i>0$ whose counts are all positive
+($C_{ij}>0$ for all $j$), the loss is minimized exactly when
+$\softmax(W_{i\cdot}^\top+b)=\hat p(\cdot\mid i)$, that is, when the
+logits are $\log\hat p(\cdot\mid i)$ up to an additive constant. If some
+$C_{ij}=0$, the infimum of the loss is the loss of the count model, but
+it is not attained: driving the probability of the unseen bigram to $0$
+requires $z_j\to-\infty$.
+\end{essthm}
+
+\begin{essthm}[2]{Gradient descent converges to the counts}%
+{bigram-models:prop:gd}
+Let $J(W)=\frac1N\sum_n-\log p_\theta(j_n\mid i_n)$ be the average loss
+of the model without bias, and
+$W^{(k+1)}=W^{(k)}-\eta\,\nabla J(W^{(k)})$ with a step $0<\eta\le1$.
+Then, for every matrix $W'$ and every $k\ge1$, with $\norm\cdot$ the
+Frobenius norm,
+\[
+  J(W^{(k)})-J(W')\le\frac{\norm{W^{(0)}-W'}^2}{2\eta k}.
+\]
+Consequently $J(W^{(k)})$ decreases to $\inf J$, the loss of the count
+model, and
+$\mathrm{KL}\bigl(\hat p(\cdot\mid i)\,\Vert\,
+p_{W^{(k)}}(\cdot\mid i)\bigr)\to0$ for every context $i$ with $C_i>0$.
+\esswords{the one-layer softmax model on a one-hot input \emph{is} the
+count model, parametrized by logits and fitted by gradient descent.
+When some bigram is unseen the weights do not converge (a logit
+decreases without bound), but the loss and the predicted distributions
+do. Its interest is as the starting point for models that share
+parameters between contexts, which counting cannot do.}
+\end{essthm}
+
+\begin{essproof}[2]{Convex and $1$-smooth, then
+telescope}{bigram-models:prop:gd}
+The Hessian of $z\mapsto-z_j+\log\sum_ke^{z_k}$ is $\diag(p)-pp^\top$,
+positive semi-definite with
+$v^\top(\diag(p)-pp^\top)v\le\norm v^2$; the Hessian of $J$ is block
+diagonal with blocks $\frac{C_i}N(\diag(p)-pp^\top)$, so $J$ is convex
+and $1$-smooth. The descent lemma gives
+$J(W^+)\le J(W)-\frac\eta2\norm G^2$ with $G=\nabla J(W)$, and
+convexity gives $J(W')\ge J(W)+\inner{G}{W'-W}$. Together,
+$J(W^+)-J(W')\le\frac1{2\eta}\bigl(\norm{W-W'}^2-\norm{W^+-W'}^2\bigr)$.
+Sum over the steps $0,\dots,k-1$ (the right-hand sides telescope) and
+use that $J(W^{(m)})$ is non-increasing. For the last claim,
+$J(W)-\inf J=\sum_{i:\,C_i>0}\frac{C_i}N\,
+\mathrm{KL}\bigl(\hat p(\cdot\mid i)\Vert p_W(\cdot\mid i)\bigr)$.
+\end{essproof}
+
+\begin{essdef}[3]{Perplexity}{bigram-models:sec:convergence}
+A language model is evaluated by its average negative log-likelihood
+per word on held-out text, or by its exponential, the
+\emph{perplexity}
+\[
+  \mathrm{PPL}=\exp\Bigl(-\frac1N\sum_{n=1}^N
+  \log p_\theta(j_n\mid i_n)\Bigr).
+\]
+A model uniform over $K$ words has perplexity $K$: perplexity is the
+size of a uniform choice as uncertain as the model. It is at least $1$,
+and a single zero probability makes it infinite.
+\end{essdef}
+
+\begin{essmethod}[2]{deal with unseen bigrams}
+\begin{steps}
+  \item The count model gives probability $0$ to every bigram absent
+        from the training data, hence probability $0$ to any test
+        sentence that contains one (\emph{a dog ran} in the
+        four-sentence corpus).
+  \item \emph{Smooth} the counts: add-one (Laplace) smoothing,
+        $\hat p(j\mid i)=(C_{ij}+1)/(C_i+V)$, or more refined methods
+        (Kneser--Ney).
+  \item Or \emph{regularize} the softmax model: minimizing
+        $\frac1N\sum_n\ell_n+\frac\lambda2\norm W^2$ keeps the logits
+        finite, and the unseen words of each row keep a positive
+        probability.
+\end{steps}
+\end{essmethod}
+
+\begin{essex}[2]{Fitting, overfitting, smoothing}{bigram-models:ex:fit}
+Softmax model on the four-sentence corpus, full-batch gradient descent
+($\eta=1$, $5\,000$ steps, $W=0$ initially, no bias). With $\lambda=0$:
+$p(\cdot\mid\text{the})$ is $0.6659$ for cat, $0.3325$ for dog,
+$0.0003$ for each of the six other words; training perplexity $1.464$
+(count model: $1.461$); the largest weight is $7.8$, still growing.
+With $\lambda=0.01$: $0.549$, $0.256$ and $0.033$ for each other word;
+training perplexity $1.860$. On the held-out sentence \emph{a dog ran}
+the perplexity is infinite for the count model, $70.2$ for $\lambda=0$
+(and growing with training), $7.45$ for $\lambda=0.01$, and $6.84$ for
+add-one smoothing.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[ybar=5pt, width=0.72\textwidth, height=4.6cm,
+  bar width=14pt,
+  ymin=0, ymax=0.8, ylabel={$p(\cdot\mid\text{the})$},
+  symbolic x coords={cat,dog,each other word}, xtick=data,
+  enlarge x limits=0.3,
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={
+    /pgf/number format/.cd, fixed, precision=4},
+  legend style={font=\scriptsize, at={(1.02,0.6)}, anchor=west},
+  tick label style={font=\scriptsize}]
+  \addplot[fill=gray!40, draw=gray] coordinates {
+    (cat,0.6667) (dog,0.3333) (each other word,0)};
+  \addlegendentry{counts}
+  \addplot[fill=bookaccent!50, draw=bookaccent] coordinates {
+    (cat,0.6659) (dog,0.3325) (each other word,0.0003)};
+  \addlegendentry{softmax, $\lambda=0$}
+  \addplot[fill=bookexample!50, draw=bookexample] coordinates {
+    (cat,0.549) (dog,0.256) (each other word,0.033)};
+  \addlegendentry{softmax, $\lambda=0.01$}
+\end{axis}
+\end{tikzpicture}}{The distribution of the word after ``the'' in
+Example~\bk{bigram-models:ex:fit}: the counts (grey), the trained
+softmax model without regularization (blue), which reproduces them,
+and with $\lambda=0.01$ (orange), which keeps some probability for each
+of the six unseen words.}
+
+\begin{esspitfall}
+\begin{tight}
+  \item \emph{The one-hot target is not an approximation} of a ``true''
+        distribution of the next word. The target of one example is
+        one-hot because one word was observed; over the corpus the
+        losses add up to the cross-entropy with the empirical
+        distribution. Label smoothing is a regularizer, not a
+        correction.
+  \item Identifying the minimizers of the loss and proving that
+        gradient descent approaches them are two different facts; the
+        second rests on convexity.
+  \item \emph{Tokenization.} The vocabulary is defined by the
+        tokenizer. Split on spaces without lowercasing, ``To'' and
+        ``to'' are two words with separate statistics, and punctuation
+        glued to words (``be,'') creates spurious words. Decide on
+        lowercasing, punctuation and sentence boundaries before
+        counting, and apply the same rules to the test data.
+  \item The sentence probabilities of all lengths sum to $1$ only if
+        the end symbol is eventually produced with probability $1$
+        (true if $p(\langle/s\rangle\mid\text{prefix})\ge\varepsilon>0$
+        for every prefix); a model that never predicts
+        $\langle/s\rangle$ gives probability $0$ to every finite
+        sentence.
+  \item In code, subtract the maximum logit before exponentiating (the
+        result is unchanged and overflow is avoided); in PyTorch,
+        \texttt{F.cross\_entropy} takes logits and a class index, not
+        probabilities and a one-hot vector.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{bigram-models:exr:1}: a sentence probability and the
+        training perplexity $1.461$ of the count model.
+  \item \exr{bigram-models:exr:2}: the redundant directions of $(W,b)$
+        and the count $V(V-1)$ of free probabilities.
+  \item \exr{bigram-models:exr:3}: $\nabla_W\ell$ and $\nabla_b\ell$ on
+        a $3$-word example; only one row changes.
+  \item \exr{bigram-models:exr:4}: label smoothing keeps the gradient
+        $p-y$ and makes the optimal logit gap finite,
+        $\log\bigl(1+V(1-\varepsilon)/\varepsilon\bigr)$.
+  \item \exr{bigram-models:exr:5}: the perplexity of a uniform model is
+        $V$; any perplexity is at least $1$.
+\end{tight}
+\end{essexercises}

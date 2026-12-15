@@ -1,0 +1,374 @@
+% Essentials of the chapter "Matrix Factorization"
+\esschapter{ch:matrix-factorization}{Matrix Factorization}{A
+recommender system knows a few entries of a huge user--item matrix and
+models it as a product $PQ^\top$ of low rank, fitted on the observed
+entries only, with an $\ell_2$ penalty. For fixed item factors each
+user factor is a ridge regression, which gives alternating least
+squares; the penalty is a Gaussian prior, and Gibbs sampling draws from
+the posterior whose conditional means are the ALS updates. With all
+entries observed and no penalty, the solution is the truncated SVD.}
+
+% a new page unless #1 is left on the current page
+\providecommand{\essBneed}[1]{\par
+  \ifdim\dimexpr\pagegoal-\pagetotal\relax<#1\relax\newpage\fi}
+
+\esssection{The model}
+
+\begin{essdef}[3]{Latent-factor model and regularized loss}%
+{matrix-factorization:sec:model}
+Let $R\in\R^{m\times n}$ hold the ratings of $m$ users on $n$ items.
+Only the entries in $\Omega=\{(i,j):r_{ij}\text{ observed}\}$ are
+known (typically far less than $1\%$). The model of rank $k$ is
+\[
+  R\approx PQ^\top,\qquad P\in\R^{m\times k}\ \text{(user factors)},
+  \quad Q\in\R^{n\times k}\ \text{(item factors)},\qquad
+  \hat r_{ij}=\mathbf p_i^\top\mathbf q_j,
+\]
+where $\mathbf p_i\in\R^k$ and $\mathbf q_j\in\R^k$ are the $i$-th row
+of $P$ and the $j$-th row of $Q$, written as columns. With a global
+mean $\mu$ and biases $b_i^{\text{user}}$, $b_j^{\text{item}}$ for the
+systematic offsets of users and items,
+$\hat r_{ij}=\mu+b_i^{\text{user}}+b_j^{\text{item}}
++\mathbf p_i^\top\mathbf q_j$. The parameters minimize, for a
+regularization strength $\lambda>0$,
+\[
+  \mathcal L=\frac12\sum_{(i,j)\in\Omega}(r_{ij}-\hat r_{ij})^2
+  +\frac\lambda2\Bigl(\norm P_F^2+\norm Q_F^2
+  +\norm{\mathbf b^{\text{user}}}^2
+  +\norm{\mathbf b^{\text{item}}}^2\Bigr).
+\]
+\esswords{each user and each item is described by $k$ learned numbers
+(say $10$ to $200$), ``tastes'' and ``properties''; a rating is their
+inner product. Only observed entries enter the data term. Without the
+penalty a user with three ratings could be fitted exactly by many
+factor vectors, most of them extreme.}
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[font=\small]
+  \foreach \i/\j in {0/0,0/3,1/1,1/2,1/5,2/0,2/2,2/4,3/1,3/5,4/0,4/3,
+    4/4}
+    \fill[bookaccent!45] ({0.6*\j},{-0.6*\i}) rectangle +(0.6,-0.6);
+  \foreach \i in {0,...,4} \foreach \j in {0,...,5}
+    \draw[gray!60] ({0.6*\j},{-0.6*\i}) rectangle +(0.6,-0.6);
+  \draw[very thick, bookpitfall] (0,-1.2) rectangle (3.6,-1.8);
+  \draw[very thick, bookdef] (1.8,0) rectangle (2.4,-3.0);
+  \node at (2.1,-1.5) {$r_{ij}$};
+  \node[left] at (0,-1.5) {user $i$};
+  \node[above] at (2.1,0) {item $j$};
+  \node[below] at (1.8,-3.05) {$R$ ($m\times n$)};
+  \node at (4.2,-1.5) {$\approx$};
+  \foreach \i in {1,...,5} \foreach \c in {1,2}
+    \draw[gray!60] ({4.8+(\c-1)*0.6},{-(\i-1)*0.6})
+      rectangle +(0.6,-0.6);
+  \draw[very thick, bookpitfall] (4.8,-1.2) rectangle (6.0,-1.8);
+  \node at (5.4,-1.5) {$\mathbf p_i^\top$};
+  \node[below] at (5.4,-3.05) {$P$ ($m\times k$)};
+  \foreach \c in {1,2} \foreach \j in {1,...,6}
+    \draw[gray!60] ({6.9+(\j-1)*0.6},{-0.9-(\c-1)*0.6})
+      rectangle +(0.6,-0.6);
+  \draw[very thick, bookdef] (8.1,-0.9) rectangle (8.7,-2.1);
+  \node at (8.4,-1.5) {$\mathbf q_j$};
+  \node[below] at (8.7,-2.15) {$Q^\top$ ($k\times n$)};
+\end{tikzpicture}}{The model $R\approx PQ^\top$ for $m=5$ users, $n=6$
+items and rank $k=2$. In $R$ the blue cells are the observed ratings
+(the set $\Omega$), the white cells are missing. The row of $R$ framed
+in red is user $i$, the column framed in green is item $j$; the entry
+where they cross is predicted by the product of the row
+$\mathbf p_i^\top$ of $P$ (framed in red) and the column $\mathbf q_j$
+of $Q^\top$ (framed in green). Book,
+Figure~\bk{matrix-factorization:fig:model}.}
+
+\esssection{Stochastic gradient descent}
+
+\begin{essmethod}[2]{SGD for matrix factorization}
+Notation: $e_{ij}=r_{ij}-\hat r_{ij}$ is the error on the observed
+pair $(i,j)$, $\eta>0$ the step size,
+$\mathcal J_i=\{j:(i,j)\in\Omega\}$ the items rated by user $i$ and
+$\mathcal I_j=\{i:(i,j)\in\Omega\}$ the users who rated item $j$.
+\begin{steps}
+  \item Visit the observed pairs $(i,j)\in\Omega$ in random order.
+  \item For each pair compute $e_{ij}$ and update
+        $\mathbf p_i\leftarrow\mathbf p_i
+        +\eta(e_{ij}\mathbf q_j-\lambda\mathbf p_i)$,
+        $\mathbf q_j\leftarrow\mathbf q_j
+        +\eta(e_{ij}\mathbf p_i-\lambda\mathbf q_j)$,
+        $b_i^{\text{user}}\leftarrow b_i^{\text{user}}
+        +\eta(e_{ij}-\lambda b_i^{\text{user}})$,
+        $b_j^{\text{item}}\leftarrow b_j^{\text{item}}
+        +\eta(e_{ij}-\lambda b_j^{\text{item}})$.
+  \item These updates count the penalty once per rating: they descend
+        $\sum_\Omega\ell_{ij}$ with $\ell_{ij}=\frac12e_{ij}^2
+        +\frac\lambda2(\norm{\mathbf p_i}^2+\norm{\mathbf q_j}^2
+        +(b_i^{\text{user}})^2+(b_j^{\text{item}})^2)$, in which the
+        penalty of user $i$ is multiplied by $\abs{\mathcal J_i}$ and
+        that of item $j$ by $\abs{\mathcal I_j}$. To descend
+        $\mathcal L$ itself, replace $\lambda$ by
+        $\lambda/\abs{\mathcal J_i}$ in the updates of $\mathbf p_i$
+        and $b_i^{\text{user}}$, and by $\lambda/\abs{\mathcal I_j}$ in
+        those of $\mathbf q_j$ and $b_j^{\text{item}}$.
+\end{steps}
+\end{essmethod}
+
+\esssection{Alternating least squares}
+
+\begin{essthm}[3]{The ALS updates are ridge regressions}%
+{matrix-factorization:sec:als}
+Setting of the first box, with $\lambda>0$,
+$\mathcal J_i=\{j:(i,j)\in\Omega\}$,
+$\mathcal I_j=\{i:(i,j)\in\Omega\}$ and the residual ratings
+$\tilde r_{ij}=r_{ij}-\mu-b_i^{\text{user}}-b_j^{\text{item}}$
+($\tilde r_{ij}=r_{ij}$ in the model without biases). The loss
+$\mathcal L$ is not convex in $(P,Q)$ jointly, but it is a convex
+quadratic in $P$ for fixed $Q$, and in $Q$ for fixed $P$. For fixed $Q$
+and biases, the minimizer in $\mathbf p_i$ is
+\[
+  \mathbf p_i=\bigl(Q_{\mathcal J_i}^\top Q_{\mathcal J_i}
+  +\lambda I\bigr)^{-1}Q_{\mathcal J_i}^\top
+  \tilde{\mathbf r}_{i\cdot},\qquad\text{that is}\quad
+  \Bigl(\sum_{j\in\mathcal J_i}\mathbf q_j\mathbf q_j^\top
+  +\lambda I\Bigr)\mathbf p_i
+  =\sum_{j\in\mathcal J_i}\tilde r_{ij}\mathbf q_j,
+\]
+where $Q_{\mathcal J_i}$ stacks the rows $\mathbf q_j^\top$,
+$j\in\mathcal J_i$, and
+$\tilde{\mathbf r}_{i\cdot}=(\tilde r_{ij})_{j\in\mathcal J_i}$.
+Exchanging the roles, for fixed $P$ and biases,
+\[
+  \mathbf q_j=\bigl(P_{\mathcal I_j}^\top P_{\mathcal I_j}
+  +\lambda I\bigr)^{-1}P_{\mathcal I_j}^\top
+  \tilde{\mathbf r}_{\cdot j},
+\]
+where $P_{\mathcal I_j}$ stacks the rows $\mathbf p_i^\top$,
+$i\in\mathcal I_j$, and
+$\tilde{\mathbf r}_{\cdot j}=(\tilde r_{ij})_{i\in\mathcal I_j}$.
+\esswords{each user is a small ridge regression of their
+$\abs{\mathcal J_i}$ ratings on the factors of the items they rated,
+with $k$ unknowns. Proof: the terms of $\mathcal L$ containing
+$\mathbf p_i$ are
+$\frac12\sum_{j\in\mathcal J_i}(\tilde r_{ij}
+-\mathbf p_i^\top\mathbf q_j)^2+\frac\lambda2\norm{\mathbf p_i}^2$; set
+the gradient to zero. The matrix is positive definite, hence
+invertible, for $\lambda>0$.}
+\end{essthm}
+
+\begin{essmethod}[3]{alternating least squares (ALS)}
+\begin{steps}
+  \item Initialize $P$ and $Q$ with small random values (or a truncated
+        SVD of the filled matrix), the biases with user and item means.
+  \item For each user $i$, replace $\mathbf p_i$ by its ridge solution
+        above ($Q$ fixed).
+  \item For each item $j$, replace $\mathbf q_j$ by its ridge solution
+        above ($P$ fixed).
+  \item Repeat steps 2 and 3. Each step solves its subproblem exactly,
+        so the loss never increases (the coordinate-wise mechanism of
+        EM). Given $Q$ the users are independent, given $P$ the items
+        are: both loops parallelize.
+  \item Choose $k$ and $\lambda$ on a validation set, and monitor the
+        validation RMSE.
+\end{steps}
+\end{essmethod}
+
+\essBneed{5.5cm}
+\begin{essex}[3]{One ALS step by hand}{matrix-factorization:sec:als}
+Take $k=1$, $\lambda=0.1$, no biases, item factors $q_1=1$, $q_2=2$,
+$q_3=0.5$, and a user who rated item~1 with $3$ and item~2 with $5$
+(item~3 unrated). The update is a scalar ridge regression:
+\[
+  p=\frac{\sum_{j\in\{1,2\}}q_jr_{ij}}{\sum_{j\in\{1,2\}}q_j^2+\lambda}
+  =\frac{1\cdot3+2\cdot5}{1+4+0.1}=\frac{13}{5.1}\approx2.55 .
+\]
+The fitted ratings are $2.55$ and $5.10$, and the prediction for the
+unrated item is $pq_3\approx1.27$: the factor learned from two ratings
+transfers to an item the user has never seen. Had the missing rating
+been filled with a zero, the same formula over the three items would
+give $p=13/(1+4+0.25+0.1)=13/5.35\approx2.43$: the invented zero pulls
+the factor down.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=9.5cm, height=5.6cm, axis lines=left, xmin=1.9,
+  xmax=3.2, ymin=0, ymax=3.6, xlabel={user factor $p$},
+  ylabel={objective}, xtick={2,2.43,2.55,3},
+  xticklabels={$2$,$2.43$,$2.55$,$3$},
+  tick label style={font=\scriptsize}, label style={font=\small},
+  samples=80, legend style={at={(1.03,0.5)}, anchor=west,
+  font=\scriptsize, draw=none}, legend cell align=left]
+  \addplot[very thick, bookaccent, domain=1.9:3.2]
+    {(3-x)^2+(5-2*x)^2+0.1*x^2};
+  \addlegendentry{observed ratings only}
+  \addplot[thick, dashed, bookpitfall, domain=1.9:3.2]
+    {(3-x)^2+(5-2*x)^2+(0.5*x)^2+0.1*x^2};
+  \addlegendentry{missing rating filled with $0$}
+  \draw[dotted, bookaccent] (axis cs:2.549,0) -- (axis cs:2.549,0.863);
+  \draw[dotted, bookpitfall] (axis cs:2.430,0)
+    -- (axis cs:2.430,2.411);
+  \fill[bookaccent] (axis cs:2.549,0.863) circle (1.8pt);
+  \fill[bookpitfall] (axis cs:2.430,2.411) circle (1.8pt);
+\end{axis}
+\end{tikzpicture}}{The objective of the user of the example as a
+function of the factor $p$. Solid blue: the ALS objective
+$(3-p)^2+(5-2p)^2+0.1p^2$ on the two observed ratings, minimal at
+$p=13/5.1\approx2.55$ (value $0.86$). Dashed red: the same with the
+unrated item~3 counted as a rating of $0$, which adds $(0.5p)^2$; the
+minimum moves to $p=13/5.35\approx2.43$ (value $2.41$). The dots mark
+the two minima.}
+
+\esssection{Probabilistic and Bayesian matrix factorization}
+
+\begin{essthm}[3]{Regularization is a Gaussian prior (MAP)}%
+{matrix-factorization:sec:pmf}
+Model without biases. Assume that, given $P$ and $Q$, the observed
+ratings are independent with
+$r_{ij}\sim\mathcal N(\mathbf p_i^\top\mathbf q_j,\sigma^2)$, and that
+the factors have the independent priors
+$\mathbf p_i\sim\mathcal N(0,\sigma_P^2I)$,
+$\mathbf q_j\sim\mathcal N(0,\sigma_Q^2I)$. Then
+\[
+  \log p(P,Q\mid R)=-\frac1{2\sigma^2}\sum_{(i,j)\in\Omega}
+  (r_{ij}-\mathbf p_i^\top\mathbf q_j)^2
+  -\frac1{2\sigma_P^2}\norm P_F^2-\frac1{2\sigma_Q^2}\norm Q_F^2
+  +\text{const},
+\]
+so maximizing the posterior is minimizing the regularized loss with
+$\lambda_P=\sigma^2/\sigma_P^2$ for $P$ and
+$\lambda_Q=\sigma^2/\sigma_Q^2$ for $Q$ (a single $\lambda$ when
+$\sigma_P=\sigma_Q$).
+\esswords{the matrix version of ``a Gaussian prior is ridge
+regularization'': a small prior variance of the factors, relative to
+the noise, means a strong penalty. (Model of Salakhutdinov and Mnih,
+2007.)}
+\end{essthm}
+
+\begin{essthm}[2]{Conditionals of Bayesian matrix factorization}%
+{matrix-factorization:sec:pmf}
+Same Gaussian model, with the precisions $\tau=1/\sigma^2$,
+$\tau_P=1/\sigma_P^2$, $\tau_Q=1/\sigma_Q^2$ now unknown, each with an
+independent prior $\mathrm{Gamma}(\alpha,\beta)$ (shape $\alpha>0$,
+rate $\beta>0$, density proportional to
+$\tau^{\alpha-1}e^{-\beta\tau}$). The posterior has no closed form, but
+each block has an explicit conditional given all the others. With
+$\mathbf r_{i\cdot}=(r_{ij})_{j\in\mathcal J_i}$ the ratings of user
+$i$,
+\[
+  \mathbf p_i\mid\text{rest}\sim\mathcal N\bigl(\mathbf m_i,
+  \Lambda_i^{-1}\bigr),\qquad
+  \Lambda_i=\tau Q_{\mathcal J_i}^\top Q_{\mathcal J_i}+\tau_PI,\qquad
+  \mathbf m_i=\tau\Lambda_i^{-1}Q_{\mathcal J_i}^\top
+  \mathbf r_{i\cdot},
+\]
+and symmetrically
+$\mathbf q_j\mid\text{rest}\sim\mathcal N\bigl(\tau\Lambda_j'^{-1}
+P_{\mathcal I_j}^\top\mathbf r_{\cdot j},\Lambda_j'^{-1}\bigr)$ with
+$\Lambda'_j=\tau P_{\mathcal I_j}^\top P_{\mathcal I_j}+\tau_QI$. The
+precisions have Gamma conditionals:
+\begin{gather*}
+  \tau\mid\text{rest}\sim\mathrm{Gamma}\Bigl(\alpha
+  +\frac{\abs\Omega}2,\ \beta+\frac12\sum_{(i,j)\in\Omega}
+  (r_{ij}-\mathbf p_i^\top\mathbf q_j)^2\Bigr),\\
+  \tau_P\mid\text{rest}\sim\mathrm{Gamma}\Bigl(\alpha+\frac{mk}2,\
+  \beta+\frac12\norm P_F^2\Bigr),\qquad
+  \tau_Q\mid\text{rest}\sim\mathrm{Gamma}\Bigl(\alpha+\frac{nk}2,\
+  \beta+\frac12\norm Q_F^2\Bigr).
+\end{gather*}
+\esswords{the conditional mean
+$\mathbf m_i=(Q_{\mathcal J_i}^\top Q_{\mathcal J_i}
++\frac{\tau_P}\tau I)^{-1}Q_{\mathcal J_i}^\top\mathbf r_{i\cdot}$ is
+the ALS solution with $\lambda=\tau_P/\tau$: ALS computes the
+\emph{mode} of this conditional, Gibbs sampling \emph{draws} from it.
+Proof of the Gaussian form: expand the squares in the terms of the
+log-posterior containing $\mathbf p_i$, then complete the square.}
+\end{essthm}
+
+\begin{essmethod}[2]{Gibbs sampling for Bayesian matrix factorization}
+\emph{Gibbs sampling} redraws each block of unknowns in turn from its
+conditional distribution given the current values of the others. Each
+such step leaves the joint posterior invariant, so the posterior is a
+stationary distribution of the resulting Markov chain (quoted from
+Bishop, Section~11.3).
+\begin{steps}
+  \item Initialize $P$, $Q$, $\tau$, $\tau_P$, $\tau_Q$.
+  \item Sample $\tau$ from its Gamma conditional.
+  \item For each user $i$, sample
+        $\mathbf p_i\sim\mathcal N(\mathbf m_i,\Lambda_i^{-1})$; for
+        each item $j$, sample $\mathbf q_j$ from its Gaussian
+        conditional.
+  \item Sample $\tau_P$ and $\tau_Q$ from their Gamma conditionals;
+        return to step 2.
+  \item After a warm-up, predict by averaging
+        $\hat r_{ij}=\mathbf p_i^\top\mathbf q_j$ over the successive
+        (dependent) samples.
+\end{steps}
+Averaging over posterior samples protects against overfitting and gives
+uncertainty estimates, at a higher computational cost.
+\end{essmethod}
+
+\esssection{Relation with the SVD, and costs}
+
+\begin{essthm}[2]{Fully observed and unregularized: the truncated
+SVD}{matrix-factorization:sec:practice}
+If $R\in\R^{m\times n}$ were fully observed and the loss unregularized
+and without biases, the best approximation of rank at most $k$ would be
+the truncated SVD $R_k=U_k\Sigma_kV_k^\top$ (Eckart--Young,
+Theorem~\bk{svd:thm:eckart-young}), which factors as
+\[
+  R_k=\bigl(U_k\Sigma_k^{1/2}\bigr)\bigl(V_k\Sigma_k^{1/2}\bigr)^\top
+  =PQ^\top .
+\]
+Matrix factorization generalizes it in three ways: it fits only the
+observed entries, it includes biases, and it is regularized. With
+missing entries there is no closed form, hence the iterative
+algorithms. Cost of one pass over the $\abs\Omega$ observed entries
+(Table~\bk{matrix-factorization:tab:cost}):
+
+\smallskip
+{\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+method & time per pass & parallelism\\
+\midrule
+SGD & $O(\abs\Omega\,k)$ & limited (asynchronous variants)\\
+ALS & $O(\abs\Omega\,k^2+(m+n)k^3)$
+  & high: users (items) independent\\
+Gibbs (Bayesian MF) & $O(\abs\Omega\,k^2+(m+n)k^3)$ & high, as ALS\\
+\bottomrule
+\end{tabular}\par}
+\end{essthm}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Missing is not zero. With every entry observed all items could
+        be updated at once, $Q=R^\top P(P^\top P+\lambda I)^{-1}$;
+        applying this to a matrix whose missing entries are filled with
+        zeros treats them as observed ratings of $0$ and biases the
+        factors towards low ratings. It is the right model only for
+        \emph{implicit feedback}, where a zero means ``no interaction''
+        (then usually with confidence weights).
+  \item The usual SGD updates do not minimize $\mathcal L$: they count
+        the penalty once per rating, so users and items with many
+        ratings are penalized more. Both conventions are in use, and
+        $\lambda$ does not mean the same thing in the two.
+  \item The factorization is not unique: for any invertible
+        $T\in\R^{k\times k}$, $(PT)(QT^{-\top})^\top=PQ^\top$, and the
+        penalty is unchanged exactly for orthogonal $T$
+        (\exr{matrix-factorization:exr:1}). Individual factors have no
+        intrinsic meaning, only the subspace they span.
+  \item The loss is not convex in $(P,Q)$ jointly; only each
+        half-problem of ALS ($P$ for fixed $Q$, $Q$ for fixed $P$) is a
+        convex quadratic.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{matrix-factorization:exr:1}: non-uniqueness of $PQ^\top$
+        and the rotational symmetry of the penalized problem.
+  \item \exr{matrix-factorization:exr:2}: the ALS update of a user
+        bias, $b_i=\sum_{j\in\mathcal J_i}(r_{ij}-\mu
+        -b_j^{\text{item}}-\mathbf p_i^\top\mathbf q_j)
+        /(\abs{\mathcal J_i}+\lambda)$: a mean residual shrunk towards
+        $0$.
+  \item \exr{matrix-factorization:exr:3}: an item update by hand,
+        $q_3=6.1/7.6025\approx0.80$ (scalar ridge regression on the
+        users).
+\end{tight}
+\end{essexercises}

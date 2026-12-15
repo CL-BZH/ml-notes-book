@@ -1,0 +1,324 @@
+% Essentials of "Self-Supervised Representation Learning in Practice"
+\esschapter{ch:contrastive-practice}{Self-Supervised Representation
+Learning in Practice}{SimCLR makes InfoNCE practical with strong
+augmentations, a projection head, many in-batch negatives, normalized
+embeddings and a small temperature; MoCo replaces the large batch by a
+queue of keys kept consistent by a momentum encoder; CLIP applies the
+symmetric loss to images and captions. With many negatives the loss
+splits into alignment of the positives and uniformity on the sphere.
+Complete collapse is prevented by negatives, by explicit variance and
+decorrelation terms, or by the training dynamics of asymmetric
+architectures; dimensional collapse can still occur.}
+
+\esssection{SimCLR}
+
+\begin{essdef}[3]{SimCLR and the NT-Xent loss}%
+{contrastive-practice:sec:simclr}
+SimCLR (Chen, Kornblith, Norouzi and Hinton, 2020) has four
+components. \emph{Augmentations}: each image of a mini-batch of $B$
+images is transformed twice by random transformations of the same
+family (crop and resize, flip, colour distortion, blur); the two views
+are a positive pair. \emph{Encoder}: a network $\phi$ maps each view to
+a representation $h=\phi(\tilde x)$, the vector used downstream.
+\emph{Projection head}: a small MLP $g$ maps $h$ to $z=g(h)$, on which
+the loss is computed. \emph{Loss}: number the $2B$ views so that
+$2k-1$ and $2k$ come from image $k$, let $s_{ij}=\cos(z_i,z_j)$ and
+$\pi(i)$ be the partner of view $i$; the NT-Xent loss (normalized
+temperature-scaled cross-entropy) is
+\[
+  \ell_i=-\log\frac{e^{s_{i\pi(i)}/\tau}}
+  {\sum_{l\neq i}e^{s_{il}/\tau}},\qquad
+  \mathcal L=\frac1{2B}\sum_{i=1}^{2B}\ell_i.
+\]
+\esswords{the symmetric in-batch InfoNCE with $N=2B-1$ candidates,
+$2B-2$ of them negatives. A batch is a $2B\times2B$ similarity matrix:
+the diagonal is excluded, each row is a softmax classification, and the
+target column of row $i$ is $\pi(i)$.}
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[scale=0.85, transform shape,
+  box/.style={draw, rounded corners=2pt, minimum height=7mm,
+    inner sep=3pt, font=\small, align=center},
+  ar/.style={-{Stealth[length=1.8mm]}, thick},
+  lab/.style={font=\scriptsize, inner sep=1pt}]
+  \node[box, fill=gray!10] (x) at (0,0) {image $x$};
+  \node[box, fill=bookaccent!12] (x1) at (2.4,0.9) {view $\tilde x_1$};
+  \node[box, fill=bookaccent!12] (x2) at (2.4,-0.9) {view $\tilde x_2$};
+  \draw[ar] (x) -- node[lab, above left]{$t$} (x1);
+  \draw[ar] (x) -- node[lab, below left]{$t'$} (x2);
+  \node[box, fill=bookexample!15] (f1) at (4.7,0.9) {encoder $\phi$};
+  \node[box, fill=bookexample!15] (f2) at (4.7,-0.9) {encoder $\phi$};
+  \node[box, fill=bookkey!12] (h1) at (6.6,0.9) {$h_1$};
+  \node[box, fill=bookkey!12] (h2) at (6.6,-0.9) {$h_2$};
+  \node[box, fill=bookdef!15] (g1) at (8.3,0.9) {head $g$};
+  \node[box, fill=bookdef!15] (g2) at (8.3,-0.9) {head $g$};
+  \node[box] (z1) at (9.9,0.9) {$z_1$};
+  \node[box] (z2) at (9.9,-0.9) {$z_2$};
+  \foreach \i in {1,2} {\draw[ar] (x\i) -- (f\i);
+    \draw[ar] (f\i) -- (h\i); \draw[ar] (h\i) -- (g\i);
+    \draw[ar] (g\i) -- (z\i);}
+  \draw[<->, thick, bookpitfall] (z1) -- node[lab, right,
+    text=bookpitfall]{maximize $\cos(z_1,z_2)$} (z2);
+  \node[lab, align=center] at (6.6,1.75) {used\\[-2pt]downstream};
+\end{tikzpicture}}{SimCLR (book,
+Figure~\bk{contrastive-practice:fig:simclr}). Two random augmentations
+$t$, $t'$ of the same image go through the same encoder and the same
+projection head (shared weights); the loss compares the projections
+(red), and the representation $h$ before the head is kept.}
+
+\begin{essmethod}[3]{compute the NT-Xent loss of a batch}
+\begin{steps}
+  \item Normalize the $2B$ projections; compute the matrix of cosines
+        divided by $\tau$.
+  \item Set the diagonal to $-\infty$: a view is not its own
+        candidate, and the softmax gives it probability $0$ without
+        changing the tensor's shape.
+  \item The target of row $i$ is its partner (with views of image $k$
+        in rows $2k$ and $2k+1$, counted from $0$: the index
+        \texttt{i \^{} 1}).
+  \item Apply the cross-entropy to the rows: the mean of the $\ell_i$.
+\end{steps}
+\end{essmethod}
+
+\begin{essex}[3]{Four views in the plane}{contrastive-practice:ex:ntxent}
+Two images, $B=2$, with unit projections at angles $0^\circ$ and
+$20^\circ$ (image $1$), $100^\circ$ and $140^\circ$ (image $2$). The
+cosines of view $1$ with the others are $0.9397$, $-0.1736$, $-0.7660$.
+With $\tau=0.5$,
+$\ell_1=-\log\frac{e^{1.8794}}{e^{1.8794}+e^{-0.3473}+e^{-1.5321}}
+=0.1318$, and $\ell_2=0.2408$, $\ell_3=0.3774$, $\ell_4=0.1188$, so
+$\mathcal L=0.2172$. View $3$ has the largest loss: its partner is
+$40^\circ$ away and view $2$ only $80^\circ$ away. As $\tau\to0$,
+$\mathcal L\to0$ (every partner is the most similar view); as
+$\tau\to\infty$, $\mathcal L\to\log3=1.0986$.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}[scale=1.5, >=Stealth]
+  \draw[gray!60] (0,0) circle (1);
+  \draw[gray!40] (-1.25,0) -- (1.25,0) (0,-0.35) -- (0,1.25);
+  \foreach \a/\c/\n/\l/\p in {
+      0/bookaccent/1/0.1318/right, 20/bookaccent/2/0.2408/right,
+      100/bookpitfall/3/0.3774/above, 140/bookpitfall/4/0.1188/left} {
+    \draw[->, thick, \c] (0,0) -- (\a:1);
+    \node[\p, font=\scriptsize, \c] at (\a:1.05)
+      {$z_{\n}$: $\ell_{\n}=\l$};
+  }
+\end{tikzpicture}}{The four unit projections of
+Example~\bk{contrastive-practice:ex:ntxent}, at angles $0^\circ$,
+$20^\circ$ (image $1$, blue) and $100^\circ$, $140^\circ$ (image $2$,
+red), with the loss of each view for $\tau=0.5$.}
+
+\begin{essthm}[2]{Design choices that matter in SimCLR}%
+{contrastive-practice:sec:simclr}
+(Empirical findings of Chen et al.) The composition of random cropping
+and colour distortion is crucial: with crops alone the colour histogram
+identifies both crops of an image, and the task is solved without
+learning shapes. A linear classifier on $h$ is more than $10$ points
+more accurate than on $z$: the loss makes $z$ invariant to the
+augmentations and discards information (colour, orientation) that may
+be useful downstream; the head absorbs this loss and $h$ keeps the
+information. With in-batch negatives the number of negatives is tied
+to the batch size: SimCLR benefits from very large batches (up to
+$8192$), with $\tau=0.1$ in its best ImageNet setting; a ResNet-50
+reaches $69.3\%$ top-1 with a linear classifier, and $76.5\%$ with a
+$4\times$ wider network.
+\end{essthm}
+
+\esssection{Evaluating representations}
+
+\begin{essmethod}[2]{evaluate a self-supervised representation}
+\begin{steps}
+  \item \emph{Linear probing}: freeze the encoder and train a linear
+        classifier on its representations of a labelled dataset (how
+        linearly separable the classes are; the standard ImageNet
+        benchmark).
+  \item \emph{$k$-nearest neighbours}: classify a test image by a vote
+        among its nearest training images in representation space; no
+        training.
+  \item \emph{Fine-tuning and transfer}: use the encoder as
+        initialization and train it on a downstream task, possibly
+        with few labels.
+\end{steps}
+\end{essmethod}
+
+\esssection{MoCo and CLIP}
+
+\begin{essdef}[3]{MoCo: a queue and a momentum encoder}%
+{contrastive-practice:sec:moco}
+MoCo (He et al., 2020) keeps a \emph{queue} of the $K$ most recently
+encoded keys ($K=65\,536$) as negatives, so their number no longer
+depends on the batch size. A \emph{query encoder} $\phi_q$ (parameters
+$\theta_q$) and a \emph{key encoder} $\phi_k$ (parameters $\theta_k$)
+have the same architecture. For a query $q=\phi_q(\tilde x)$, its
+positive key $k_+=\phi_k(\tilde x')$ and the keys $k_1,\dots,k_K$ of
+the queue (normalized vectors),
+\[
+  \ell=-\log\frac{e^{q^\top k_+/\tau}}
+  {e^{q^\top k_+/\tau}+\sum_{i=1}^Ke^{q^\top k_i/\tau}},
+  \qquad\tau=0.07,
+\]
+and no gradient flows into the keys. The key encoder is a slowly
+moving average of the query encoder,
+\[
+  \theta_k\leftarrow m\,\theta_k+(1-m)\,\theta_q,\qquad m=0.999.
+\]
+\esswords{without the momentum the queue would hold keys from many
+versions of a rapidly changing network, not comparable with each other
+or with the current query; with $m=0$ training fails. The query
+parameters of $j$ steps ago have weight $(1-m)m^j$: the key encoder
+averages the query encoder over about the last thousand steps
+(\exr{contrastive-practice:exr:4}).}
+\end{essdef}
+
+\begin{essdef}[2]{CLIP}{contrastive-practice:sec:clip}
+CLIP (Radford et al., 2021) trains an image encoder $\phi_I$ and a
+text encoder $\phi_T$ on $400$ million pairs of an image and its
+caption. For a
+batch of $B$ pairs $(I_i,T_i)$, with normalized embeddings, let
+$s_{ij}=\phi_I(I_i)^\top\phi_T(T_j)$. The loss averages two
+cross-entropies over the $B\times B$ matrix: one over each row (which
+text matches image $i$?), one over each column (which image matches
+text $j$?):
+\[
+  \mathcal L=\frac12\Bigl(-\frac1B\sum_i
+  \log\frac{e^{s_{ii}/\tau}}{\sum_je^{s_{ij}/\tau}}
+  -\frac1B\sum_j\log\frac{e^{s_{jj}/\tau}}{\sum_ie^{s_{ij}/\tau}}
+  \Bigr).
+\]
+The batch size is $32\,768$ and the temperature is learned.
+\emph{Zero-shot} classification: embed the prompts ``a photo of a
+\{label\}'' for every class name and assign the image to the class
+whose prompt embedding has the highest cosine with the image
+embedding.
+\end{essdef}
+
+\esssection{Alignment and uniformity}
+
+\begin{essdef}[2]{Alignment and uniformity}%
+{contrastive-practice:sec:alignment}
+For normalized representations $\phi(x)\in S^{d-1}$ (the unit sphere
+of $\R^d$), with $p_{\mathrm{pos}}$ the distribution of the positive
+pairs and $p_{\mathrm{data}}$ that of the inputs (Wang and Isola,
+2020),
+\[
+  \mathcal L_{\mathrm{align}}=\E_{(x,y)\sim p_{\mathrm{pos}}}
+  \norm{\phi(x)-\phi(y)}^2,\qquad
+  \mathcal L_{\mathrm{uniform}}=\log\E_{x,x'\sim p_{\mathrm{data}}}
+  e^{-2\norm{\phi(x)-\phi(x')}^2},
+\]
+the second expectation being over independent pairs. Alignment is
+small when positives are mapped close together; uniformity is small
+when the representations spread over the sphere.
+\end{essdef}
+
+\begin{essthm}[2]{Asymptotic decomposition (Wang and Isola)}%
+{contrastive-practice:thm:alignment}
+Let the representations be normalized, the critic be
+$\phi(x)^\top\phi(y)/\tau$ with a fixed $\tau>0$, the positive pair
+$(x,y)$ have the distribution $p_{\mathrm{pos}}$, and the $M$ negatives
+be i.i.d.\ from $p_{\mathrm{data}}$ and independent of $(x,y)$. Then
+the InfoNCE loss $\mathcal L_{M+1}$ with these $M+1$ candidates
+satisfies
+\[
+  \lim_{M\to\infty}\bigl(\mathcal L_{M+1}-\log M\bigr)
+  =-\frac1\tau\E_{p_{\mathrm{pos}}}\bigl[\phi(x)^\top\phi(y)\bigr]
+  +\E_x\Bigl[\log\E_{x^-}\bigl[e^{\phi(x)^\top\phi(x^-)/\tau}\bigr]
+  \Bigr],
+\]
+where $x^-\sim p_{\mathrm{data}}$ is independent of $x$.
+\esswords{the first term is
+$\frac1{2\tau}\mathcal L_{\mathrm{align}}-\frac1\tau$, since
+$\norm{a-b}^2=2-2a^\top b$ for unit vectors; the second is minimized
+by encoders whose representations are uniformly distributed on the
+sphere, when such an encoder exists. The contrastive loss trades off
+two goals: make positives coincide, spread everything else out.}
+\end{essthm}
+
+\begin{essproof}[1]{Law of large numbers on the negatives}%
+{contrastive-practice:thm:alignment}
+Write $\mathcal L_{M+1}-\log M=-\E[u_0]+\E[\log A_M]$ with
+$u_0=\phi(x)^\top\phi(y)/\tau$ and $A_M$ the sum of the $M+1$
+exponentiated logits divided by $M$. For fixed $x$ the negatives'
+terms are i.i.d.\ and bounded: their average converges almost surely
+to $\E_{x^-}[e^{\phi(x)^\top\phi(x^-)/\tau}]$, and the positive's term
+divided by $M$ vanishes. As $\abs{\log A_M}\le\frac1\tau+\log2$,
+dominated convergence passes the limit through the expectation.
+\end{essproof}
+
+\esssection{Collapse, and methods without negatives}
+
+\begin{essdef}[3]{Complete and dimensional collapse}%
+{contrastive-practice:sec:collapse}
+\emph{Complete collapse} maps every input to the same vector: the
+positive pairs are perfectly aligned and the representation is
+useless. \emph{Dimensional collapse}: the representations vary, but
+only in a subspace of dimension much lower than $d$. It is measured by
+the spectrum of the covariance matrix
+$\Sigma=\E\bigl[(\phi(x)-\mu)(\phi(x)-\mu)^\top\bigr]$,
+$\mu=\E\phi(x)$: many near-zero eigenvalues indicate it.
+\end{essdef}
+
+\begin{essex}[2]{Four methods without negatives}%
+{contrastive-practice:sec:collapse}
+A loss on positive pairs alone, $\norm{z_1-z_2}^2$, is minimized by
+complete collapse; yet:
+\begin{tight}
+  \item \emph{BYOL}: an online network with an extra predictor MLP
+        predicts the projection that a \emph{target} network gives to
+        the other view; the target is a momentum average of the online
+        network and receives no gradient.
+  \item \emph{SimSiam}: no momentum encoder; the same network on both
+        views, a predictor on one side and a \emph{stop-gradient} on
+        the other. Removing the stop-gradient makes training collapse
+        immediately.
+  \item \emph{Barlow Twins}: standardize each dimension of the two
+        batches of embeddings, compute their $d\times d$
+        cross-correlation matrix $C$, and minimize
+        $\sum_i(1-C_{ii})^2+\lambda\sum_{i\neq j}C_{ij}^2$. Under
+        complete collapse $C=0$ and the loss is $d$; equal
+        standardized views with uncorrelated dimensions give $0$.
+  \item \emph{VICReg}: an invariance term (mean squared distance
+        between the views), a variance term (a hinge keeping the
+        standard deviation of every dimension above a threshold) and a
+        covariance term (penalizing off-diagonal covariances).
+\end{tight}
+The first two avoid collapse through the dynamics of training, not
+through the loss, whose global minimum is still the constant solution;
+the last two put explicit anti-collapse terms in the loss, in the role
+that negatives play in InfoNCE.
+\end{essex}
+
+\begin{esspitfall}
+\begin{tight}
+  \item \emph{``Without negatives, representations collapse''} is true
+        of the loss $\norm{z_1-z_2}^2$ trained naively and false as a
+        general claim (BYOL, SimSiam, Barlow Twins, VICReg).
+        Conversely, having negatives does not rule out dimensional
+        collapse.
+  \item The contrastive loss itself is a poor guide to quality: a
+        lower InfoNCE loss is a tighter bound on the mutual
+        information between the views, and a larger mutual information
+        does not imply a better downstream accuracy.
+  \item Keep $h$, not $z$, for downstream tasks.
+  \item In MoCo the queued keys are not recomputed and carry no
+        gradient: each step computes only $B$ gradient-carrying
+        embeddings, against $2B$ in SimCLR
+        (\exr{contrastive-practice:exr:3}).
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{contrastive-practice:exr:1}: one NT-Xent term by hand,
+        and the limits of the loss as $\tau\to0$ and $\tau\to\infty$.
+  \item \exr{contrastive-practice:exr:2}: the alignment term as a
+        squared distance between unit vectors.
+  \item \exr{contrastive-practice:exr:3}: negatives and
+        gradient-carrying embeddings per step in SimCLR ($8190$
+        negatives for $B=4096$) and MoCo ($65\,536$).
+  \item \exr{contrastive-practice:exr:4}: the momentum encoder as an
+        exponential moving average and its time scale $-1/\log m$.
+  \item \exr{contrastive-practice:exr:5}: the Barlow Twins loss under
+        complete collapse ($d$) and at its minimum ($0$).
+\end{tight}
+\end{essexercises}

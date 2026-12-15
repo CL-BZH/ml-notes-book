@@ -144,8 +144,7 @@ a result easier to remember. Each item carries from zero to three stars
 (core, working knowledge, recognise, reference), and each box points to the
 number and page of the corresponding item of the book. The volume reads
 the book's `main.aux`, so build the book first. Its chapter files are in
-`book/essentials/`, one per chapter of the book. The Essentials of Chapters
-10 to 18 and 48 to 62 are still being written.
+`book/essentials/`, one per chapter of the book.
 
 A GitHub Actions workflow (`.github/workflows/build-book.yml`) builds the PDF
 on every push. Pushing a version tag (`git tag v1.1 && git push origin v1.1`)

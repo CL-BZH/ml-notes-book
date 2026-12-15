@@ -1,0 +1,448 @@
+% Essentials of the chapter "Case Study: Deep Kalman Filters"
+\esschapter{ch:deep-kalman-filters}{Case Study: Deep Kalman Filters}{A
+deep Kalman filter is a state-space model whose transition and
+observation distributions are neural networks; its posterior has no
+closed form and is approximated by an inference network trained with
+the model by maximizing the ELBO. The form of that network is read off
+the graph by d-separation: given $z_{t-1}$ the past drops out and the
+future remains, so the factor of $z_t$ needs $z_{t-1}$ and a backward
+summary of $x_{t:T}$. If the transition also depends on the past
+observations (autoregressive DKF), the posterior depends on the past
+too, and the inference network must change with it.}
+
+\esssection{State-space models}
+
+\begin{essdef}[3]{Linear-Gaussian state-space model, deep Kalman
+filter}{dkf:sec:ssm}
+A \emph{linear-Gaussian state-space model} with hidden states $z_t$,
+observations $x_t$ and known inputs $u_t$ is, for $t=1,\dots,T$,
+\[
+  z_t=Az_{t-1}+Bu_t+w_t,\quad w_t\sim\mathcal N(0,Q),\qquad
+  x_t=Cz_t+v_t,\quad v_t\sim\mathcal N(0,R),
+\]
+with $z_0$ fixed (or Gaussian) and the noises independent of each other
+and of $z_0$. Then $(z_{1:T},x_{1:T})$ is jointly Gaussian, and every
+conditional distribution of states given observations is Gaussian: the
+Kalman filter computes $p(z_t\mid x_{1:t})$, the
+Rauch--Tung--Striebel smoother $p(z_t\mid x_{1:T})$ with a backward
+pass. The \emph{deep Kalman filter} (DKF; Krishnan, Shalit and Sontag,
+2015) keeps the structure and replaces the linear maps by networks:
+\[
+  z_t\sim\mathcal N\bigl(\mu^z_\theta(z_{t-1},u_t),\
+  \diag\sigma^{z\,2}_\theta(z_{t-1},u_t)\bigr),\qquad
+  x_t\sim\mathcal N\bigl(\mu^x_\theta(z_t),\
+  \diag\sigma^{x\,2}_\theta(z_t)\bigr),
+\]
+from an initial state $z_0$ (fixed at $0$ or learned). Nonlinear
+networks destroy the Gaussianity of the posterior:
+$p_\theta(z_{1:T}\mid x_{1:T})$ has no closed form and is approximated
+by a distribution $q_\phi(z_{1:T}\mid x_{1:T})$ computed by an
+\emph{inference network}, as in a variational autoencoder.
+\end{essdef}
+
+\esssection{Reading independences from a graph}
+
+\begin{essdef}[3]{Bayesian network}{dkf:def:bn}
+A \emph{Bayesian network} is a directed acyclic graph whose nodes are
+random variables $\xi_1,\dots,\xi_N$, together with a joint
+distribution of the form
+\[
+  p(\xi_1,\dots,\xi_N)=\prod_{k=1}^N
+  p\bigl(\xi_k\mid\mathrm{pa}(\xi_k)\bigr),
+\]
+where $\mathrm{pa}(\xi_k)$ is the set of parents of $\xi_k$ in the
+graph.
+\end{essdef}
+
+\begin{essdef}[3]{d-separation}{dkf:def:dsep}
+In a Bayesian network, a \emph{path} between two nodes is a sequence of
+pairwise distinct nodes, each adjacent to the next, regardless of the
+direction of the edges. An intermediate node $B$ of a path, between its
+neighbours $A$ and $C$ on the path, is a \emph{chain} node
+($A\to B\to C$), a \emph{fork} node ($A\leftarrow B\to C$) or a
+\emph{collider} ($A\to B\leftarrow C$). Let $\mathcal A$, $\mathcal B$,
+$\mathcal S$ be three disjoint sets of nodes, $\mathcal S$ being the
+observed nodes. A path is \emph{blocked} by $\mathcal S$ if it has an
+intermediate node $B$ such that either $B$ is a chain or fork node and
+$B\in\mathcal S$, or $B$ is a collider and neither $B$ nor any of its
+descendants is in $\mathcal S$. Otherwise the path is \emph{active}.
+The sets $\mathcal A$ and $\mathcal B$ are \emph{d-separated} by
+$\mathcal S$ if every path between a node of $\mathcal A$ and a node of
+$\mathcal B$ is blocked.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[
+  v/.style={draw, circle, minimum size=7mm, inner sep=0pt, font=\small},
+  ar/.style={-{Stealth[length=1.8mm]}, thick}]
+  \node[v] (a1) at (0,0) {$A$}; \node[v] (b1) at (1.3,0) {$B$};
+  \node[v] (c1) at (2.6,0) {$C$};
+  \draw[ar] (a1) -- (b1); \draw[ar] (b1) -- (c1);
+  \node[font=\small, align=center] at (1.3,-0.9)
+    {chain\\[-1pt]{\scriptsize blocked if $B$ is observed}};
+  \node[v] (a2) at (4.2,0) {$A$}; \node[v] (b2) at (5.5,0.8) {$B$};
+  \node[v] (c2) at (6.8,0) {$C$};
+  \draw[ar] (b2) -- (a2); \draw[ar] (b2) -- (c2);
+  \node[font=\small, align=center] at (5.5,-0.9)
+    {fork\\[-1pt]{\scriptsize blocked if $B$ is observed}};
+  \node[v] (a3) at (8.4,0.8) {$A$}; \node[v] (b3) at (9.7,0) {$B$};
+  \node[v] (c3) at (11.0,0.8) {$C$};
+  \draw[ar] (a3) -- (b3); \draw[ar] (c3) -- (b3);
+  \node[font=\small, align=center] at (9.7,-0.9)
+    {collider\\[-1pt]{\scriptsize blocked unless $B$ or a}\\[-3pt]
+     {\scriptsize descendant is observed}};
+\end{tikzpicture}}{The three kinds of intermediate node on a path
+(book, Figure~\bk{dkf:fig:connections}).}
+
+\begin{essthm}[3]{Soundness of d-separation}{dkf:thm:dsep}
+If $\mathcal A$ and $\mathcal B$ are d-separated by $\mathcal S$ in a
+directed acyclic graph, then
+$\mathcal A\indep\mathcal B\mid\mathcal S$ in every distribution that
+factorizes over the graph as a Bayesian network. (Due to Pearl and his
+collaborators; used in the book without proof.)
+\esswords{information flows through a chain or a fork unless the middle
+node is known, and through a collider only if the collider, or
+something it causes, is known. Two variables are conditionally
+independent when every route between them is cut by one of these
+rules.}
+\end{essthm}
+
+\begin{essex}[2]{Screening off and explaining away}{dkf:sec:dseparation}
+\emph{Chain}: rain $\to$ wet grass $\to$ someone slips. Rain makes
+slipping more likely; once the wetness is known, rain tells nothing
+more. \emph{Fork}: fever $\leftarrow$ flu $\to$ cough. Fever and cough
+are correlated in the population but independent among patients known
+to have the flu. \emph{Collider}: rain $\to$ wet grass $\leftarrow$
+sprinkler. Rain and sprinkler are independent causes; once the grass is
+known to be wet, learning that it rained makes the sprinkler
+\emph{less} likely. Observing a common effect makes its causes
+dependent: this, and only this, is \emph{explaining away}.
+\end{essex}
+
+\esssection{The DKF as a Bayesian network and its posterior}
+
+\begin{essdef}[2]{Generative model of the DKF}{dkf:eq:generative}
+In the DKF each state $z_t$ has the parents $z_{t-1}$ and $u_t$, and
+each observation $x_t$ the single parent $z_t$. The inputs are known,
+not random: in the graph they are nodes that are always observed. The
+generative model is
+\[
+  p_\theta(x_{1:T},z_{1:T}\mid u_{1:T})=\prod_{t=1}^T
+  p_\theta(z_t\mid z_{t-1},u_t)\,p_\theta(x_t\mid z_t),
+\]
+where for $t=1$ the first factor is the distribution of the first state
+given the initial value $z_0$.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[scale=0.8, transform shape,
+  v/.style={draw, circle, minimum size=8.5mm, inner sep=0pt,
+    font=\small},
+  ob/.style={v, fill=gray!30},
+  ar/.style={-{Stealth[length=1.8mm]}, thick},
+  nw/.style={-{Stealth[length=1.8mm]}, thick, bookaccent}]
+  \node[v, dashed] (z0) at (0,0) {$z_0$};
+  \foreach \t in {1,2,3} {
+    \node[ob] (u\t) at (1.9*\t-0.9,1.3) {$u_{\t}$};
+    \node[v] (z\t) at (1.9*\t,0) {$z_{\t}$};
+    \node[ob] (x\t) at (1.9*\t,-1.4) {$x_{\t}$};
+    \draw[ar] (u\t) -- (z\t); \draw[ar] (z\t) -- (x\t);
+  }
+  \draw[ar] (z0) -- (z1); \draw[ar] (z1) -- (z2); \draw[ar] (z2) -- (z3);
+  \node at (2.85,-2.4) {\small DKF};
+  \begin{scope}[xshift=8.2cm]
+  \node[v, dashed] (z0) at (0,0) {$z_0$};
+  \node[ob, dashed] (x0) at (0,-1.4) {$x_0$};
+  \foreach \t in {1,2,3} {
+    \node[v] (z\t) at (1.9*\t,0) {$z_{\t}$};
+    \node[ob] (x\t) at (1.9*\t,-1.4) {$x_{\t}$};
+    \draw[ar] (z\t) -- (x\t);
+  }
+  \draw[ar] (z0) -- (z1); \draw[ar] (z1) -- (z2); \draw[ar] (z2) -- (z3);
+  \draw[nw] (x0) -- (z1); \draw[nw] (x1) -- (z2); \draw[nw] (x2) -- (z3);
+  \draw[nw, densely dashed, bookaccent!60]
+    (x1) .. controls +(1.4,-0.9) and +(-0.3,-1.5) .. (z3);
+  \node at (2.85,-2.4) {\small AR DKF};
+  \end{scope}
+\end{tikzpicture}}{Left: the DKF as a Bayesian network, three steps
+shown (book, Figure~\bk{dkf:fig:model}). Shaded nodes are observed: the
+inputs always, the observations when the posterior is computed; the
+dashed $z_0$ is a constant. Right: the autoregressive DKF (book,
+Figure~\bk{dkf:fig:ar}), without inputs; the transition into $z_t$
+depends on $x_{0:t-1}$, so an edge (blue) goes from every past
+observation to $z_t$. The edges from $x_{t-1}$ are solid, the one from
+$x_1$ to $z_3$ dashed; the start value $x_0$ is a constant.}
+
+\begin{essthm}[3]{Posterior of the DKF}{dkf:prop:posterior}
+In the DKF with observations $x_{1:T}$ and inputs $u_{1:T}$,
+\[
+  p_\theta(z_{1:T}\mid x_{1:T},u_{1:T})=\prod_{t=1}^T
+  p_\theta(z_t\mid z_{t-1},\ x_{t:T},\ u_{t:T}).
+\]
+The past states $z_{1:t-2}$, the past observations $x_{1:t-1}$ and the
+past inputs $u_{1:t-1}$ drop out; the future observations and the
+future inputs are not removed by the graph. They do matter: as a
+function of $z_t$,
+\[
+  p_\theta(z_t\mid z_{t-1},x_{t:T},u_{t:T})\ \propto\
+  p_\theta(z_t\mid z_{t-1},u_t)\,p_\theta(x_t\mid z_t)\,
+  p_\theta(x_{t+1:T}\mid z_t,u_{t+1:T}).
+\]
+\esswords{once the state at time $t-1$ is known, the past observations
+have nothing more to say about $z_t$: their information has been
+absorbed by $z_{t-1}$. The future observations still matter, because
+they were produced by states that $z_t$ influences. A future input
+matters by explaining away.}
+\end{essthm}
+
+\begin{essproof}[3]{Every path from the past is cut at
+$z_{t-1}$}{dkf:prop:posterior}
+Start from the product rule,
+$\prod_tp_\theta(z_t\mid z_{1:t-1},x_{1:T},u_{1:T})$, and show that
+$z_t$ is d-separated from
+$\{z_{1:t-2},x_{1:t-1},u_{1:t-1}\}$ by
+$\mathcal S=\{z_{t-1},x_{t:T},u_{t:T}\}$. Every $x_s$ and $u_s$ has the
+single neighbour $z_s$, so it cannot be an intermediate node: a path
+from the past runs through the latent chain and reaches $z_t$ through
+$z_{t-1}$, entered from $z_{t-2}$ (chain), $x_{t-1}$ (fork) or
+$u_{t-1}$ (chain). As $z_{t-1}\in\mathcal S$, it is blocked. The future
+is not removed: $z_t\to x_t$ is an edge; $z_t\to z_{t+1}\to x_{t+1}$ is
+a chain with unobserved middle node; $z_t\to z_{t+1}\leftarrow u_{t+1}$
+has a collider whose descendant $x_{t+1}$ is observed.
+\end{essproof}
+
+\begin{essdef}[3]{Structured inference model}{dkf:eq:q}
+Without inputs, the inference model is given the structure of the true
+posterior,
+\[
+  q_\phi(z_{1:T}\mid x_{1:T})=\prod_{t=1}^T
+  q_\phi(z_t\mid z_{t-1},x_{t:T}),
+\]
+so that its structure does not prevent the ELBO from being tight; the
+remaining restriction is the form of each factor. Mean-field inference
+networks, which ignore $z_{t-1}$, cannot represent the strong
+dependence between successive states of the posterior. Networks of this
+structured form (Krishnan, Shalit and Sontag, 2017) are called the
+\emph{deep Kalman smoother}.
+\end{essdef}
+
+\esssection{The inference network}
+
+\begin{essmethod}[3]{compute $q_\phi(z_t\mid z_{t-1},x_{t:T})
+=\mathcal N(\mu_t,\diag\sigma_t^2)$}
+\begin{steps}
+  \item \emph{Summarize the future.} A backward LSTM (flip, LSTM, flip)
+        computes in one pass $b_1,\dots,b_T$, with $b_t$ a function of
+        $x_{t:T}$.
+  \item \emph{Combine with the previous state.} A combiner merges
+        $z_{t-1}$ and $b_t$:
+        $h^{\mathrm{comb}}_t=\frac12\bigl(\tanh(Wz_{t-1}+c)+b_t\bigr)$
+        (Krishnan et al., 2017), or with weights $\alpha$, $1-\alpha$
+        and a linear output map. At $t=1$ the previous state is $z_0$,
+        which carries no information about the sequence: a separate
+        small weight $\alpha_{\mathrm{init}}$ (default $0.1$) lets the
+        first state be inferred mostly from the observations.
+  \item \emph{Encode and sample.} An MLP maps $h^{\mathrm{comb}}_t$ to
+        $(\mu_t,\log\sigma_t^2)$; draw
+        $\dot z_t=\mu_t+\sigma_t\odot\varepsilon_t$,
+        $\varepsilon_t\sim\mathcal N(0,I)$ (reparametrization). The
+        sample $\dot z_t$ is the previous state of step $t+1$.
+  \item The loop over $t$ is unavoidable (step $t$ needs the sample of
+        step $t-1$): the trajectory $\dot z_{1:T}$ is an ancestral
+        sample of $q_\phi$. The transition (at the sampled previous
+        states) and the decoder (at the samples) are then applied to
+        all time steps at once.
+\end{steps}
+\end{essmethod}
+
+\esssection{The ELBO and its estimator}
+
+\begin{essthm}[3]{ELBO of the DKF and its one-trajectory estimator}%
+{dkf:sec:elbo}
+For the DKF without inputs and the structured inference model, with
+$q_t$ the marginal of $z_t$ under $q_\phi$,
+\[
+  \mathrm{ELBO}(\theta,\phi)=\sum_{t=1}^T
+  \E_{q_t}\bigl[\log p_\theta(x_t\mid z_t)\bigr]
+  -\sum_{t=1}^T\E_{z_{t-1}\sim q_{t-1}}\Bigl[\mathrm{KL}\bigl(
+  q_\phi(\cdot\mid z_{t-1},x_{t:T})\,\Vert\,
+  p_\theta(\cdot\mid z_{t-1})\bigr)\Bigr]
+\]
+(the outer expectation is trivial for $t=1$). The marginals have no
+closed form, but one ancestral trajectory $\dot z_{1:T}$ of $q_\phi$,
+the one drawn by the forward pass, gives the unbiased estimator
+\[
+  \widehat{\mathrm{ELBO}}=\sum_{t=1}^T\log p_\theta(x_t\mid\dot z_t)
+  -\sum_{t=1}^T\mathrm{KL}\bigl(
+  q_\phi(\cdot\mid\dot z_{t-1},x_{t:T})\,\Vert\,
+  p_\theta(\cdot\mid\dot z_{t-1})\bigr).
+\]
+\esswords{a reconstruction term, minus the price paid at each step for
+moving the inferred state away from what the dynamics predict.}
+\end{essthm}
+
+\begin{essthm}[3]{KL between diagonal Gaussians}{dkf:prop:kl}
+For $q=\mathcal N(\mu_q,\diag\sigma_q^2)$ and
+$p=\mathcal N(\mu_p,\diag\sigma_p^2)$ on $\R^d$, where
+$\sigma_q^2=(\sigma_{q,1}^2,\dots,\sigma_{q,d}^2)$ is the vector of the
+variances of $q$, and likewise for $p$,
+\[
+  \mathrm{KL}(q\,\Vert\,p)=\frac12\sum_{j=1}^d\Bigl(
+  \log\frac{\sigma_{p,j}^2}{\sigma_{q,j}^2}
+  +\frac{\sigma_{q,j}^2+(\mu_{q,j}-\mu_{p,j})^2}{\sigma_{p,j}^2}
+  -1\Bigr).
+\]
+It vanishes if and only if $q=p$ (\exr{dkf:exr:4}).
+\end{essthm}
+
+\begin{essproof}[2]{Two Gaussian expectations}{dkf:prop:kl}
+Both densities are products over coordinates, so it suffices to treat
+$d=1$. With $z\sim q$: $\E_q[(z-\mu_q)^2]=\sigma_q^2$ and
+$\E_q[(z-\mu_p)^2]=\sigma_q^2+(\mu_q-\mu_p)^2$. Insert them in
+$\mathrm{KL}(q\Vert p)=\E_q[\log q(z)]-\E_q[\log p(z)]$.
+\end{essproof}
+
+\begin{essex}[2]{One KL term}{dkf:ex:kl}
+In one dimension, $q=\mathcal N(0.5,0.25)$ (standard deviation $0.5$)
+and $p=\mathcal N(0,1)$:
+$\mathrm{KL}(q\Vert p)=\frac12\bigl(\log4+(0.25+0.25)/1-1\bigr)
+=\frac12(1.3863-0.5)=0.4431$. The inference network pays this price for
+moving the state half a unit away from what the dynamics predict and
+for being four times more certain than they are. In the other order,
+$\mathrm{KL}(p\Vert q)=\frac12(-1.3863+4)=1.3069$: the divergence is
+not symmetric.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=0.6\textwidth, height=4.2cm, domain=-3.2:3.2,
+  samples=121, xlabel={$z$}, ymin=0, ymax=0.9, axis lines=left,
+  legend style={font=\scriptsize, at={(1.02,0.6)}, anchor=west},
+  tick label style={font=\scriptsize}]
+  \addplot[very thick, bookaccent]
+    {exp(-(x-0.5)^2/(2*0.25))/sqrt(2*pi*0.25)};
+  \addlegendentry{$q=\mathcal N(0.5,0.25)$}
+  \addplot[very thick, bookpitfall, dashed]
+    {exp(-x^2/2)/sqrt(2*pi)};
+  \addlegendentry{$p=\mathcal N(0,1)$}
+\end{axis}
+\end{tikzpicture}}{The two densities of Example~\bk{dkf:ex:kl}: the
+inferred factor $q$ (blue) and the transition $p$ (red, dashed).
+$\mathrm{KL}(q\Vert p)=0.4431$ and $\mathrm{KL}(p\Vert q)=1.3069$.}
+
+\begin{essmethod}[2]{train a DKF and forecast with it}
+\begin{steps}
+  \item Draw one trajectory per sequence of the mini-batch with the
+        inference network.
+  \item Evaluate $-\widehat{\mathrm{ELBO}}/T$: Gaussian log-densities
+        for the reconstruction, the closed-form KL at each step.
+  \item Backpropagate through the whole computation, the sampling steps
+        included thanks to the reparametrization, and update $\theta$
+        and $\phi$ together; the backward LSTM is trained by BPTT
+        through the inference loop.
+  \item \emph{Forecast}: infer $\dot z_{1:T}$, then draw
+        $\dot z_{T+1}\sim p_\theta(\cdot\mid\dot z_T)$, decode
+        $\hat x_{T+1}=\mu^x_\theta(\dot z_{T+1})$, and repeat. The
+        forecast depends on the observations only through $\dot z_T$.
+\end{steps}
+\end{essmethod}
+
+\esssection{The autoregressive DKF}
+
+\begin{essdef}[2]{Autoregressive DKF}{dkf:eq:ar}
+The \emph{AR DKF} gives the dynamics direct access to the history: its
+transition is $p_\theta(z_t\mid z_{t-1},x_{0:t-1})$, with a start value
+$x_0$ (zero or learned). A forward RNN run on the shifted sequence
+$(x_0,x_1,\dots,x_{T-1})$ outputs a summary $h_{t-1}$ of $x_{0:t-1}$,
+and an MLP maps $(z_{t-1},h_{t-1})$ to the mean and log-variance of the
+transition. The joint distribution is
+\[
+  p_\theta(x_{1:T},z_{1:T})=\prod_{t=1}^T
+  p_\theta(z_t\mid z_{t-1},x_{0:t-1})\,p_\theta(x_t\mid z_t).
+\]
+It is still a causal generative model: in the order
+$z_1,x_1,z_2,x_2,\dots$ each variable depends only on variables
+generated before it, so ancestral sampling works and the product is
+normalized.
+\end{essdef}
+
+\begin{essthm}[3]{Posterior of the AR DKF}{dkf:prop:ar-posterior}
+In the AR DKF,
+\[
+  p_\theta(z_{1:T}\mid x_{1:T})=\prod_{t=1}^T
+  p_\theta(z_t\mid z_{t-1},x_{1:T}),
+\]
+and the graph does not imply that
+$p_\theta(z_t\mid z_{t-1},x_{1:T})$ is independent of the past
+observations $x_{1:t-1}$. Indeed its first factor, as a function of
+$z_t$, is the transition $p_\theta(z_t\mid z_{t-1},x_{0:t-1})$, whose
+mean and variance are functions of the summary of $x_{0:t-1}$.
+\esswords{in the DKF the past observations influence $z_t$ only
+\emph{through} $z_{t-1}$, so knowing $z_{t-1}$ makes them redundant. In
+the AR DKF they influence $z_t$ \emph{directly} (the edge
+$x_{t-1}\to z_t$ has no intermediate node, and nothing can block it):
+the inference network for $z_t$ must see the past as well as the
+future.}
+\end{essthm}
+
+\begin{essex}[2]{Three inference networks, and what the experiments
+show}{dkf:sec:ar}
+Three variants share the AR DKF generative model. \emph{AR DKF}:
+$q_\phi(z_t\mid z_{t-1},x_{t:T})$, a backward LSTM; it ignores
+$x_{1:t-1}$ and cannot represent the posterior of its own generative
+model, even with unlimited capacity. \emph{FAR DKF}:
+$q_\phi(z_t\mid z_{t-1},x_{1:T})$, the backward LSTM and a second
+forward LSTM. \emph{BAR DKF}: the same conditional with one
+bidirectional LSTM. On sine waves the AR DKF forecasts far better than
+the DKF: prediction mean squared error $0.876$ (DKF) against $0.0052$
+(AR DKF) at frequency $1$, and $0.571$ against $0.0094$ at frequency
+$2$; always predicting $0$ gives $0.5$ for a unit sine. On windows of
+the Lorenz attractor, over four runs per model, the AR, FAR and BAR DKF
+reconstruct equally well, none forecasts consistently better, and their
+estimated ELBO gaps are the same.
+\end{essex}
+
+\begin{esspitfall}
+\begin{tight}
+  \item A missing d-separation is read as ``dependent in general'': the
+        graph alone does not guarantee the independence. It says
+        nothing about a particular family of distributions or
+        particular parameters; where a dependence is claimed, read it
+        from the formula of the conditional distribution.
+  \item With inputs, the inference factor of $z_t$ cannot ignore the
+        future inputs: $z_t\to z_{t+1}\leftarrow u_{t+1}$ is active,
+        because the descendant $x_{t+1}$ of the collider is observed
+        (\exr{dkf:exr:3}).
+  \item Changing the generative model changes its posterior, and
+        therefore the inference network it needs.
+  \item A structural argument says what an inference network
+        \emph{cannot} do, not how much the restriction costs in
+        practice: the advantage expected for the FAR and BAR DKF is not
+        visible in the experiments.
+  \item The vanilla DKF reconstructs well but may forecast poorly (on
+        the sine waves, worse than the constant prediction $0$):
+        nothing in training forces $z_t$ to carry what is needed to
+        continue the signal far ahead.
+  \item The AR DKF forecasts by feeding its own forecasts to the
+        forward RNN: exposure bias applies.
+  \item The repository's training loss drops the factors $\frac12$ and
+        the constants: for $\beta=1$ it is
+        $-2\,\widehat{\mathrm{ELBO}}/T$ up to a constant, with the same
+        minimizers and doubled gradients; $\beta\neq1$ weights the KL
+        term as in the $\beta$-VAE.
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{dkf:exr:1}: three d-separation questions in the DKF
+        (chain, fork, and a child of a non-collider).
+  \item \exr{dkf:exr:2}: recovering the generative factorization from
+        the product rule by d-separation.
+  \item \exr{dkf:exr:3}: why future inputs matter (explaining away,
+        with the heater example).
+  \item \exr{dkf:exr:4}: both KL divergences of the example, and
+        $\mathrm{KL}=0$ only if $q=p$ (from $\log r\le r-1$).
+  \item \exr{dkf:exr:5}: the same independence holds in the DKF and
+        fails in the AR DKF (the edge $x_{t-2}\to z_t$).
+  \item \exr{dkf:exr:6}: the recurrent networks of the AR, FAR and BAR
+        DKF: direction, input, summary, generative or inference.
+\end{tight}
+\end{essexercises}

@@ -1,0 +1,272 @@
+% Essentials of "Structured Prediction, Hidden Markov Models and the
+% Viterbi Algorithm"
+\begingroup\emergencystretch=3em
+\esschapter{ch:hmm-viterbi}{Structured Prediction, Hidden Markov Models
+and the Viterbi Algorithm}{Structured prediction chooses among
+exponentially many outputs, so it needs a score that decomposes over
+small parts and an algorithm that exploits the decomposition. A hidden
+Markov model is a Markov chain of tags emitting one word each,
+estimated by counting on tagged data. The Viterbi recursion finds the
+most probable tag sequence exactly in $O(TK^2)$; replacing the maximum
+by a sum gives the probability of the words, and with the backward
+recursion the posterior marginals. Everything is computed in log
+space.}
+\endgroup
+
+\esssection{Structured prediction}
+
+\begin{essdef}[3]{Structured prediction}{hmm-viterbi:sec:structured}
+In \emph{structured prediction} the output is an object with parts
+that constrain each other: a sequence of tags, a parse tree, a
+segmentation, a translation. A tag sequence for $T$ words with $K$
+tags has $K^T$ candidates ($45^{20}\approx10^{33}$ for a 20-word
+sentence and the 45 Penn Treebank tags). A structured predictor needs
+a \emph{score} for every candidate $y$ given the input $x$, typically
+$p(y\mid x)$ or $p(x,y)$, that decomposes over small parts of $y$; a
+\emph{search} (inference, decoding) procedure that finds
+$\arg\max_yp(y\mid x)$ without enumerating; and a \emph{learning}
+procedure, which usually needs sums over all candidates as well. For
+chains, the parts are neighbouring pairs, and search and summation are
+done by dynamic programming.
+\end{essdef}
+
+\esssection{Hidden Markov models}
+
+\begin{essdef}[3]{Hidden Markov model}{hmm-viterbi:def:hmm}
+A hidden Markov model (HMM) with states (tags) $\{1,\dots,K\}$ and
+observations (words) in a vocabulary defines the joint distribution of
+a tag sequence $y_{1:T}$ and a word sequence $x_{1:T}$
+\[
+  p(x_{1:T},y_{1:T})=\pi_{y_1}B_{y_1}(x_1)
+  \prod_{t=2}^TA_{y_{t-1}y_t}B_{y_t}(x_t),
+\]
+with initial probabilities $\pi_k$, transition probabilities
+$A_{kl}=p(y_t=l\mid y_{t-1}=k)$ and emission probabilities
+$B_k(x)=p(x_t=x\mid y_t=k)$; $\pi$, each row of $A$ and each $B_k$ are
+probability distributions.
+\esswords{the tags form a Markov chain (a bigram model of tags) and
+each word depends only on its own tag. The model is \emph{generative}:
+it describes how the words are produced, and tagging uses Bayes' rule,
+$p(y\mid x)=p(x,y)/p(x)$.}
+\end{essdef}
+
+\begin{essmethod}[2]{estimate an HMM from a tagged corpus}
+\begin{steps}
+  \item Count:
+        \[
+          \hat A_{kl}=\frac{\#(k\to l)}{\#(k\to\cdot)},\qquad
+          \hat B_k(x)=\frac{\#(k\text{ emits }x)}{\#(k)},\qquad
+          \hat\pi_k=\frac{\#(\text{sentences starting with }k)}
+          {\#(\text{sentences})}.
+        \]
+        These maximize the likelihood, by the argument of the count
+        estimate of the bigram model.
+  \item Smooth the counts for unseen events.
+  \item Baum--Welch (an instance of EM) is needed only when the tags
+        are \emph{not} observed in the training data.
+\end{steps}
+\end{essmethod}
+
+\esssection{The Viterbi algorithm}
+
+\begin{essthm}[3]{Viterbi recursion}{hmm-viterbi:thm:viterbi}
+In an HMM, for given words $x_{1:T}$, let
+$\delta_t(k)=\max_{y_{1:t-1}}p(x_{1:t},\,y_{1:t-1},\,y_t=k)$ be the
+probability of the best tag sequence for the first $t$ words that ends
+with tag $k$ (jointly with those words). Then
+$\delta_1(k)=\pi_kB_k(x_1)$ and, for $t\ge2$,
+\[
+  \delta_t(k)=\Bigl(\max_j\delta_{t-1}(j)\,A_{jk}\Bigr)B_k(x_t),\qquad
+  \mathrm{bp}_t(k)=\arg\max_j\delta_{t-1}(j)\,A_{jk},
+\]
+where the \emph{back-pointer} $\mathrm{bp}_t(k)$ is a best predecessor
+of the tag $k$ at time $t$ (any one in case of a tie). Moreover
+$\max_yp(x_{1:T},y)=\max_k\delta_T(k)$, and a maximizing sequence is
+obtained by backtracking: $y_T^*=\arg\max_k\delta_T(k)$ and
+$y_{t-1}^*=\mathrm{bp}_t(y_t^*)$ for $t=T,\dots,2$.
+\esswords{optimal substructure: the best path to $(t,k)$ extends one of
+the best paths to $(t-1,j)$, so only the $K$ values
+$\delta_{t-1}(\cdot)$ are kept, not the $K^{t-1}$ paths. Cost:
+$O(TK^2)$ time and $O(TK)$ memory, instead of $O(TK^T)$.}
+\end{essthm}
+
+\begin{essproof}[3]{Take the last factor out of the
+maximum}{hmm-viterbi:thm:viterbi}
+By the factorization,
+$p(x_{1:t},y_{1:t})=p(x_{1:t-1},y_{1:t-1})\,A_{y_{t-1}y_t}B_{y_t}(x_t)$.
+Fix $y_t=k$ and split the maximum over $y_{1:t-1}$ into a maximum over
+$y_{t-1}=j$ and over $y_{1:t-2}$. The factor $A_{jk}B_k(x_t)$ does not
+depend on $y_{1:t-2}$ and is non-negative, so it comes out of the inner
+maximum, which is $\delta_{t-1}(j)$. For backtracking, by induction the
+prefix $y^*_{1:t}$ attains $\delta_t(y_t^*)$.
+\end{essproof}
+
+\begin{essex}[3]{I saw her duck}{hmm-viterbi:ex:duck}
+Tags P (pronoun), V (verb), D (determiner), N (noun);
+$\pi=(0.7,0.05,0.15,0.1)$; transitions (row: from, column: to, order
+P, V, D, N) and non-zero emissions
+\[
+  A=\begin{bmatrix}0.05&0.8&0.05&0.1\\0.4&0.05&0.35&0.2\\
+  0&0&0&1\\0.1&0.6&0.1&0.2\end{bmatrix},\qquad
+  \begin{aligned}
+  &B_{\mathrm P}(\text{I})=0.4,\ B_{\mathrm V}(\text{saw})=0.1,\
+   B_{\mathrm N}(\text{saw})=0.05,\\
+  &B_{\mathrm P}(\text{her})=0.3,\ B_{\mathrm D}(\text{her})=0.25,\\
+  &B_{\mathrm V}(\text{duck})=0.03,\ B_{\mathrm N}(\text{duck})=0.04.
+  \end{aligned}
+\]
+The recursion gives $\delta_1(\mathrm P)=0.28$;
+$\delta_2(\mathrm V)=0.0224$, $\delta_2(\mathrm N)=0.0014$;
+$\delta_3(\mathrm P)=0.002688$, $\delta_3(\mathrm D)=0.00196$ (both
+from V); $\delta_4(\mathrm V)=6.45\cdot10^{-5}$ (from P),
+$\delta_4(\mathrm N)=7.84\cdot10^{-5}$ (from D). Backtracking:
+\emph{I/P saw/V her/D duck/N}, with $p(x,y^*)=7.84\times10^{-5}$.
+\emph{Greedy tagging fails}: choosing each tag as the best continuation
+of the previous choice picks P for ``her''
+($0.4\times0.3=0.12>0.35\times0.25=0.0875$) and then V for ``duck'',
+with probability $6.45\times10^{-5}$. At $t=3$ the pronoun is ahead,
+but the determiner leads to a better completion.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}[scale=0.85, transform shape,
+  c/.style={draw, rounded corners=2pt, minimum width=17mm,
+    minimum height=7mm, font=\scriptsize, align=center},
+  zc/.style={c, draw=gray!40, text=gray!60},
+  ar/.style={-{Stealth[length=1.6mm]}, gray!60},
+  best/.style={-{Stealth[length=2mm]}, very thick, bookpitfall}]
+  \foreach \w [count=\t] in {I,saw,her,duck}
+    \node[font=\small] at (2.7*\t,-0.2) {``\w''};
+  \foreach \k [count=\r] in {P,V,D,N}
+    \node[font=\small] at (1.0,-0.9*\r) {\k};
+  \node[c, fill=bookaccent!12] (P1) at (2.7,-0.9) {$0.28$};
+  \node[zc] (V1) at (2.7,-1.8) {$0$};
+  \node[zc] (D1) at (2.7,-2.7) {$0$};
+  \node[zc] (N1) at (2.7,-3.6) {$0$};
+  \node[zc] (P2) at (5.4,-0.9) {$0$};
+  \node[c, fill=bookaccent!12] (V2) at (5.4,-1.8) {$0.0224$};
+  \node[zc] (D2) at (5.4,-2.7) {$0$};
+  \node[c, fill=bookaccent!12] (N2) at (5.4,-3.6) {$0.0014$};
+  \node[c, fill=bookaccent!12] (P3) at (8.1,-0.9) {$0.002688$};
+  \node[zc] (V3) at (8.1,-1.8) {$0$};
+  \node[c, fill=bookaccent!12] (D3) at (8.1,-2.7) {$0.00196$};
+  \node[zc] (N3) at (8.1,-3.6) {$0$};
+  \node[zc] (P4) at (10.8,-0.9) {$0$};
+  \node[c, fill=bookaccent!12] (V4) at (10.8,-1.8)
+    {$6.45\cdot10^{-5}$};
+  \node[zc] (D4) at (10.8,-2.7) {$0$};
+  \node[c, fill=bookexample!25] (N4) at (10.8,-3.6)
+    {$7.84\cdot10^{-5}$};
+  \draw[ar] (P1) -- (N2); \draw[ar] (V2) -- (P3); \draw[ar] (P3) -- (V4);
+  \draw[best] (P1) -- (V2); \draw[best] (V2) -- (D3);
+  \draw[best] (D3) -- (N4);
+\end{tikzpicture}}{The trellis of Example~\bk{hmm-viterbi:ex:duck}
+(book, Figure~\bk{hmm-viterbi:fig:trellis}): $\delta_t(k)$ in each
+cell, the back-pointers of the non-zero cells as arrows. The best path
+(red) goes through $\delta_3(\mathrm D)$, which is smaller than
+$\delta_3(\mathrm P)$ at time $3$.}
+
+\esssection{The forward algorithm and posterior marginals}
+
+\begin{essthm}[3]{Forward recursion}{hmm-viterbi:sec:forward}
+In an HMM, let $\alpha_t(k)=p(x_{1:t},y_t=k)$. Then
+\[
+  \alpha_1(k)=\pi_kB_k(x_1),\qquad
+  \alpha_t(k)=\Bigl(\sum_j\alpha_{t-1}(j)A_{jk}\Bigr)B_k(x_t),\qquad
+  p(x_{1:T})=\sum_k\alpha_T(k).
+\]
+\esswords{the Viterbi recursion with the sum in place of the maximum:
+the same argument, with the distributivity of the product over the sum
+instead of over the maximum.}
+\end{essthm}
+
+\begin{essthm}[3]{Backward recursion and posterior marginals}%
+{hmm-viterbi:prop:backward}
+In an HMM, let
+$\beta_t(k)=\sum_{y_{t+1:T}}\prod_{s=t+1}^TA_{y_{s-1}y_s}B_{y_s}(x_s)$
+with $y_t=k$, and $\beta_T(k)=1$. For $t=1,\dots,T$ and every tag $k$:
+\begin{tight}
+  \item $\beta_t(k)=\sum_lA_{kl}B_l(x_{t+1})\,\beta_{t+1}(l)$ for
+        $t<T$;
+  \item $p(x_{1:T},y_t=k)=\alpha_t(k)\,\beta_t(k)$, so that, when
+        $p(x_{1:T})>0$, the \emph{posterior marginals} are
+        $p(y_t=k\mid x_{1:T})=\alpha_t(k)\,\beta_t(k)/p(x_{1:T})$;
+  \item $\beta_t(k)=p(x_{t+1:T}\mid y_t=k)$ whenever $p(y_t=k)>0$.
+\end{tight}
+\esswords{with $y_t=k$ fixed, the joint probability splits into a
+group of factors depending on $y_{1:t-1}$ only and a group depending on
+$y_{t+1:T}$ only: the sum over all other tags is the product of the two
+sums.}
+\end{essthm}
+
+\begin{essex}[2]{Viterbi against posterior decoding}%
+{hmm-viterbi:sec:forward}
+In the example ``I saw her duck'',
+$\alpha_3(\mathrm P)=0.00273$, $\alpha_3(\mathrm D)=0.001995$,
+$\alpha_4(\mathrm V)=6.552\times10^{-5}$,
+$\alpha_4(\mathrm N)=9.072\times10^{-5}$ and
+$p(x_{1:4})=1.5624\times10^{-4}$. The Viterbi sequence has posterior
+probability $7.84/15.624=0.502$: half of the mass is spread over other
+taggings. The posterior marginal of D at $t=3$ is $0.511$, that of N at
+$t=4$ is $0.581$. \emph{Posterior decoding} (the most probable tag at
+each position separately) maximizes the expected number of correct
+tags; Viterbi maximizes the probability that the whole sequence is
+correct.
+\end{essex}
+
+\esssection{Log space and implementation}
+
+\begin{essmethod}[3]{run Viterbi and forward in log space}
+\begin{steps}
+  \item The $\delta_t(k)$ shrink geometrically with $t$ and underflow
+        for sentences of a few hundred words. The logarithm is
+        increasing, so run
+        $\log\delta_t(k)=\max_j\bigl(\log\delta_{t-1}(j)+\log A_{jk}
+        \bigr)+\log B_k(x_t)$: the same maximizers and back-pointers.
+  \item For the forward algorithm, compute the logarithm of a sum by
+        log-sum-exp, $\log\sum_je^{a_j}=m+\log\sum_je^{a_j-m}$ with
+        $m=\max_ja_j$.
+  \item Vectorize: \texttt{scores[j, k] = delta[j] + log\_A[j, k]},
+        then \texttt{argmax}/\texttt{max} over axis $0$ (Viterbi) or
+        \texttt{logsumexp} over axis $0$ (forward); add
+        \texttt{log\_B[t]}.
+  \item Backtrack from \texttt{argmax(delta)} through the stored
+        back-pointers. Check against brute-force enumeration on a
+        small example ($4^4=256$ sequences here).
+\end{steps}
+\end{essmethod}
+
+\begin{esspitfall}
+\begin{tight}
+  \item Greedy tagging commits early; Viterbi keeps the best path to
+        \emph{every} tag.
+  \item $\delta_t(k)$ is a joint probability with the words, not a
+        conditional one; maximizing $p(x,y)$ and $p(y\mid x)$ over $y$
+        is the same since $p(x)$ does not depend on $y$.
+  \item Viterbi and posterior decoding can disagree, and posterior
+        decoding can even produce a sequence of probability $0$ (three
+        tags, a zero transition, uninformative emissions:
+        \exr{hmm-viterbi:exr:4}).
+  \item A hand-written log-sum-exp must treat the case where all the
+        terms are $-\infty$ (zero probabilities): the shift $m$ is
+        then $-\infty$ and $a_j-m$ is undefined.
+        \texttt{scipy.special.logsumexp} handles it.
+  \item With a decreasing function in place of the logarithm, maxima
+        become minima: with $-\log$, Viterbi is a shortest-path
+        computation (\exr{hmm-viterbi:exr:5}).
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{hmm-viterbi:exr:1}: operation counts, $TK^2=40\,500$
+        against about $4.5\times10^{34}$ for enumeration.
+  \item \exr{hmm-viterbi:exr:2}: the forward recursion on the example
+        and the posterior probability $0.502$.
+  \item \exr{hmm-viterbi:exr:3}: estimating $\pi$, $A$, $B_{\mathrm N}$
+        by counting on three tagged sentences.
+  \item \exr{hmm-viterbi:exr:4}: posterior decoding can output an
+        impossible sequence (a three-tag construction).
+  \item \exr{hmm-viterbi:exr:5}: why the recursion survives the
+        logarithm, and not a decreasing function.
+\end{tight}
+\end{essexercises}

@@ -1,0 +1,260 @@
+% Essentials of the chapter "Word Embeddings"
+\esschapter{ch:word-embeddings}{Word Embeddings}{Word embeddings are
+vectors learned from raw text through a pretext task, so that words
+with similar contexts are close. Word2vec predicts context from centre
+(skip-gram) or centre from averaged context (CBOW), with an input and
+an output vector per word and a softmax that is never computed in full;
+GloVe fits log co-occurrence counts by weighted least squares; fastText
+sums vectors of character $n$-grams. Analogy accuracies are measured
+with the query words excluded. These embeddings are static, one vector
+per word type; contextual ones give one vector per occurrence.}
+
+\esssection{The distributional hypothesis}
+
+\begin{essdef}[3]{Word embedding, pretext task}%
+{word-embeddings:sec:distributional}
+The \emph{distributional hypothesis} (Harris, 1954) states that words
+occurring in similar contexts tend to have similar meanings. A
+\emph{word embedding} is a map $w\mapsto v_w\in\R^d$, with $d$ of a few
+hundred, learned so that words with similar contexts get nearby
+vectors. Similarity is measured by the cosine,
+$\cos(v_a,v_b)=v_a^\top v_b/(\norm{v_a}\,\norm{v_b})$. The vectors are
+learned through a \emph{pretext task}, predicting words from their
+neighbours; the predictions are discarded after training and only the
+vectors are kept (self-supervised learning: the supervision comes from
+the order of words in raw text).
+\end{essdef}
+
+\esssection{Word2vec}
+
+\begin{essdef}[3]{Skip-gram and CBOW}{word-embeddings:sec:word2vec}
+Word2vec (Mikolov et al., 2013) has two matrices over the vocabulary
+$\mathcal V$: input vectors $v_w$ (rows of
+$V_{\mathrm{in}}\in\R^{|\mathcal V|\times d}$) and output vectors $u_w$
+(rows of $U\in\R^{|\mathcal V|\times d}$). A text $w_1,\dots,w_N$ and a
+window size $m$ define the training pairs: each \emph{centre} word
+$w_t$ with each \emph{context} word $w_{t+r}$, $1\le\abs r\le m$,
+$1\le t+r\le N$. \emph{Skip-gram} predicts each context word from the
+centre word:
+\[
+  p(c\mid w)=\frac{\exp(u_c^\top v_w)}
+  {\sum_{c'\in\mathcal V}\exp(u_{c'}^\top v_w)},\qquad
+  \mathcal L=-\sum_{t=1}^N\
+  \sum_{\substack{1\le\abs r\le m\\1\le t+r\le N}}
+  \log p(w_{t+r}\mid w_t).
+\]
+The logits are the dot products $z=Uv_w$: the model is
+\emph{log-bilinear}, a neural bigram model without hidden nonlinearity
+and without biases, the next word being replaced by any word of the
+window. \emph{CBOW} (continuous bag of words) predicts the centre word
+from the average of the input vectors of its context,
+$\bar v_t=\frac1{2m}\sum_{1\le\abs r\le m}v_{w_{t+r}}$ (near the ends
+of the text, the average is over the positions that exist):
+$p(w_t\mid\text{context})=\softmax(U\bar v_t)_{w_t}$. The order of the
+context words is lost.
+\end{essdef}
+
+\begin{essthm}[2]{Gradients of skip-gram}{word-embeddings:sec:word2vec}
+For one skip-gram pair $(w,c)$ with loss $\ell=-\log p(c\mid w)$, and
+$\bbone[c'=c]$ equal to $1$ if $c'=c$ and $0$ otherwise,
+\[
+  \nabla_{v_w}\ell=\sum_{c'}p(c'\mid w)\,u_{c'}-u_c,\qquad
+  \nabla_{u_{c'}}\ell=\bigl(p(c'\mid w)-\bbone[c'=c]\bigr)v_w.
+\]
+\esswords{the centre vector moves towards the output vector of the
+observed context and away from the model's average output vector; the
+observed context's output vector moves towards $v_w$, every other
+output vector away from it.}
+\end{essthm}
+
+\begin{essthm}[2]{Cost of the softmax, and what word2vec does instead}%
+{word-embeddings:sec:word2vec}
+Each skip-gram pair costs $O(d)$ for the lookup and
+$O(d\,|\mathcal V|)$ for the logits and the normalization. Word2vec
+never computes the full softmax: it uses a hierarchical softmax,
+$O(d\log|\mathcal V|)$ per pair, or negative sampling, $O(dk)$ per pair
+with $k$ negative samples (typically $5$ to $20$). Two further details:
+\emph{subsampling} (each occurrence of $w$ is dropped with probability
+$1-\sqrt{s/\operatorname{freq}(w)}$ when this is positive, with
+$\operatorname{freq}(w)$ the relative frequency of $w$ and $s$ around
+$10^{-5}$), and a window size drawn at random between $1$ and $m$ for
+each centre word, which gives nearby words more weight.
+\end{essthm}
+
+\esssection{GloVe}
+
+\begin{essdef}[2]{GloVe objective}{word-embeddings:sec:glove}
+Let $X_{ij}$ be the number of times word $j$ occurs in the window of
+word $i$ over the corpus (each occurrence weighted by
+$1/\text{distance}$). Each word $i$ has a vector $g_i\in\R^d$ and a
+bias $b_i$ as a centre word, and a second vector $\tilde g_i$ and bias
+$\tilde b_i$ as a context word. GloVe (Pennington, Socher and Manning,
+2014) minimizes
+\[
+  J=\sum_{i,j:\,X_{ij}>0}f(X_{ij})\,\bigl(g_i^\top\tilde g_j+b_i
+  +\tilde b_j-\log X_{ij}\bigr)^2,\qquad
+  f(x)=\begin{cases}(x/x_{\max})^{3/4}&x<x_{\max},\\
+  1&x\ge x_{\max},\end{cases}
+\]
+with $x_{\max}=100$ in the paper: a weighted least-squares fit of the
+log-counts by a low-rank matrix plus biases. The sum runs over the
+non-zero counts only. The weight $f$ gives little weight to rare, noisy
+co-occurrences and caps the weight of very frequent pairs at $1$. The
+published vectors are $g_i+\tilde g_i$. GloVe has no softmax.
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=0.55\textwidth, height=4.2cm, xmin=0, xmax=200,
+  ymin=0, ymax=1.15, xlabel={co-occurrence count $x$},
+  ylabel={$f(x)$}, tick label style={font=\scriptsize},
+  grid=major, grid style={gray!20}]
+  \addplot[very thick, bookaccent, domain=0:100, samples=101]
+    {(x/100)^0.75};
+  \addplot[very thick, bookaccent, domain=100:200, samples=2] {1};
+  \addplot[only marks, mark=*, bookpitfall]
+    coordinates {(1,0.0316) (10,0.178) (100,1)};
+\end{axis}
+\end{tikzpicture}}{The GloVe weight $f(x)=(x/100)^{3/4}$ for $x<100$
+and $1$ beyond. The red dots are $f(1)=0.0316$, $f(10)=0.178$ and
+$f(100)=1$ (\exr{word-embeddings:exr:3}).}
+
+\esssection{fastText: subword vectors}
+
+\begin{essdef}[2]{fastText}{word-embeddings:sec:fasttext}
+FastText (Bojanowski et al., 2017) represents a word by its character
+$n$-grams. The word is wrapped in boundary symbols, \texttt{<apple>},
+and all its $n$-grams with $3\le n\le6$ are extracted, plus the whole
+word as a special sequence; for $n=3$: \texttt{<ap}, \texttt{app},
+\texttt{ppl}, \texttt{ple}, \texttt{le>}. The vector of the word is the
+sum of the vectors of its $n$-grams, trained with the skip-gram
+objective and negative sampling. An unseen word still has $n$-grams,
+hence a vector; words sharing a stem or a suffix share parameters. The
+boundary symbols distinguish the trigram \texttt{her} inside ``where''
+from the word \texttt{<her>}. The $n$-grams are hashed into a fixed
+number of buckets (two million by default), so two $n$-grams may share
+a vector.
+\end{essdef}
+
+\esssection{Analogies and similarity}
+
+\begin{essmethod}[3]{answer ``$a$ is to $b$ as $c$ is to ?''}
+\begin{steps}
+  \item Form the query vector $v_b-v_a+v_c$.
+  \item Return the word of largest cosine with it,
+        \emph{excluding the three query words}:
+        \[
+          \hat d=\operatorname*{arg\,max}_{x\in\mathcal V
+          \setminus\{a,b,c\}}\cos\bigl(v_x,\ v_b-v_a+v_c\bigr).
+        \]
+  \item With \texttt{gensim}:
+        \texttt{kv.most\_similar(positive=[b, c], negative=[a])},
+        which applies the exclusion.
+\end{steps}
+\end{essmethod}
+
+\begin{essex}[3]{Excluding the query words}{word-embeddings:ex:analogy}
+Take man $=(1,0.3,0.2)$, woman $=(1,-0.3,0.2)$, king $=(3,0.4,1)$,
+queen $=(2.6,-0.3,1.6)$, prince $=(2.8,0.5,0.6)$. Then
+$q=v_{\text{king}}-v_{\text{man}}+v_{\text{woman}}=(3,-0.2,1)$, and the
+cosines with $q$ are $0.9822$ for king, $0.9733$ for queen, $0.9679$
+for woman, $0.9663$ for prince and $0.9322$ for man. Over the whole
+vocabulary the answer is ``king''; with the query words excluded it is
+``queen''.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[xbar, width=0.62\textwidth, height=4.4cm, bar width=8pt,
+  xmin=0.92, xmax=0.995, xlabel={cosine with $q$},
+  symbolic y coords={man,prince,woman,queen,king},
+  ytick={man,prince,woman,queen,king}, bar shift=0pt,
+  enlarge y limits=0.15,
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={
+    /pgf/number format/.cd, fixed, precision=4},
+  tick label style={font=\scriptsize}]
+  \addplot[fill=gray!40, draw=gray] coordinates {
+    (0.9322,man) (0.9679,woman) (0.9822,king)};
+  \addplot[fill=bookaccent!50, draw=bookaccent] coordinates {
+    (0.9663,prince) (0.9733,queen)};
+\end{axis}
+\end{tikzpicture}}{The cosines of
+Example~\bk{word-embeddings:ex:analogy} with the query vector $q$. Grey:
+the three query words, excluded from the search; blue: the candidates.
+The largest cosine overall is that of ``king'', the largest among the
+candidates that of ``queen''.}
+
+\esssection{Static and contextual embeddings; storage}
+
+\begin{essdef}[2]{Static and contextual embeddings}%
+{word-embeddings:sec:contextual}
+Word2vec, GloVe and fastText are \emph{static}: one vector per word
+type, whatever the sentence (``bank'' gets a single vector, an average
+of its uses); the vectors are rows of a parameter matrix.
+\emph{Contextual} embeddings are computed for each occurrence by a deep
+network that reads the whole sentence: ELMo (hidden states of a
+two-layer bidirectional LSTM language model, combined with learned
+task-specific weights), BERT (hidden states of a transformer encoder
+trained to predict masked words, over subword units). They are
+activations, and depend on the sentence.
+\end{essdef}
+
+\begin{essmethod}[2]{store and load embeddings}
+\begin{steps}
+  \item Store two objects: a mapping from words to indices, and one
+        matrix with a row per index. One matrix keeps the vectors
+        contiguous, lets a batch be looked up with one indexing
+        operation, and is a single trainable parameter.
+  \item In PyTorch: \texttt{nn.Embedding(num\_words, d)}. The backward
+        pass of a lookup adds the gradient of each looked-up vector to
+        its row and leaves the other rows untouched (a sparse
+        gradient).
+  \item Pretrained vectors:
+        \texttt{nn.Embedding.from\_pretrained(tensor, freeze=True)};
+        with \texttt{gensim}, \texttt{KeyedVectors}.
+\end{steps}
+\end{essmethod}
+
+\begin{esspitfall}
+\begin{tight}
+  \item \emph{The query words are excluded} in the analogy evaluation.
+        The offset $v_c-v_a$ is often small compared with the vectors,
+        so the unrestricted nearest neighbour of $v_b-v_a+v_c$ is very
+        often $b$ itself, whatever the analogy
+        (\exr{word-embeddings:exr:5}). An analogy shows that the
+        expected answer is the nearest \emph{other} word, which is
+        weaker than ``the vector arithmetic produces queen''.
+  \item \emph{Two vectors per word, with different roles}: $v_w$
+        describes $w$ as a centre, $u_w$ as a context. Similar words
+        have similar input vectors, while a large $u_c^\top v_w$ means
+        that $c$ is likely \emph{near} $w$ (``coffee'' and ``cup'' as
+        much as ``coffee'' and ``tea'').
+  \item GloVe has no softmax: neither hierarchical softmax nor
+        negative sampling plays any role in it. Its sum excludes the
+        pairs with $X_{ij}=0$; including them with $\log(X_{ij}+1)$
+        and weight $1$ would let the never-co-occurring pairs dominate
+        and make a pass cost $O(|\mathcal V|^2)$.
+  \item \emph{spaCy's small models have no word vectors}:
+        \texttt{en\_core\_web\_sm} returns context-sensitive tagger
+        features, not word embeddings, and similarities computed from
+        them are unreliable. Static vectors come with the
+        \texttt{md} and \texttt{lg} pipelines; check
+        \texttt{nlp.vocab.vectors.shape[0]} ($0$ for the small one).
+\end{tight}
+\end{esspitfall}
+
+\begin{essexercises}
+\begin{tight}
+  \item \exr{word-embeddings:exr:1}: the skip-gram pairs of a
+        six-word sentence ($10$ pairs for $m=1$, $18$ for $m=2$).
+  \item \exr{word-embeddings:exr:2}: the CBOW input is
+        $V_{\mathrm{in}}^\top$ times the average one-hot code; repeated
+        context words count with multiplicity.
+  \item \exr{word-embeddings:exr:3}: the GloVe weights, and why zero
+        counts are left out.
+  \item \exr{word-embeddings:exr:4}: the fastText $n$-grams of
+        \emph{where} and \emph{her}; the role of the boundary symbols.
+  \item \exr{word-embeddings:exr:5}: for a small offset the
+        unrestricted analogy search returns $b$ (a continuity
+        argument).
+\end{tight}
+\end{essexercises}
