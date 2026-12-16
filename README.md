@@ -7,9 +7,12 @@ graph neural networks.
 
 The notes started as ~100 standalone LaTeX documents, Markdown files and
 notebooks. They are organised here as a single LaTeX book (11 parts,
-67 chapters and three appendices, ~690 pages), with the accompanying code and notebooks.
+67 chapters and three appendices, about 775 pages, with solutions to the exercises), with
+the accompanying code and notebooks, and a companion *Essentials* volume (about 350 pages)
+that sums up each chapter.
 
 **[📕 Download the PDF](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning.pdf)**
+· **[📗 Download the Essentials](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning_Essentials.pdf)**
 
 ## Contents
 
@@ -45,7 +48,7 @@ notebooks. They are organised here as a single LaTeX book (11 parts,
 **Part IV — Loss Functions, Likelihood and Output Units**
 
 21. Entropy, Cross-Entropy and Maximum Likelihood
-22. Output Distributions and their Losses
+22. Output Distributions and Their Losses
 23. Sigmoid and Softmax Output Units
 24. Surrogate Losses for Classification
 
