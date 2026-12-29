@@ -19,7 +19,7 @@ the distinction between generative and discriminative models. You will learn
         but are not the same model.
 \end{itemize}
 \prerequisites{\cref{ch:learning-problem,ch:bayes-decision-theory};
-maximum likelihood.}
+maximum likelihood; Gaussian densities.}
 \end{chapterintro}
 
 \section{Two products}\label{generative-discriminative:sec:two}
@@ -32,10 +32,11 @@ $\Ys$. Two expressions appear constantly:
   \qquad\text{and}\qquad
   \underbrace{P(Y = y)\prod_{j=1}^D P(X_j = x_j\mid Y = y)}_{\text{naive Bayes: product over features}} .
 \]
-The first, to be maximized over $\theta$, gives a \emph{training principle}; it
-applies to any probabilistic
-model. The second is a \emph{model}: a particular assumption about how the
-features of one example relate to each other.
+In the first product, $Q_\theta(y\mid x)$ is the probability that a model with
+parameters $\theta$ gives to the label $y$ at the input $x$. To maximize this
+product over $\theta$ is a \emph{training principle}, which applies to any
+probabilistic model. The second product is a \emph{model}: a particular
+assumption about how the features of one example relate to each other.
 \Cref{generative-discriminative:tab:compare} summarizes the contrast; the rest
 of the chapter explains it.
 
@@ -57,9 +58,10 @@ status & standard, usually reasonable & strong, usually false, often harmless \\
 
 \section{The likelihood: a product over data points}\label{generative-discriminative:sec:likelihood}
 
-Let $Q_\theta(y\mid x)$ be a model of the conditional distribution of $Y$ given
-$X$, with parameters $\theta$ --- for instance logistic regression or a neural
-network with a softmax output.
+Let $Q_\theta(y\mid x)$ be a model of the conditional distribution of $Y$
+given $X$, with parameters $\theta$ --- for instance logistic regression, with
+$\theta = (w,b)$, or a neural network whose outputs are one probability per
+class (\cref{ch:sigmoid-softmax}).
 
 \begin{definition}[Conditional likelihood]
 The \emph{conditional likelihood} of $\theta$ on the dataset is the probability
@@ -83,18 +85,22 @@ and easier to differentiate. Dividing by $-n$ gives
   -\frac1n\log\mathcal L(\theta) = \frac1n\sum_{i=1}^n\bigl(-\log Q_\theta(y_i\mid x_i)\bigr),
 \]
 which is the empirical risk of $Q_\theta$ under the log-loss of
-\cref{learning-problem:tab:losses}, also called the \emph{cross-entropy}.
-\textbf{Maximizing the conditional likelihood is ERM with the log-loss}, and by
+\cref{learning-problem:tab:losses}, also called the \emph{cross-entropy}. For
+example, if a model gives the probabilities $0.9$, $0.8$ and $0.5$ to the
+three labels of a dataset, the likelihood is $0.9\times0.8\times0.5 = 0.36$
+and the empirical risk is $-\frac13\log0.36\approx0.34$. \textbf{Maximizing
+the conditional likelihood is ERM with the log-loss}, and by
 \cref{bayes-decision-theory:prop:logloss} its population version, the risk, is
-minimized over all conditional distributions
-by the true one. This is why the same loss is used for
-logistic regression and for deep classifiers.
+minimized over all conditional distributions by the true one. This is why the
+same loss is used for logistic regression and for deep classifiers.
 
 \section{Naive Bayes: a product over features}\label{generative-discriminative:sec:nb}
 
-Naive Bayes is a \emph{generative} classifier: instead of modelling
-$P(Y\mid X)$, it models how each class generates its inputs and inverts the
-model with Bayes' rule.
+Naive Bayes is a \emph{generative} classifier: instead of modelling $P(Y\mid
+X)$, it models how each class generates its inputs and inverts the model with
+Bayes' rule. The difficulty is to model the joint distribution of the $D$
+features in each class. Naive Bayes makes the simplest assumption, that there
+is no dependence between the features inside a class.
 
 \begin{definition}[Naive Bayes]
 The naive Bayes model assumes that the features are \emph{conditionally
@@ -113,19 +119,23 @@ and the classifier predicts the class with the largest posterior (the MAP rule o
 
 \begin{intuition}[Why ``naive''?]
 In a spam filter the words ``money'' and ``free'' are not independent, even
-within spam: they tend to appear together. Naive Bayes ignores this, and
-counts a part of their evidence twice. The probabilities it outputs are therefore often
-too extreme. But the classification only needs the most probable class to be
-ranked first, and that is far more robust: naive Bayes is frequently a
-good classifier with badly calibrated probabilities (Domingos and Pazzani,
-\emph{On the optimality of the simple Bayesian classifier under zero-one
-loss}, Machine Learning~29, 1997).
+within spam: they tend to appear together. Naive Bayes ignores this
+dependence, and counts a part of their evidence twice. The predicted
+probabilities are therefore often too extreme. But the classification only
+needs the most probable class to be ranked first, and the ranking is far more
+robust: naive Bayes is frequently a good classifier with badly
+\emph{calibrated} probabilities, which means, for example, that far fewer than
+$99\%$ of the emails that receive the probability $0.99$ of being spam are
+spam (Domingos and Pazzani, \emph{On the optimality of the simple Bayesian
+classifier under zero-one loss}, Machine Learning~29, 1997).
 \end{intuition}
 
 The benefit of the assumption is statistical. A full joint model of $D$ binary
-features needs $2^D - 1$ parameters per class; naive Bayes needs $D$. For
-$D = 100$, that is
-the difference between an impossible estimation problem and an easy one.
+features needs $2^D - 1$ parameters per class: one probability for each of the
+$2^D$ possible inputs, minus one because they sum to $1$. Naive Bayes needs $D$
+parameters per class, the numbers $P(X_j=1\mid Y=y)$. For $D = 100$, this is
+$100$ parameters instead of about $1.3\times10^{30}$: an easy estimation problem
+instead of an impossible one.
 
 \subsection{Training naive Bayes by maximum likelihood}
 
@@ -157,33 +167,36 @@ The log-likelihood is
   \log\mathcal L_{\mathrm{joint}} = \sum_{y} N_y\log\pi_y
   + \sum_{j}\sum_{y}\sum_v N_{j,v,y}\log\phi_{j,v,y},
 \]
-with $\pi_y = P(Y = y)$ and $\phi_{j,v,y} = P(X_j = v\mid Y = y)$: each example
-contributes the log-probability of its class and of each of its feature values.
-The parameters separate into independent groups --- the priors $(\pi_y)_y$, and
-for each pair $(j,y)$ the distribution $(\phi_{j,v,y})_v$ --- each constrained
-to sum to $1$. Each group is a problem of the form
+with $\pi_y = P(Y = y)$ and $\phi_{j,v,y} = P(X_j = v\mid Y = y)$: each
+example contributes the log-probability of its class and of each of its
+feature values, and equal terms are counted together. The parameters separate
+into independent groups --- the priors $(\pi_y)_y$, and for each pair $(j,y)$
+the distribution $(\phi_{j,v,y})_v$ --- each constrained to sum to $1$. Each
+group is a problem of the form
 \[
-  \max_{p}\ \sum_v c_v\log p_v\quad\text{subject to}\quad \sum_v p_v = 1,
+  \max_{p}\ \sum_v c_v\log p_v\quad\text{subject to}\quad p_v\geq0,\ \ \sum_v p_v = 1,
 \]
 with counts $c_v\geq0$, $C = \sum_vc_v>0$ (every class occurs in the data,
 $N_y>0$). Let $\hat p_v = c_v/C$. By Gibbs' inequality
-(\cref{bayes-decision-theory:prop:logloss}),
-$\sum_v\hat p_v\log p_v\le\sum_v\hat p_v\log\hat p_v$, with equality if and
-only if $p = \hat p$; multiplying by $C$ shows that $\hat p$ is the unique
-maximizer, also when some counts are zero. For the priors, $c_y = N_y$ and
-$C = n$; for the pair $(j,y)$, $c_v = N_{j,v,y}$ and $C = N_y$. These are the
-two formulas of the statement.
+(\cref{bayes-decision-theory:prop:logloss}), $\sum_v\hat p_v\log
+p_v\le\sum_v\hat p_v\log\hat p_v$, with equality if and only if $p = \hat p$;
+multiplying by $C$ shows that $\hat p$ is the unique maximizer, also when some
+counts are zero. For the priors, $c_y = N_y$ and $C = n$; for the pair
+$(j,y)$, $c_v = N_{j,v,y}$ and $C = N_y$. These are the two formulas of the
+statement.
 \end{proof}
 
 \begin{pitfall}[Zero counts]
-If the word ``refund'' never occurs in the training ham, the estimate
-$\hat P(\text{refund}\mid\text{ham}) = 0$ makes every future email containing
-``refund'' certain spam, whatever else it says (unless the score of spam is $0$
-too, and then the posterior is $0/0$). The standard fix is
-\emph{Laplace} (add-one) smoothing:
-$\hat P(X_j = v\mid Y = y) = (N_{j,v,y} + 1)/(N_y + V_j)$, where $V_j$ is the
-number of values of feature $j$. It is a Bayesian estimate: the posterior mean
-of the parameters for a uniform prior (\cref{ch:bayesian-reasoning}).
+Call \emph{ham} the emails that are not spam. If the word ``refund'' never
+occurs in the training ham, the estimate $\hat P(\text{refund}\mid\text{ham})
+= 0$ makes every future email containing ``refund'' certain spam, whatever
+else it says (unless the score of spam is $0$ too, and then the posterior is
+$0/0$). The standard fix is \emph{Laplace} (add-one) smoothing: $\hat P(X_j =
+v\mid Y = y) = (N_{j,v,y} + 1)/(N_y + V_j)$, where $V_j$ is the number of
+values of feature $j$ ($V_j = 2$ for a binary feature). With $3$ ham emails,
+none with ``refund'', the estimate becomes $\frac{0+1}{3+2} = \frac15$ instead
+of $0$. The smoothed estimate is a Bayesian one: the posterior mean of the
+parameters for a uniform prior (\cref{ch:bayesian-reasoning}).
 \end{pitfall}
 
 \section{A worked example: a tiny spam filter}\label{generative-discriminative:sec:spam}
@@ -218,8 +231,12 @@ For an email containing neither word, the scores are
 $0.4\times\frac14\times\frac14 = 0.025$ and $0.6\times\frac56\times\frac56\approx0.417$,
 giving $\hat P(\text{spam}\mid M{=}0,F{=}0)\approx0.06$.
 
-The \emph{product over features} was used to score one email; the \emph{product
-over examples} was used, implicitly, to justify the frequencies as estimates.
+The \emph{product over features} was used to score one email; the
+\emph{product over examples} was used, implicitly, to justify the frequencies
+as estimates. The model does not reproduce the frequencies of the
+\emph{pairs}: two of the four spam emails contain both words, but the model
+gives the pair $(1,1)$ the probability $\frac34\times\frac34 = \frac9{16}$ in
+spam.
 \end{example}
 
 \section{Joint versus conditional likelihood}\label{generative-discriminative:sec:joint-vs-conditional}
@@ -231,20 +248,27 @@ The two likelihoods of this chapter are related by
 \begin{itemize}
   \item A \textbf{generative} model (naive Bayes, Gaussian discriminant
         analysis, hidden Markov models) is usually trained by maximizing the
-        joint likelihood. It
-        spends part of its effort modelling the inputs, which classification
-        does not need, but it can generate data, handle missing features, and
-        often has closed-form estimates.
+        joint likelihood. A part of the effort goes into modelling the inputs,
+        which classification does not need; but such a model can generate data,
+        can classify an input with a missing feature (in naive Bayes, by leaving
+        out the factor of this feature), and often has closed-form estimates.
   \item A \textbf{discriminative} model (logistic regression, neural networks,
         conditional random fields) is usually trained by maximizing the
         conditional likelihood only, that is by minimizing the cross-entropy.
-        It models only what prediction requires.
+        Only what prediction requires is modelled.
 \end{itemize}
-The closed-form counts of \cref{generative-discriminative:prop:counts} maximize
-the joint likelihood. Maximizing instead the conditional likelihood of the
-\emph{same} naive Bayes model has in general no closed form. For the two-class
-model of the next section (and for two classes and binary features,
-\cref{generative-discriminative:exr:2}), it amounts to logistic regression.
+(Three of these models come later. Gaussian discriminant analysis gives each
+class a Gaussian density with its own mean; hidden Markov models,
+\cref{ch:hmm-viterbi}, and conditional random fields, \cref{ch:crf}, predict a
+sequence of labels.)
+
+The closed-form counts of \cref{generative-discriminative:prop:counts}
+maximize the joint likelihood. Maximizing instead the conditional likelihood
+of the \emph{same} naive Bayes model has in general no closed form. For the
+two-class model of the next section (and for two classes and binary features,
+\cref{generative-discriminative:exr:2}), this second problem amounts to
+logistic regression. \Cref{generative-discriminative:fig:hierarchy} summarizes
+the two ways of training.
 
 \begin{figure}[ht]
 \centering
@@ -272,10 +296,9 @@ two classes}. The posterior then has exactly the form of logistic regression.
 
 \begin{proposition}[Gaussian naive Bayes has a logistic posterior]\label{generative-discriminative:prop:gnb}
 Let $\Ys = \{0,1\}$ with priors $\pi_0,\pi_1>0$, and let $X_1,\dots,X_D$ be
-conditionally independent given $Y$, with
-$X_j\mid Y = c\sim\mathcal N(\mu_{jc},s_j^2)$, $s_j>0$. Then
-$P(Y=1\mid X = x) = \sigma(w_0 + w^\top x)$, where
-$\sigma(a) = 1/(1+e^{-a})$, $w = (w_1,\dots,w_D)$ and
+conditionally independent given $Y$, with $X_j\mid Y = c\sim\mathcal
+N(\mu_{jc},s_j^2)$, $s_j>0$. Then $P(Y=1\mid X = x) = \sigma(w_0 + w^\top x)$,
+where $\sigma(a) = 1/(1+e^{-a})$, $w = (w_1,\dots,w_D)$ and
 \[
   w_j = \frac{\mu_{j1}-\mu_{j0}}{s_j^2},\qquad
   w_0 = \log\frac{\pi_1}{\pi_0} + \sum_{j=1}^D\frac{\mu_{j0}^2-\mu_{j1}^2}{2s_j^2} .
@@ -294,30 +317,61 @@ In each term the normalizing constants cancel (same variance), leaving
   \frac{(x_j-\mu_{j0})^2 - (x_j-\mu_{j1})^2}{2s_j^2}
   = \frac{\mu_{j1}-\mu_{j0}}{s_j^2}\,x_j + \frac{\mu_{j0}^2-\mu_{j1}^2}{2s_j^2}:
 \]
-the quadratic terms $x_j^2$ cancel. Hence the log-odds are
-$w_0 + \sum_{j=1}^Dw_jx_j = w_0 + w^\top x$ with the $w_j$ and $w_0$ of the
-statement. Since $\log\frac{p}{1-p} = a$ is equivalent to
-$p = 1/(1+e^{-a}) = \sigma(a)$, this means
-$P(Y=1\mid x) = \sigma(w_0 + w^\top x)$.
+the quadratic terms $x_j^2$ cancel. Hence the log-odds are $w_0 +
+\sum_{j=1}^Dw_jx_j = w_0 + w^\top x$ with the $w_j$ and $w_0$ of the
+statement. Since $\log\frac{p}{1-p} = a$ is equivalent to $p = 1/(1+e^{-a}) =
+\sigma(a)$, this means $P(Y=1\mid x) = \sigma(w_0 + w^\top x)$.
 \end{proof}
 
-Conversely, every choice of $w_0$ and $w$ is obtained in this way: take
-$s_j = 1$, $\mu_{j0} = 0$, $\mu_{j1} = w_j$, and the priors that give $w_0$.
-If the two variances of a feature $X_j$ differ, the term in $x_j^2$ survives and
-the log-odds are quadratic.
+\begin{example}[One feature]\label{generative-discriminative:ex:gnb-one}
+Let $D = 1$, with equal priors, means $\mu_{10} = -1$ and $\mu_{11} = 1$, and
+$s_1 = 1$. Then $w_1 = 2$ and $w_0 = \log1 + \frac{1-1}2 = 0$, so $P(Y=1\mid
+X=x) = \sigma(2x)$ (\cref{generative-discriminative:fig:gnb}). At $x =
+\frac12$ the posterior is $\sigma(1)\approx0.73$. With $\pi_1 = 0.2$ instead,
+only $w_0$ changes, to $\log\frac{0.2}{0.8}\approx-1.39$, and the point where
+the posterior is $\frac12$ moves from $0$ to $\frac{1.39}2\approx0.69$, as in
+\cref{bayes-decision-theory:exr:2}.
+\end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.55\textwidth, height=4.6cm, xmin=-4, xmax=4, ymin=0, ymax=1.08,
+  xlabel={$x$}, axis lines=left, xtick={-4,-2,0,2,4}, ytick={0,0.5,1},
+  legend style={at={(1.03,0.5)}, anchor=west, font=\small}, samples=101, domain=-4:4]
+  \addplot[thick, bookpitfall] {exp(-(x+1)^2/2)/sqrt(2*pi)};
+  \addlegendentry{density of $X$ given $Y=0$}
+  \addplot[thick, bookaccent] {exp(-(x-1)^2/2)/sqrt(2*pi)};
+  \addlegendentry{density of $X$ given $Y=1$}
+  \addplot[very thick, black] {1/(1+exp(-2*x))};
+  \addlegendentry{$P(Y=1\mid X=x) = \sigma(2x)$}
+\end{axis}
+\end{tikzpicture}
+\caption{\cref{generative-discriminative:ex:gnb-one}: two Gaussian densities with
+the same variance (red and blue) give a logistic posterior (black).}
+\label{generative-discriminative:fig:gnb}
+\end{figure}
+
+Conversely, every choice of $w_0$ and $w$ is obtained in this way: take $s_j =
+1$, $\mu_{j0} = 0$, $\mu_{j1} = w_j$, and the priors that give $w_0$. If the
+two variances of a feature $X_j$ differ, the term in $x_j^2$ does not cancel,
+and the log-odds are a quadratic function of $x$.
 
 \begin{keyidea}[Same form, different fits]
-Gaussian naive Bayes (with shared variances) and logistic regression describe the same family of
-posteriors, but choose a member of it differently. Naive Bayes estimates means,
-variances and priors from the joint likelihood and \emph{derives} $w_0$ and $w$;
-logistic regression fits $w_0$ and $w$ \emph{directly} by maximizing the conditional
-likelihood. With more and more data, logistic regression approaches the member
-of the family with the smallest log-loss, whether the naive Bayes assumptions
-are true or not; when they are wrong, naive Bayes in general approaches another member.
-With little data, naive Bayes is often better all the same, because its estimates converge faster
-(Ng and Jordan,
-\emph{On discriminative vs.\ generative classifiers: a comparison of
-logistic regression and naive Bayes}, NeurIPS~14, 2002). The two form a \emph{generative--discriminative pair}.
+Gaussian naive Bayes (with shared variances) and logistic regression describe
+the same family of posteriors $\sigma(w_0+w^\top x)$, but choose a member of
+the family differently. Naive Bayes estimates means, variances and priors from
+the joint likelihood and \emph{derives} $w_0$ and $w$; logistic regression
+fits $w_0$ and $w$ \emph{directly} by maximizing the conditional likelihood.
+The two form a \emph{generative--discriminative pair}.
+
+With more and more data, logistic regression approaches the member of the
+family with the smallest log-loss, whether the naive Bayes assumptions are
+true or not; when they are wrong, naive Bayes in general approaches another
+member. With little data, naive Bayes is often better all the same, because
+its estimates converge faster (Ng and Jordan, \emph{On discriminative vs.\
+generative classifiers: a comparison of logistic regression and naive Bayes},
+NeurIPS~14, 2002).
 \end{keyidea}
 
 \section{Choosing between the two approaches}\label{generative-discriminative:sec:choosing}
@@ -326,7 +380,8 @@ Naive Bayes (and generative models generally) are attractive when
 \begin{itemize}[nosep]
   \item the dataset is small, or training must be very fast;
   \item features are roughly conditionally independent, or the dependences
-        do little harm (bag-of-words text is the classic case);
+        do little harm (the classic case is a text described by the words it
+        contains, without their order, a ``bag of words'');
   \item a simple, interpretable baseline is wanted, or features may be
         missing at prediction time.
 \end{itemize}
@@ -336,9 +391,9 @@ Discriminative models trained with the cross-entropy are preferable when
   \item the best predictive accuracy is the goal, and there are enough data to
         reach it;
   \item good estimates of the probabilities $P(Y\mid X)$ are needed (for
-        instance to apply
-        a cost-sensitive threshold, \cref{bayes-decision-theory:thm:costs});
-        their calibration should still be verified on held-out data.
+        instance to apply a cost-sensitive threshold,
+        \cref{bayes-decision-theory:thm:costs}); their calibration should
+        still be verified on held-out data.
 \end{itemize}
 
 \begin{chaptersummary}
@@ -353,9 +408,8 @@ Discriminative models trained with the cross-entropy are preferable when
         estimates; Laplace smoothing avoids zero probabilities.
   \item Generative models are usually trained by maximizing the joint
         likelihood, discriminative ones by maximizing the conditional
-        likelihood. Gaussian naive Bayes with shared variances
-        and logistic regression have the same posterior form but different
-        estimators.
+        likelihood. Gaussian naive Bayes with shared variances and logistic
+        regression have the same posterior form but different estimators.
 \end{itemize}
 \end{chaptersummary}
 
@@ -363,16 +417,16 @@ Discriminative models trained with the cross-entropy are preferable when
 \addcontentsline{toc}{section}{Exercises}
 
 \begin{exercise}\label{generative-discriminative:exr:1}
-Redo \cref{generative-discriminative:ex:spam} with Laplace smoothing. How do the
-two posterior probabilities change?
+Redo \cref{generative-discriminative:ex:spam} with Laplace smoothing of the
+probabilities of $M$ and $F$ (not of the priors). How do the two posterior
+probabilities change?
 \solutionlink{generative-discriminative:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{generative-discriminative:exr:2}
 Show that for binary features, the log-odds of a naive Bayes model are also an
-affine function of $x$. Express the weights in terms of
-$\phi_{j1} = P(X_j = 1\mid Y=1)$ and $\phi_{j0} = P(X_j=1\mid Y=0)$, all in
-$(0,1)$.
+affine function of $x$. Express the weights in terms of $\phi_{j1} = P(X_j =
+1\mid Y=1)$ and $\phi_{j0} = P(X_j=1\mid Y=0)$, all in $(0,1)$.
 \hint{write $P(X_j=x_j\mid Y=c) = \phi_{jc}^{x_j}(1-\phi_{jc})^{1-x_j}$.}
 \solutionlink{generative-discriminative:exr:2}
 \end{exercise}
