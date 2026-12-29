@@ -4,7 +4,7 @@
 
 \begin{chapterintro}
 Dropout sets a random subset of the units of a layer to zero at each training step. It is
-one of the most effective regularizers for large networks, and also one whose test-time
+a widely used regularizer for large networks, and also one whose test-time
 behaviour is easy to get wrong. This chapter defines it precisely (with one convention for
 the probability), explains why the network used at test time is an approximation, and
 when that approximation is exact. You will learn
@@ -25,8 +25,8 @@ when that approximation is exact. You will learn
 \section{Definition}\label{dropout:sec:definition}
 
 \paragraph{Convention.} In this chapter $p$ is the \emph{drop} probability and $q = 1 - p$ the \emph{keep}
-probability. This is PyTorch's convention (\texttt{nn.Dropout(p)}); the original papers use $p$
-for the keep probability.
+probability. This is PyTorch's convention (\texttt{nn.Dropout(p)}); the main original paper (Srivastava et al.\ 2014, cited below) uses $p$
+for the keep probability. We suppose $0\leq p<1$.
 
 \begin{definition}[Dropout]\label{dropout:def:dropout}
 Let $a\in\R^n$ be the activations of a layer. At each training step draw a mask $m\in\{0,1\}^n$ with
@@ -60,7 +60,7 @@ $\E[m_j] = q$ and $\Var(m_j) = q(1 - q) = pq$; for inverted dropout divide the m
 Both versions make the test-time output equal to the training-time \emph{mean} of each unit.
 They define the same model up to a rescaling of the next layer's weights by $q$; inverted
 dropout, which leaves the test-time network untouched, is what libraries implement. For
-$p = 0.5$ the training-time output of a kept unit is $2a_j$, and its standard deviation equals its
+$p = 0.5$ the training-time output of a unit is $0$ or $2a_j$, and its standard deviation $\abs{a_j}$ is as large as its
 mean: dropout is a strong multiplicative noise.
 
 \section{Why it regularizes}\label{dropout:sec:why}
@@ -76,8 +76,8 @@ which may be dropped. It is pushed to compute features that are useful in many c
 rather than to correct the specific mistakes of other units on the training set.
 
 \paragraph{Ensembles.} Each mask selects a sub-network. With $n$ droppable units there are
-$2^n$ sub-networks, all sharing the same weights, and each training step trains one of them on
-one mini-batch. Dropout trains an exponentially large ensemble with parameter sharing; at
+$2^n$ sub-networks, all sharing the same weights, and each training step trains, on each example, the one that the mask of this example selects.
+Dropout trains an exponentially large ensemble with parameter sharing (most of its members are never drawn, and learn only through the shared weights); at
 test time one would like to average their predictions (\cref{ch:ensemble-methods}).
 
 \paragraph{An exact case: linear regression.} The regularizing effect can be computed when
@@ -89,7 +89,7 @@ Let $\hat y = \sum_jw_j\tilde x_j$ with inverted dropout on the inputs, $\tilde 
   \E_m\bigl[(y - \hat y)^2\bigr] = (y - w^\top x)^2 + \frac pq\sum_jw_j^2x_j^2 .
 \]
 Over a dataset with design matrix $X$, the expected dropout loss is
-$\norm{y - Xw}^2 + \frac pq\,w^\top\diag(X^\top X)\,w$: ridge regression with a penalty on each $w_j$ proportional to
+$\norm{y - Xw}^2 + \frac pq\,w^\top\diag(X^\top X)\,w$, where $\diag(X^\top X)$ is the diagonal matrix with the diagonal of $X^\top X$: ridge regression with a penalty coefficient for each $w_j$ proportional to
 $\sum_ix_{ij}^2$.
 \end{proposition}
 
@@ -106,19 +106,19 @@ by the feature's magnitude, which makes it invariant to rescaling the inputs.
 
 \section{Inference}\label{dropout:sec:inference}
 
-The ideal prediction averages over masks, $\E_m[f(x; m)]$, which has $2^n$ terms per dropout layer.
+The ideal prediction averages over masks, $\E_m[f(x; m)]$, a sum with $2^n$ terms for one dropout layer of $n$ units.
 The \emph{weight-scaling rule} replaces each mask by its expectation, that is, uses the
 deterministic network (inverted dropout) or the network with activations multiplied by $q$
-(standard dropout). With several dropout layers, each mask is replaced independently.
+(standard dropout). With several dropout layers, every mask is replaced.
 
-\paragraph{Exact for linear maps.} If the network is linear in the dropped activations,
-expectation and network commute and the rule is exact. This covers the last layer before
-the output (the logits are linear in the last hidden activations).
+\paragraph{Exact for linear maps.} If the output is an affine function of the dropped activations,
+expectation and network commute and the rule is exact. This covers dropout on the last hidden layer only, when the output is
+the pre-activation of the last layer: a regression output, or the logits of a classifier. It does not cover the probabilities $\softmax(\text{logits})$.
 
 \paragraph{Exact as a geometric mean for a softmax output.}
 
 \begin{proposition}\label{dropout:prop:geometric}
-Let $P_m(y\mid x) = \softmax\bigl(W(m\odot x)\bigr)_y$ with standard dropout on $x$. The weighted geometric mean of
+Let $P_m(y\mid x) = \softmax\bigl(W(m\odot x)\bigr)_y$ with standard dropout on $x$, and let $\Prob(m)$ be the probability of the mask $m$. The weighted geometric mean of
 these distributions over masks, renormalized,
 \[
   \tilde P(y\mid x)\ \propto\ \prod_mP_m(y\mid x)^{\Prob(m)},
@@ -127,7 +127,7 @@ equals $\softmax\bigl(W(qx)\bigr)_y$, the prediction of the weight-scaled networ
 \end{proposition}
 
 \begin{proof}
-$\log P_m(y\mid x) = w_y^\top(m\odot x) - \log Z_m$, where $Z_m$ does not depend on $y$. Taking the expectation over $m$,
+Let $w_y^\top$ be the row $y$ of $W$. Then $\log P_m(y\mid x) = w_y^\top(m\odot x) - \log Z_m$, where $Z_m = \sum_{y'}\exp\bigl(w_{y'}^\top(m\odot x)\bigr)$ does not depend on $y$. Taking the expectation over $m$,
 $\sum_m\Prob(m)\log P_m(y\mid x) = w_y^\top(qx) - c$ with $c$ independent of $y$. Exponentiating and normalizing
 over $y$ gives $\softmax(W(qx))$.
 \end{proof}
@@ -135,14 +135,13 @@ over $y$ gives $\softmax(W(qx))$.
 Hinton et al.\ (2012, cited in \cref{dropout:sec:why}) note this for one hidden
 layer with $p = \frac12$. It is the \emph{geometric}, not the
 arithmetic, mean of the ensemble; and with hidden nonlinearities between dropout and
-output, it no longer holds.
+output, the equality fails in general.
 
 \begin{example}[The rule can fail]\label{dropout:ex:counter}
 A ReLU unit receives two inputs $x = (1,1)$ with weights $w = (1,-1)$, with inverted dropout, $p = \frac12$:
 $h = \mathrm{ReLU}(2m_1 - 2m_2)$. The four masks, each of probability $\frac14$, give $h = 0, 2, 0, 0$ for
 $(m_1,m_2) = (1,1), (1,0), (0,1), (0,0)$, so $\E[h] = 0.5$. The deterministic network gives $\mathrm{ReLU}(1 - 1) = 0$. In
-general $\E[\phi(Z)]\neq\phi(\E Z)$, and the rule only approximates the average over masks; in practice the
-approximation is good enough that it is almost always used.
+general $\E[\phi(Z)]\neq\phi(\E[Z])$ for a nonlinear $\phi$, and the rule only approximates the average over masks; it is used because it costs one pass and has worked well in experiments.
 \end{example}
 
 \paragraph{Monte Carlo dropout.} Keeping dropout active at test time and averaging $K$
@@ -153,12 +152,12 @@ stochastic forward passes,
 estimates $\E_m[f(x; m)]$ without bias, with a standard error decreasing like $1/\sqrt K$. The spread of the
 $K$ outputs measures how much the prediction depends on the mask. Gal and Ghahramani
 (\emph{Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep
-Learning}, ICML, 2016) showed that training with dropout and weight decay can be read as
+Learning}, ICML, 2016) showed that training with dropout before every weight layer and weight decay can be read as
 approximate variational inference (maximization of an ELBO, \cref{ch:em-algorithm}) in a
-Bayesian network,
+Bayesian neural network, that is, a network whose weights are random variables with a prior,
 with an approximate posterior over weights given by the random masks. Under this reading, Monte
 Carlo dropout approximates the posterior predictive distribution, and its spread is an
-estimate of model uncertainty. The variational family is very restricted, so this
+estimate of model uncertainty (the variance of the observation noise comes in addition). The variational family is very restricted, so this
 uncertainty is a rough approximation of the Bayesian one, not a sample from the true
 posterior.
 
@@ -167,7 +166,7 @@ posterior.
 \paragraph{Values.} $p = 0.5$ for large fully connected hidden layers and $p\approx0.2$ for inputs were the
 original recommendations (Srivastava et al.\ 2014); transformers use $p = 0.1$ (Vaswani et al.,
 \emph{Attention Is All You Need}, NeurIPS, 2017). Dropout is usually not applied to the
-output layer. Since it slows convergence (noisier gradients), networks with dropout need
+output layer. Its gradients are noisier, and networks with dropout usually need
 more epochs.
 
 \paragraph{Variants.} In convolutional layers, neighbouring activations are strongly
@@ -211,17 +210,17 @@ def mc_dropout(model, x, K=50):                 # Monte Carlo dropout
 Calling \texttt{model.train()} to keep dropout active at test time also puts batch
 normalization layers in training mode: they then normalize with the statistics of the test
 batch and update their running averages with test data. Activate the dropout modules only,
-as in \texttt{mc\_dropout} above.
+as in \texttt{mc\_dropout} above (which finds \texttt{nn.Dropout} only: \texttt{nn.Dropout2d} is another class, to add to the test).
 \end{pitfall}
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
   \item Dropout multiplies activations by independent $\mathrm{Bernoulli}(q)$ masks, $q = 1 - p$. Inverted dropout divides by
         $q$ during training, so that the test-time network is unchanged; the noise has variance $\frac pqa^2$.
-  \item It trains $2^n$ weight-sharing sub-networks and discourages co-adaptation. For linear
+  \item It samples from $2^n$ weight-sharing sub-networks and discourages co-adaptation. For linear
         regression it is, in expectation, a ridge penalty $\frac pq\sum_jw_j^2\sum_ix_{ij}^2$.
-  \item The weight-scaling rule is exact for linear maps, and for a softmax output in the sense
-        of the normalized geometric mean; with hidden nonlinearities it is an approximation.
+  \item The weight-scaling rule is exact for affine maps, and for a softmax output in the sense
+        of the normalized geometric mean; with hidden nonlinearities it is in general an approximation.
   \item Monte Carlo dropout averages stochastic passes; it estimates the mean over masks and,
         under the variational interpretation, a crude model uncertainty. Enable only the dropout
         modules when doing it.

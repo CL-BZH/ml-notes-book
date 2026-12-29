@@ -33,10 +33,12 @@ $H$ is symmetric; its eigenvalues are the curvatures along its eigenvectors. At 
 \emph{critical point} ($\nabla\ell(\theta) = 0$): if $H$ is positive definite, $\theta$ is a strict local minimum; if
 negative definite, a strict local maximum; if $H$ has eigenvalues of both signs, a saddle
 point; if $H$ is only semi-definite, the second order does not decide. Away from a critical
-point the Hessian says nothing of this kind: the gradient term dominates. In large
-networks, critical points with many negative eigenvalues (saddles) are far more common than
-local maxima, and the Hessian at the end of training typically has a few large
-eigenvalues and a bulk near zero.
+point the Hessian says nothing of this kind: the gradient term dominates. For many random functions of a large number of
+variables, critical points of high value are far more often saddle points than local minima, and Dauphin et
+al.\ (\emph{Identifying and Attacking the Saddle Point Problem in High-Dimensional Non-Convex Optimization}, NeurIPS, 2014)
+observed the same on small networks. At the end of training, the Hessian has been observed to have a few large
+eigenvalues and a bulk near zero (Sagun et al., \emph{Empirical Analysis of the Hessian of Over-Parametrized
+Neural Networks}, 2017).
 
 \paragraph{The quadratic model.} Take $\ell(\theta) = \frac12(\theta - \theta^*)^\top H(\theta - \theta^*)$ with $H$ symmetric, eigenvalues
 $0<\mu = \lambda_{\min}\leq\dots\leq\lambda_{\max} = L$, and \emph{condition number} $\kappa = L/\mu$. Gradient descent
@@ -44,7 +46,9 @@ $\theta_{k+1} = \theta_k - \eta H(\theta_k - \theta^*)$ gives, for the error $e_
 \[
   e_{k+1} = (I - \eta H)\,e_k,\qquad e_k = (I - \eta H)^ke_0 .
 \]
-In the eigenbasis of $H$, each coordinate is multiplied by $1 - \eta\lambda_i$ at every step.
+In the eigenbasis of $H$, coordinate $i$ is multiplied by $1 - \eta\lambda_i$ at every step. (The same recursion describes a quadratic with a saddle at $\theta^*$:
+along an eigenvector with $\lambda_i<0$ the factor is $1 + \eta\abs{\lambda_i}>1$, so gradient descent moves away from the saddle unless
+the coordinate of $e_0$ is exactly $0$, but slowly if this coordinate or $\abs{\lambda_i}$ is small.)
 
 \begin{theorem}[Gradient descent on a quadratic]\label{optimizers:thm:gd}
 Gradient descent converges for every $e_0$ if and only if $0<\eta<2/L$, and
@@ -73,8 +77,8 @@ $\rho = 1 - 2\mu/(L + \mu) = (L - \mu)/(L + \mu)$.
 \end{proof}
 
 The step size is limited by the \emph{largest} curvature (beyond $2/L$ the steep direction
-diverges), and the speed by the \emph{smallest}: along the flat direction the error is
-multiplied by $1 - \eta\mu\approx1 - 2/\kappa$ per step, so about $\kappa/2$ steps divide it by $e$. When $\kappa$ is large the
+diverges), and the speed by the \emph{smallest}: with the best $\eta$, the error along the flat direction is
+multiplied by $1 - \eta\mu\approx1 - 2/\kappa$ per step for large $\kappa$, so about $\kappa/2$ steps divide it by $e$. When $\kappa$ is large the
 iterates oscillate across the steep direction while crawling along the flat one: the
 zig-zag of \cref{gradient-tangent-space:sec:zigzag}. Newton's method replaces $\eta$ by $H^{-1}$ and
 converges in one step on a quadratic; it is gradient descent for the metric defined by $H$
@@ -89,10 +93,19 @@ second coordinate changes sign at every step (\cref{optimizers:fig:paths}).
 
 \paragraph{Stochastic gradients.} With a mini-batch gradient $g = \nabla\ell + \xi$, where $\xi$ has mean $0$ and
 covariance $\Sigma/B$ (\cref{feedforward-networks:prop:minibatch}), the iterates do not converge to $\theta^*$ with a
-constant step: they fluctuate in a region whose size grows with $\eta$ and with the noise. Robbins
+constant step, unless the noise vanishes at $\theta^*$ (as when the model fits every example exactly): they fluctuate in a region whose size grows with $\eta$ and with the noise.
+On one coordinate of the quadratic model, with curvature $\lambda$ and independent noises of constant variance $s^2$, the
+error follows $x_{k+1} = (1 - \eta\lambda)x_k - \eta\xi_k$, so
+$\Var(x_{k+1}) = (1 - \eta\lambda)^2\Var(x_k) + \eta^2s^2$. For $0<\eta<2/\lambda$ this variance tends to the solution $V$ of
+$V = (1 - \eta\lambda)^2V + \eta^2s^2$, that is
+\[
+  V = \frac{\eta^2s^2}{1 - (1 - \eta\lambda)^2} = \frac{\eta s^2}{\lambda(2 - \eta\lambda)},
+\]
+about $\eta s^2/(2\lambda)$ for a small step; with $s^2$ proportional to $1/B$, it is governed by the ratio $\eta/B$. Steps that decrease with
+$\sum_k\eta_k = \infty$ and $\sum_k\eta_k^2<\infty$, such as $\eta_k\propto1/k$, give convergence under suitable
+assumptions; conditions of this kind go back to Robbins
 and Monro (\emph{A Stochastic Approximation Method}, Annals of Mathematical Statistics,
-1951) showed that steps with $\sum_k\eta_k = \infty$ and $\sum_k\eta_k^2<\infty$, such as $\eta_k\propto1/k$, give convergence under suitable
-assumptions; in practice, schedules decrease $\eta$ in stages (\cref{optimizers:sec:schedules}).
+1951). In practice, schedules decrease $\eta$ in stages (\cref{optimizers:sec:schedules}).
 
 \section{Momentum}\label{optimizers:sec:momentum}
 
@@ -100,7 +113,7 @@ assumptions; in practice, schedules decrease $\eta$ in stages (\cref{optimizers:
 Iteration Methods}, USSR Computational Mathematics and Mathematical Physics, 1964) adds a
 fraction of the previous displacement:
 \[
-  \theta_{k+1} = \theta_k - \eta\nabla\ell(\theta_k) + \beta(\theta_k - \theta_{k-1}),\qquad0\leq\beta<1 .
+  \theta_{k+1} = \theta_k - \eta\nabla\ell(\theta_k) + \beta(\theta_k - \theta_{k-1}),\qquad0\leq\beta<1,\quad\theta_{-1} = \theta_0 .
 \]
 Two equivalent forms are common, with a velocity written $v$ in the first
 and $u$ in the second, both started at $v_0 = u_0 = 0$:
@@ -117,18 +130,23 @@ that keep their sign (the flat direction) accumulate up to a factor $1/(1 - \bet
 that alternate (the oscillation across a valley) cancel.
 
 \begin{theorem}[Heavy ball on a quadratic]\label{optimizers:thm:hb}
-On the quadratic model, with
+On the quadratic model with $\kappa>1$, started with $\theta_{-1} = \theta_0$, let
 \[
   \eta = \frac4{(\sqrt L + \sqrt\mu)^2},\qquad\beta = \Bigl(\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}\Bigr)^2,
 \]
-the error of the heavy-ball method decreases like $k\,r^k$ with $r = \sqrt\beta = \dfrac{\sqrt\kappa - 1}{\sqrt\kappa + 1}$.
+and $r = \sqrt\beta = \dfrac{\sqrt\kappa - 1}{\sqrt\kappa + 1}$. Then the errors $e_k = \theta_k - \theta^*$ of the heavy-ball method satisfy
+\[
+  \norm{e_k}\leq\bigl(1 + (1 + r)k\bigr)\,r^k\,\norm{e_0}\qquad\text{for all }k\geq0 .
+\]
 \end{theorem}
 
 \begin{proof}
-In the eigenbasis, each coordinate follows $x_{k+1} = (1 + \beta - \eta\lambda)x_k - \beta x_{k-1}$, a linear recurrence with
-characteristic polynomial $r^2 - (1 + \beta - \eta\lambda)r + \beta$. The product of its roots is $\beta$. If the discriminant is
-$\leq0$, the roots are complex conjugate (or double), both of modulus $\sqrt\beta$, and $\abs{x_k}$ is at most a
-constant times $k\beta^{k/2}$. The discriminant $(1 + \beta - \eta\lambda)^2 - 4\beta$ is $\leq0$ iff $(1 - \sqrt\beta)^2\leq\eta\lambda\leq(1 + \sqrt\beta)^2$. Requiring
+Each coordinate follows a linear recurrence of order $2$. We first show where the values of $\eta$ and $\beta$ come from, then bound the
+solution of the recurrence.
+
+\emph{Choice of the parameters.} In the eigenbasis, each coordinate follows $x_{k+1} = (1 + \beta - \eta\lambda)x_k - \beta x_{k-1}$, a linear recurrence with
+characteristic polynomial $t^2 - (1 + \beta - \eta\lambda)t + \beta$. The product of its roots is $\beta$. If the discriminant is
+$\leq0$, the roots are complex conjugate (or double), both of modulus $\sqrt\beta$. The discriminant $(1 + \beta - \eta\lambda)^2 - 4\beta$ is $\leq0$ iff $(1 - \sqrt\beta)^2\leq\eta\lambda\leq(1 + \sqrt\beta)^2$. Requiring
 this for all $\lambda\in[\mu,L]$ means
 $(1 - \sqrt\beta)^2\leq\eta\mu$ and $\eta L\leq(1 + \sqrt\beta)^2$. An $\eta$
 satisfying both exists iff $(1 - \sqrt\beta)^2/\mu\leq(1 + \sqrt\beta)^2/L$,
@@ -139,11 +157,25 @@ Then the interval of admissible $\eta$ is reduced to one point, and both
 inequalities are equalities:
 $\eta\mu = (1 - \sqrt\beta)^2$ and $\eta L = (1 + \sqrt\beta)^2$. Dividing,
 $\sqrt\kappa = (1 + \sqrt\beta)/(1 - \sqrt\beta)$, so $\sqrt\beta = (\sqrt\kappa - 1)/(\sqrt\kappa + 1)$; adding the square roots, $\sqrt\eta(\sqrt L + \sqrt\mu) = 2$.
+
+\emph{Bound.} With these parameters, write the roots as $re^{\pm i\varphi}$, so that $1 + \beta - \eta\lambda = 2r\cos\varphi$. If $\sin\varphi\neq0$, the solution of the recurrence is
+\[
+  x_k = r^k\Bigl(x_0\cos k\varphi + c\,\frac{\sin k\varphi}{\sin\varphi}\Bigr),\qquad c = \frac{x_1}r - x_0\cos\varphi :
+\]
+it has the right values for $k = 0$ and $k = 1$, and $r^k\cos k\varphi$ and $r^k\sin k\varphi$ satisfy the recurrence because $r^ke^{\pm ik\varphi}$ do. Since $x_{-1} = x_0$, the recurrence gives
+$x_1 = (1 - \eta\lambda)x_0$, and therefore
+\[
+  c = x_0\,\frac{2(1 - \eta\lambda) - (1 + \beta - \eta\lambda)}{2r} = x_0\,\frac{1 - \beta - \eta\lambda}{2r} .
+\]
+From $(1 - r)^2\leq\eta\lambda\leq(1 + r)^2$ and $\beta = r^2$, the numerator lies between $1 - r^2 - (1 + r)^2 = -2r(1 + r)$ and
+$1 - r^2 - (1 - r)^2 = 2r(1 - r)$; hence $\abs c\leq(1 + r)\abs{x_0}$. With $\abs{\sin k\varphi}\leq k\abs{\sin\varphi}$ (induction on $k$, from the formula for $\sin(k\varphi + \varphi)$), this gives
+$\abs{x_k}\leq\bigl(1 + (1 + r)k\bigr)r^k\abs{x_0}$. For fixed $k$, $x_k$ is a polynomial in $\lambda$, so the bound extends by continuity to the two
+values $\lambda = \mu$ and $\lambda = L$ where $\sin\varphi = 0$. Squaring and summing over the coordinates gives the bound for $\norm{e_k}$.
 \end{proof}
 
 The number of steps to divide the error by $e$ goes from about $\kappa/2$ to about $\sqrt\kappa/2$: for $\kappa = 10^4$,
 from $5000$ to $50$. In \cref{optimizers:ex:quadratic}, $r = \frac46 = 0.667$, and $25$ steps suffice
-(the factor $k$ in $kr^k$ explains why it is more than the $18$ that $r^k$
+(the factor $1 + (1 + r)k$ explains why it is more than the $18$ that $r^k$
 alone would suggest: a loss ratio $10^{-6}$ is an error ratio $10^{-3}$, and
 $(2/3)^k\leq10^{-3}$ iff $k\geq17.04$). The
 guarantee is specific to quadratics: on general smooth strongly convex functions the
@@ -205,20 +237,21 @@ momentum is about to reach:
 \[
   v_{k+1} = \beta v_k + \nabla\ell(\theta_k - \eta\beta v_k),\qquad\theta_{k+1} = \theta_k - \eta v_{k+1} .
 \]
-With $\eta = 1/L$ and $\beta = (\sqrt\kappa - 1)/(\sqrt\kappa + 1)$, the loss gap decreases like $(1 - 1/\sqrt\kappa)^k$ for every $L$-smooth,
+With $\eta = 1/L$ and $\beta = (\sqrt\kappa - 1)/(\sqrt\kappa + 1)$, the loss gap $\ell(\theta_k) - \ell(\theta^*)$ decreases like $(1 - 1/\sqrt\kappa)^k$ for every $L$-smooth,
 $\mu$-strongly convex function, not only quadratics (Nesterov, \emph{Introductory Lectures on
 Convex Optimization}, 2004, §2.2). On the running example it needs $41$ steps. In deep
-learning both forms are used with $\beta\approx0.9$; their benefit there, with noisy gradients and a
+learning both forms are used, typically with $\beta\approx0.9$; their benefit there, with noisy gradients and a
 non-convex loss, is empirical (Sutskever, Martens, Dahl and Hinton, \emph{On the Importance of
 Initialization and Momentum in Deep Learning}, ICML, 2013). PyTorch implements
-\texttt{SGD(..., momentum=0.9, nesterov=True)} in an equivalent form that evaluates
-gradients at the current iterate.
+\texttt{SGD(..., momentum=0.9, nesterov=True)} in a form that is equivalent for a constant $\eta$: the parameters that it stores
+are the points $\theta_k - \eta\beta v_k$, so that gradients are evaluated at the stored parameters.
 
 \section{Adaptive learning rates}\label{optimizers:sec:adaptive}
 
 Adaptive methods give each coordinate its own step size, based on the magnitudes of its
 past gradients. Below, operations on vectors are coordinatewise, $g_k = \nabla\ell(\theta_k)$ (or its
-mini-batch estimate), and $\epsilon\approx10^{-8}$ prevents division by zero.
+mini-batch estimate), and $\epsilon\approx10^{-8}$ prevents division by zero. Steps are numbered $k = 1, 2,\dots$, from the
+initial point $\theta_1$, and the averages start at $G_0 = 0$.
 
 \paragraph{AdaGrad} (Duchi, Hazan and Singer, \emph{Adaptive Subgradient
 Methods for Online Learning and Stochastic Optimization}, JMLR, 2011)
@@ -227,12 +260,12 @@ accumulated squares:
 \[
   G_k = G_{k-1} + g_k^2,\qquad\theta_{k+1} = \theta_k - \frac\eta{\sqrt{G_k} + \epsilon}\,g_k .
 \]
-Coordinates with rare or small gradients get large steps, which suits sparse features. But
-$G_k$ only grows, so the steps eventually become too small for non-convex training.
+Coordinates whose gradients have been rare or small keep a larger factor $\eta/\sqrt{G_k}$, which suits sparse features. But
+$G_k$ only grows, so this factor only decreases, often too early in non-convex training.
 
 \paragraph{RMSProp} (Tieleman and Hinton, lecture 6.5 of the Coursera course \emph{Neural
 Networks for Machine Learning}, 2012) replaces the sum by an exponential moving average,
-$G_k = \gamma G_{k-1} + (1 - \gamma)g_k^2$ with $\gamma\approx0.9$, so the scale adapts to recent gradients only.
+$G_k = \gamma G_{k-1} + (1 - \gamma)g_k^2$ with $\gamma\approx0.9$, in the same update, so the scale adapts to recent gradients only.
 
 \paragraph{Adam} (Kingma and Ba, \emph{Adam: A Method for Stochastic Optimization}, ICLR,
 2015) combines a moving average of gradients (momentum) with RMSProp's scaling:
@@ -246,22 +279,25 @@ gradients, not the velocity of \cref{optimizers:sec:momentum}, whose role
 is played by $m_k$.)
 
 \begin{proposition}[Bias correction]\label{optimizers:prop:bias}
-If the $g_k$ have a common mean $\bar g$, then $\E[m_k] = (1 - \beta_1^k)\bar g$, so $\E[\hat m_k] = \bar g$; the same holds for $v_k$
-and the second moment.
+If the $g_k$ have a common mean $\bar g$, then $\E[m_k] = (1 - \beta_1^k)\bar g$, so $\E[\hat m_k] = \bar g$. If the $g_k^2$ have a
+common mean $\overline{g^2}$, then $\E[v_k] = (1 - \beta_2^k)\overline{g^2}$ and $\E[\hat v_k] = \overline{g^2}$.
 \end{proposition}
 
 \begin{proof}
-Unrolling, $m_k = (1 - \beta_1)\sum_{i=1}^k\beta_1^{k-i}g_i$, and $(1 - \beta_1)\sum_{i=1}^k\beta_1^{k-i} = 1 - \beta_1^k$.
+Unrolling, $m_k = (1 - \beta_1)\sum_{i=1}^k\beta_1^{k-i}g_i$, and $(1 - \beta_1)\sum_{i=1}^k\beta_1^{k-i} = 1 - \beta_1^k$; by linearity,
+$\E[m_k] = (1 - \beta_1^k)\bar g$. The recursion of $v_k$ is that of $m_k$ with $g_k^2$ and $\beta_2$ in place of $g_k$ and $\beta_1$.
 \end{proof}
 
-Without the correction, the averages started at $0$ are biased towards $0$ during the first
-$1/(1 - \beta)$ steps, which for $\beta_2 = 0.999$ is a thousand steps.
+In training the $\theta_k$ move, so the hypothesis holds only approximately. Without the correction, the averages started at $0$ are biased towards $0$ during a number of steps of order
+$1/(1 - \beta)$, a thousand steps for $\beta_2 = 0.999$. The bias of $v_k$ lasts longer than that of $m_k$, and it makes the first steps too large:
+the first one would be $-\eta\cdot0.1\,g_1/\sqrt{0.001\,g_1^2}\approx-3.2\,\eta\sign(g_1)$.
 
 \paragraph{What Adam does.} At the first step $\hat m_1 = g_1$ and $\hat v_1 = g_1^2$, so the update is $-\eta g_1/(\abs{g_1} + \epsilon)\approx-\eta\sign(g_1)$:
-every coordinate moves by $\eta$, whatever the size of its gradient. Later, the ratio $\hat m/\sqrt{\hat v}$ is
-close to $\pm1$ when a coordinate's gradient is consistent and small when it fluctuates. The
-update is invariant to multiplying the gradient by a fixed positive diagonal matrix, so
-badly scaled coordinates are not a problem in themselves. On the running example with
+every coordinate moves by about $\eta$, whatever the size of its gradient (if it is much larger than $\epsilon$). Later, the ratio $\hat m/\sqrt{\hat v}$ is
+close to $\pm1$ when a coordinate's gradient is consistent and small when it fluctuates. For $\epsilon = 0$, the
+update does not change when every gradient is multiplied by a fixed diagonal matrix with positive entries: the size of the gradients of a
+coordinate does not matter in itself. (This is not an invariance under a change of scale of the parameters. If $\theta_j = d\,\varphi_j$ and the
+optimizer works on $\varphi_j$, the gradient is multiplied by $d$, $\varphi_j$ moves as $\theta_j$ did, and so $\theta_j$ moves $d$ times as much.) On the running example with
 $\eta = 0.3$, Adam moves $\theta_1$ by about $0.3$ per step at first, regardless of curvature, and needs $122$
 steps; its step size, not the curvature, sets its speed (\cref{optimizers:fig:paths}).
 
@@ -280,27 +316,46 @@ Adam & $\eta = 0.1$, $0.3$, $1$ & $266$, $122$, $111$ \\
 \end{center}
 
 On this deterministic, well-understood problem, tuned momentum wins. Adam's strength is
-elsewhere: robustness to badly scaled parameters and to the choice of $\eta$ on large noisy
-problems, which is why it is the default for transformers.
+elsewhere: it is robust to gradients of very different sizes, and in practice to the choice of $\eta$, on large noisy
+problems. Mostly in the form of AdamW below, it is the usual optimizer for transformers.
 
 \paragraph{Caveats and AdamW.} Adam can fail to converge even on simple convex problems,
 because $\hat v$ can decrease and enlarge steps (Reddi, Kale and Kumar, \emph{On the Convergence of
-Adam and Beyond}, ICLR, 2018, who propose AMSGrad with a non-decreasing $v$). Adding an $L^2$
-penalty $\frac\lambda2\norm\theta^2$ to the loss puts $\lambda\theta$ inside the gradient, where it is divided by $\sqrt{\hat v}$: coordinates with
-large gradients are barely regularized. AdamW (Loshchilov and Hutter, \emph{Decoupled Weight
+Adam and Beyond}, ICLR, 2018). Their remedy, AMSGrad, divides by the root of $\max_{i\leq k}v_i$, which cannot decrease.
+
+\begin{example}[Adam on the wrong side]\label{optimizers:ex:reddi}
+This is the example of Reddi et al. On $[-1,1]$, the gradients are $3, -1, -1, 3, -1, -1,\dots$, those of the linear losses $3\theta$, $-\theta$, $-\theta$ repeated.
+The mean loss is $\frac13\theta$, minimal at $\theta = -1$. Take $\beta_1 = 0$ and $\beta_2 = 1/(1 + 3^2) = 0.1$, so that $m_k = g_k$ and
+$v_k = 0.1\,v_{k-1} + 0.9\,g_k^2$. After a few periods the bias correction is negligible and $v_k$ repeats the values
+$8.207$, $1.721$, $1.072$ (each one gives the next: $0.1\cdot8.207 + 0.9 = 1.721$, $0.1\cdot1.721 + 0.9 = 1.072$ and
+$0.1\cdot1.072 + 8.1 = 8.207$). The displacement over one period with a constant $\eta$ is
+\[
+  \eta\Bigl(-\frac3{\sqrt{8.207}} + \frac1{\sqrt{1.721}} + \frac1{\sqrt{1.072}}\Bigr)
+  = \eta\,(-1.047 + 0.762 + 0.966) = +0.681\,\eta .
+\]
+The large gradient, which points to the minimum, is divided by the large $\sqrt{v_k}$ that it causes itself; the small ones come when $v_k$ has already decreased. Projected onto
+$[-1,1]$ after each step, the iterates climb to $\theta = 1$, the \emph{largest} mean loss, and stay near this point; the same happens with
+$\eta_k$ proportional to $1/\sqrt k$. Gradient descent moves by $-\eta(3 - 1 - 1) = -\eta$ per period, towards the minimum.
+\end{example}
+
+A second difficulty concerns regularization. Adding an $L^2$
+penalty $\frac\lambda2\norm\theta^2$ to the loss puts $\lambda\theta$ inside the gradient, where Adam divides it by $\sqrt{\hat v}$: coordinates with
+large gradients are regularized less than the others. AdamW (Loshchilov and Hutter, \emph{Decoupled Weight
 Decay Regularization}, ICLR, 2019) applies the decay outside the adaptive step,
 \[
   \theta_{k+1} = \theta_k - \eta\Bigl(\frac{\hat m_k}{\sqrt{\hat v_k} + \epsilon} + \lambda\theta_k\Bigr),
 \]
-and generalizes better in practice. For plain SGD the two forms coincide. Weight decay
+and generalized better in the experiments of its authors. This is the form of PyTorch; in the paper the decay is multiplied by the factor of the schedule but not by
+the learning rate, so the two coefficients $\lambda$ differ by the factor $\eta$. For plain SGD the penalty and the decay coincide,
+since $\theta_k - \eta(g_k + \lambda\theta_k)$ is both; with momentum they do not, because the penalty enters the velocity. Weight decay
 shrinks towards the origin of parameter space, a choice discussed in
 \cref{gradient-tangent-space:ex:decay}.
 
 \section{Learning-rate schedules}\label{optimizers:sec:schedules}
 
 A schedule $\eta_t$, with $t$ the step or the epoch, combines a large rate early (fast progress,
-and noise that explores) with a small rate late (to settle below the noise floor). Common
-choices, with initial rate $\eta_0$ and $T$ total steps:
+and noise that explores) with a small rate late (to reduce the fluctuations due to the noise). Common
+choices, with a reference rate $\eta_0$ (the initial rate, or the rate reached after a warm-up) and $T$ total steps:
 \begin{itemize}[nosep]
   \item \textbf{step decay} $\eta_t = \eta_0\gamma^{\lfloor t/s\rfloor}$, e.g.\ divide by $10$ every $s$ epochs;
   \item \textbf{exponential decay} $\eta_t = \eta_0\gamma^t$;
@@ -345,7 +400,7 @@ for xb, yb in batches:          # num_steps iterations
 \section{Second-order and quasi-Newton methods}\label{optimizers:sec:quasi-newton}
 
 Newton's step $\theta - H^{-1}\nabla\ell$ needs the Hessian, which has $p^2$ entries for $p$ parameters: impossible
-to store for a network, and not positive definite away from a minimum. \emph{Quasi-Newton}
+to store for a network; and away from a minimum the Hessian need not be positive definite, so that the step may go up. \emph{Quasi-Newton}
 methods build an approximation $B_k\approx H$ from gradients alone. With $s_k = \theta_{k+1} - \theta_k$ and
 $y_k = \nabla\ell(\theta_{k+1}) - \nabla\ell(\theta_k)$, they impose the \emph{secant equation} $B_{k+1}s_k = y_k$, which a quadratic's Hessian
 satisfies exactly. The BFGS update (found
@@ -355,15 +410,16 @@ independently by Broyden, Fletcher, Goldfarb and Shanno, in four papers of
   B_{k+1} = B_k + \frac{y_ky_k^\top}{y_k^\top s_k} - \frac{B_ks_ks_k^\top B_k}{s_k^\top B_ks_k},
 \]
 and the step is $-\alpha_kB_k^{-1}\nabla\ell(\theta_k)$ with a line search. $B_{k+1}$ stays positive definite as long as the
-\emph{curvature condition} $y_k^\top s_k>0$ holds, which a line search satisfying the Wolfe conditions
+\emph{curvature condition} $y_k^\top s_k>0$ holds (starting from a positive definite $B_0$; \cref{optimizers:exr:5}), which a line search satisfying the Wolfe conditions
 guarantees (Nocedal and Wright, \emph{Numerical Optimization}, 2nd ed., 2006, ch.~6). In
 practice one updates the inverse $B_k^{-1}$ directly. L-BFGS (Liu and Nocedal,
 \emph{On the Limited Memory BFGS Method for Large Scale Optimization},
 Mathematical Programming, 1989) keeps only the last $m\approx10$ pairs $(s_k,
 y_k)$ and applies $B_k^{-1}$ implicitly in $O(mp)$
-operations. These methods converge superlinearly near a well-conditioned minimum with
-exact gradients; with mini-batch noise the secant pairs become unreliable, which is why
-they are used for full-batch problems of moderate size (\texttt{torch.optim.LBFGS},
+operations. With exact gradients, BFGS converges superlinearly near a minimum where the Hessian is positive definite and Lipschitz
+(Nocedal and Wright, §6.4); L-BFGS, which forgets old pairs, loses this property and is slow on badly conditioned
+problems. With mini-batch noise the secant pairs become unreliable, which is why
+these methods are used for full-batch problems of moderate size (\texttt{torch.optim.LBFGS},
 \texttt{scipy.optimize.minimize(method="L-BFGS-B")}) rather than for training large
 networks.
 
@@ -372,10 +428,10 @@ networks.
   \item On a quadratic, gradient descent needs $\eta<2/L$ and converges at rate $\frac{\kappa - 1}{\kappa + 1}$ at best: about $\kappa/2$
         steps per factor $e$. At a critical point a definite Hessian decides min or max; mixed
         signs give a saddle.
-  \item Heavy-ball momentum, tuned, achieves $\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}$ on quadratics; Nesterov's method achieves
-        $1 - 1/\sqrt\kappa$ for all smooth strongly convex functions.
+  \item Heavy-ball momentum, tuned, achieves $\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}$ for the error on quadratics; Nesterov's method achieves
+        $1 - 1/\sqrt\kappa$ for the loss gap, for all smooth strongly convex functions.
   \item AdaGrad, RMSProp and Adam scale each coordinate by the root of an average of squared
-        gradients; Adam adds momentum and a bias correction $1/(1 - \beta^k)$; its first step is $-\eta\sign(g)$.
+        gradients; Adam adds momentum and a bias correction $1/(1 - \beta^k)$; its first step is about $-\eta\sign(g)$.
         AdamW decouples weight decay from the scaling.
   \item Schedules decrease $\eta$ (step, exponential, cosine), often after a warm-up.
   \item BFGS and L-BFGS approximate Newton's method from gradient differences; they need
@@ -402,13 +458,13 @@ step?
 \end{exercise}
 
 \begin{exercise}\label{optimizers:exr:3}
-Show that the first Adam step is $-\eta g_1/(\abs{g_1} + \epsilon)$, and that Adam's update is unchanged (for $\epsilon = 0$) if
+Show that the first Adam step is $-\eta g_1/(\abs{g_1} + \epsilon)$, and that Adam's update is unchanged (for $\epsilon = 0$ and $g_1$ without zero coordinate) if
 every gradient is replaced by $Dg_k$ for a fixed diagonal $D$ with positive entries.
 \solutionlink{optimizers:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{optimizers:exr:4}
-With $\beta_2 = 0.999$, what is $\E[v_1]$ in terms of $\E[g^2]$ without bias correction? After how many steps is the
+Assume that the $g_k^2$ have a common mean $\E[g^2]$. With $\beta_2 = 0.999$, what is $\E[v_1]$ in terms of $\E[g^2]$ without bias correction? After how many steps is the
 bias factor $1 - \beta_2^k$ above $0.5$? Above $0.99$?
 \solutionlink{optimizers:exr:4}
 \end{exercise}

@@ -2,8 +2,8 @@
 \esschapter{ch:normalization}{Normalization Layers}{Batch normalization
 standardizes each unit over the mini-batch and then applies a learned
 scale and shift; at test time it uses running statistics and is an
-affine map that folds into the preceding layer. Its Jacobian is a
-projection: the gradient ignores shifts and rescalings of the batch.
+affine map that folds into the preceding layer. Up to a factor, the
+Jacobian of the standardization is a projection: the gradient ignores shifts and rescalings of the batch.
 The weights feeding a normalized unit are scale invariant, which gives
 an effective learning rate $\eta/\norm w^2$. Layer, instance, group and
 RMS normalization use the statistics of a single example.}
@@ -58,7 +58,8 @@ current batch of size $m$):
   +\alpha\tfrac m{m-1}\sigma^2_{\mathcal B},
 \]
 with $\alpha=0.1$ in PyTorch (its argument \texttt{momentum}; $\alpha$
-is the weight of the \emph{new} value). At test time the layer computes
+is the weight of the \emph{new} value) and the unbiased variance,
+although $\hat z_i$ is computed with the biased one. At test time the layer computes
 $y=\gamma(z-\mu_{\mathrm{run}})/\sqrt{\sigma^2_{\mathrm{run}}+\epsilon}
 +\beta$: an affine function of $z$, the same for every example.
 \end{essdef}
@@ -99,14 +100,15 @@ $\partial\ell/\partial\gamma=\sum_ig_i\hat z_i$, and
   \qquad\text{that is}\qquad\nabla_z\ell=\frac\gamma s\,P\,g,\quad
   P=I-\tfrac1m\mathbf 1\mathbf 1^\top-\tfrac1m\hat z\hat z^\top.
 \]
-For $\epsilon=0$, $P$ is the orthogonal projection onto the complement
-of $\operatorname{span}(\mathbf 1,\hat z)$; in particular
-$\sum_j\partial\ell/\partial z_j=0$ and
+Always $\sum_j\partial\ell/\partial z_j=0$. For $\epsilon=0$ and
+$\sigma_{\mathcal B}>0$, $P$ is the orthogonal projection onto the
+orthogonal complement of $\operatorname{span}(\mathbf 1,\hat z)$, so also
 $\sum_j\hat z_j\,\partial\ell/\partial z_j=0$.
-\esswords{shifting all the $z_i$ by a constant, or scaling them by a
-positive factor, leaves $\hat z$ unchanged; the loss cannot change in
-the directions $\mathbf 1$ and $z-\mu_{\mathcal B}\mathbf 1$, so the
-gradient has no component along them.}
+\esswords{shifting all the $z_i$ by a constant, or multiplying their
+deviations from the mean by a positive factor, leaves $\hat z$
+unchanged; the loss does not change in the directions $\mathbf 1$ and
+$z-\mu_{\mathcal B}\mathbf 1$, so the gradient has no component along
+them. For $m=2$ nothing is left: $P=0$.}
 \end{essthm}
 
 \begin{essproof}[2]{The Jacobian of the normalization}%
@@ -133,7 +135,7 @@ $\partial\ell/\partial\gamma=\sum_ig_i\hat z_i=-2.6726$, and
 which sums to $0$ and is orthogonal to $\hat z$. Treating
 $\mu_{\mathcal B}$ and $\sigma_{\mathcal B}$ as constants would give
 $\gamma g/s=(1.069,0,0,-1.069)$, which is wrong: for $z_4$ the direct
-effect $-1.069$ is more than cancelled by the effect $+1.146$ through
+effect $-1.069$ is more than cancelled by the effect $+1.145$ through
 $\sigma_{\mathcal B}$ (increasing $z_4=6$ widens the batch and shrinks
 every $\hat z_i$ towards $0$).
 \end{essex}
@@ -163,14 +165,14 @@ that the batch mean and standard deviation depend on $z$.}
 
 \begin{essthm}[2]{What is established and what is not}%
 {normalization:sec:why}
-Batch normalization allows much larger learning rates, reduces the
-sensitivity to the initialization and keeps activations out of
-saturated regions. The original explanation, the reduction of
+Observed: batch normalization allows much larger learning rates, reduces
+the sensitivity to the initialization and makes it possible to train with
+saturating activations. The original explanation, the reduction of
 \emph{internal covariate shift} (the distribution of the inputs of each
 layer changes as earlier layers are updated), is contested: networks
 with noise of changing mean and variance injected \emph{after} each
 normalization layer train almost as well, and batch normalization makes
-the loss and its gradient more Lipschitz along the training trajectory
+the loss and its gradient vary less along the training trajectory
 (Santurkar, Tsipras, Ilyas and Madry, quoted in the book). The smoother
 loss landscape is the main alternative mechanism; the question is not
 fully settled.
@@ -178,8 +180,8 @@ fully settled.
 
 \begin{essthm}[3]{Consequences of scale invariance}%
 {normalization:prop:scale}
-Let $\ell$ be a differentiable function of a weight vector $w$ with
-$\ell(cw)=\ell(w)$ for all $c>0$; this is the case of the weights $w$
+Let $\ell$ be a function of a weight vector $w$, differentiable at every
+$w\ne0$, with $\ell(cw)=\ell(w)$ for all $c>0$; this is the case of the weights $w$
 of a unit $z=w^\top a$ followed by batch normalization (with $\epsilon$
 negligible). Then
 \[
@@ -191,8 +193,8 @@ $\norm{w_{k+1}}^2=\norm{w_k}^2+\eta^2\norm{\nabla\ell(w_k)}^2$.
 on $w$ changes it by about $\eta\norm{\nabla\ell(u)}/\norm w^2$: the
 \emph{effective learning rate} is $\eta/\norm w^2$. It decreases as
 $\norm w$ grows, a built-in schedule; weight decay, which shrinks
-$\norm w$, then acts as an increase of the effective learning rate
-rather than as a regularizer.}
+$\norm w$, then acts through an increase of the effective learning
+rate.}
 \end{essthm}
 
 \begin{essproof}[2]{Differentiate the invariance}%
@@ -231,8 +233,8 @@ group norm ($G$ groups) & $p,q$ and the $C/G$ channels of a group
         $\hat a_j=(a_j-\mu)/\sqrt{\sigma^2+\epsilon}$ and
         $y_j=\gamma_j\hat a_j+\beta_j$. It does not depend on the
         batch, behaves identically at training and test time, and
-        applies to sequences token by token: the normalization of
-        recurrent networks and transformers.
+        applies to sequences token by token: with RMS normalization, the
+        usual normalization of transformers.
   \item \emph{Instance normalization} removes the contrast and colour
         statistics of each image (style transfer, image generation).
   \item \emph{Group normalization}: $G=1$ is layer normalization, $G=C$
@@ -241,8 +243,9 @@ group norm ($G$ groups) & $p,q$ and the $C/G$ channels of a group
   \item \emph{RMS normalization} drops the mean subtraction:
         $y_j=\gamma_ja_j/\sqrt{\frac1n\sum_ka_k^2+\epsilon}$.
 \end{tight}
-All are invariant to rescaling together the weights (and biases) of the
-preceding layer that feed one set of statistics, so the consequences of
+Applied directly to the output of an affine layer (and for
+$\epsilon=0$), all are invariant to multiplying by one $c>0$ all the
+weights (and biases) that feed one set of statistics, so the consequences of
 scale invariance apply to them too.
 \end{essdef}
 
@@ -279,7 +282,7 @@ root $4.243$: RMS normalization gives $(0.471,0.943,0.943,1.414)$.
 \begin{esspitfall}
 \begin{tight}
   \item During training the output for one example depends on which
-        other examples share its batch. This noise regularizes, and
+        other examples share its batch. This noise can regularize, and
         makes batch normalization fail for very small batches (with
         $m=1$, $\hat z=0$ and the output is $\beta$ whatever the
         input).

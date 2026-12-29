@@ -5,15 +5,15 @@ inverted dropout rescales them so that the test-time network is left
 unchanged. It trains an exponentially large family of weight-sharing
 sub-networks, and for linear regression it is, in expectation, a ridge
 penalty. The deterministic network used at test time is exact for
-linear maps and, as a geometric mean, for a softmax output; otherwise
-it is an approximation.}
+affine maps and, as a geometric mean, for a softmax output; otherwise
+it is in general an approximation.}
 
 \esssection{Definition}
 
 \begin{essdef}[3]{Dropout, standard and inverted}{dropout:def:dropout}
 Convention: $p$ is the \emph{drop} probability and $q=1-p$ the
-\emph{keep} probability (PyTorch's convention; the original papers use
-$p$ for the keep probability). Let $a\in\R^n$ be the activations of a
+\emph{keep} probability, $0\le p<1$ (PyTorch's convention; Srivastava et
+al.\ use $p$ for the keep probability). Let $a\in\R^n$ be the activations of a
 layer. At each training step draw a mask $m\in\{0,1\}^n$ with
 independent coordinates $m_j\sim\mathrm{Bernoulli}(q)$, independently
 for each example, and output $\tilde a$:
@@ -39,8 +39,9 @@ with probability $q=1-p$, and $\tilde a_j$ the output of dropout.
 Inverted dropout gives $\E[\tilde a_j]=a_j$ and
 $\Var(\tilde a_j)=\frac pq\,a_j^2$; standard dropout gives
 $\E[\tilde a_j]=qa_j$ and $\Var(\tilde a_j)=pq\,a_j^2$.
-\esswords{$\E[m_j]=q$ and $\Var(m_j)=pq$. For $p=0.5$ a kept unit
-outputs $2a_j$ and the standard deviation equals the mean: dropout is a
+\esswords{$\E[m_j]=q$ and $\Var(m_j)=pq$. For $p=0.5$ a unit
+outputs $0$ or $2a_j$, and the standard deviation $\abs{a_j}$ is as large
+as the mean: dropout is a
 strong multiplicative noise.}
 \end{essthm}
 
@@ -70,8 +71,8 @@ induces on a linear model. Red dots: $p=0.1$ (value $0.11$), $p=0.2$
 other units, which may be dropped; it is pushed to compute features
 useful in many contexts. \emph{Ensembles}: each mask selects a
 sub-network; with $n$ droppable units there are $2^n$ sub-networks
-sharing the same weights, and each training step trains one of them on
-one mini-batch. At test time one would like to average their
+sharing the same weights, and each training step trains, on each example,
+the one selected by the mask of this example. At test time one would like to average their
 predictions.
 \end{essthm}
 
@@ -109,10 +110,10 @@ The ideal prediction averages over masks, $\E_m[f(x;m)]$, which has
 $2^n$ terms per dropout layer with $n$ units. The \emph{weight-scaling
 rule} replaces each mask by its expectation: use the deterministic
 network (inverted dropout), or the network with activations multiplied
-by $q$ (standard dropout). If the network is linear in the dropped
-activations, expectation and network commute and the rule is exact;
-this covers the last layer before the output (the logits are linear in
-the last hidden activations).
+by $q$ (standard dropout). If the output is an affine function of the
+dropped activations, expectation and network commute and the rule is
+exact; this covers dropout on the last hidden layer when the output is a
+regression output or the logits, not the probabilities.
 \end{essdef}
 
 \begin{essthm}[2]{Softmax output: exact as a geometric mean}%
@@ -127,8 +128,8 @@ these distributions over masks, renormalized,
 equals $\softmax\bigl(W(qx)\bigr)_y$, the prediction of the
 weight-scaled network.
 \esswords{it is the \emph{geometric}, not the arithmetic, mean of the
-ensemble; with hidden nonlinearities between dropout and output it no
-longer holds. Proof: $\log P_m(y\mid x)=w_y^\top(m\odot x)-\log Z_m$
+ensemble; with hidden nonlinearities between dropout and output it fails
+in general. Proof (with $w_y^\top$ the row $y$ of $W$): $\log P_m(y\mid x)=w_y^\top(m\odot x)-\log Z_m$
 with $Z_m$ independent of $y$; its expectation over $m$ is
 $w_y^\top(qx)$ minus a constant.}
 \end{essthm}
@@ -147,9 +148,9 @@ A ReLU unit receives $x=(1,1)$ with weights $w=(1,-1)$, with inverted
 dropout, $p=\frac12$: $h=\mathrm{ReLU}(2m_1-2m_2)$. The four masks
 $(m_1,m_2)=(1,1),(1,0),(0,1),(0,0)$, each of probability $\frac14$,
 give $h=0,2,0,0$, so $\E[h]=0.5$. The deterministic network gives
-$\mathrm{ReLU}(1-1)=0$. In general $\E[\phi(Z)]\ne\phi(\E Z)$: the rule
-only approximates the average over masks; in practice the approximation
-is good enough that it is almost always used.
+$\mathrm{ReLU}(1-1)=0$. In general $\E[\phi(Z)]\ne\phi(\E[Z])$ for a nonlinear $\phi$: the rule
+only approximates the average over masks; it is used because it costs one
+pass and works well in experiments.
 \end{essex}
 
 \begin{essmethod}[2]{Monte Carlo dropout}
@@ -165,7 +166,7 @@ is good enough that it is almost always used.
         prediction depends on the mask.
 \end{steps}
 Training with dropout and weight decay can be read as approximate
-variational inference in a Bayesian network, with an approximate
+variational inference in a Bayesian neural network (random weights), with an approximate
 posterior over weights given by the random masks (Gal and Ghahramani,
 quoted in the book); the spread is then a rough estimate of model
 uncertainty, not a sample from the true posterior. In the ReLU example
@@ -178,8 +179,8 @@ passes (\exr{dropout:exr:4}).
 \begin{essdef}[2]{Values and variants}{dropout:sec:practice}
 Original recommendations: $p=0.5$ for large fully connected hidden
 layers, $p\approx0.2$ for inputs; transformers use $p=0.1$. Dropout is
-usually not applied to the output layer, and networks with dropout need
-more epochs (noisier gradients). In convolutional layers neighbouring
+usually not applied to the output layer, and networks with dropout
+usually need more epochs (noisier gradients). In convolutional layers neighbouring
 activations are strongly correlated, so dropping single entries removes
 little information: \emph{spatial dropout} drops whole channels,
 \emph{Cutout} masks a square patch of the input image,
@@ -191,9 +192,9 @@ in training mode and is the identity in evaluation mode.
 \begin{esspitfall}
 \begin{tight}
   \item Two conventions for $p$ coexist: drop probability (PyTorch,
-        this chapter) and keep probability (the original papers).
-  \item The test-time network is not the average of the sub-networks
-        as soon as a nonlinearity follows the dropped layer.
+        this chapter) and keep probability (Srivastava et al.).
+  \item The test-time network is in general not the average of the
+        sub-networks when a nonlinearity follows the dropped layer.
   \item Calling \texttt{model.train()} to keep dropout active at test
         time also puts batch normalization in training mode: it then
         normalizes with the statistics of the test batch and updates

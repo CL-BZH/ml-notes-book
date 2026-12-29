@@ -2,7 +2,7 @@
 \esschapter{ch:optimizers}{Optimization Algorithms for Training}{On a
 quadratic, the largest curvature limits the step of gradient descent
 and the smallest sets its speed: the rate is governed by the condition
-number $\kappa$. Momentum replaces $\kappa$ by $\sqrt\kappa$; adaptive
+number $\kappa$. Tuned momentum replaces $\kappa$ by $\sqrt\kappa$; adaptive
 methods (AdaGrad, RMSProp, Adam) give each coordinate its own step, and
 AdamW decouples weight decay from that scaling. Schedules use a large
 rate early and a small one late; quasi-Newton methods serve full-batch
@@ -48,8 +48,9 @@ The rate is best for $\eta=2/(L+\mu)$, where
 $\rho=\dfrac{L-\mu}{L+\mu}=\dfrac{\kappa-1}{\kappa+1}$.
 \esswords{the step size is limited by the \emph{largest} curvature
 (beyond $2/L$ the steep direction diverges) and the speed by the
-\emph{smallest}: along the flat direction the error is multiplied by
-about $1-2/\kappa$ per step, so about $\kappa/2$ steps divide it by
+\emph{smallest}: with the best $\eta$ and $\kappa$ large, the error
+along the flat direction is multiplied by about $1-2/\kappa$ per step,
+so about $\kappa/2$ steps divide it by
 $e$. With $\kappa$ large the iterates zig-zag across the steep
 direction while crawling along the flat one.}
 \end{essthm}
@@ -87,7 +88,7 @@ $\eta$, the second increases; they are equal at $\eta=2/(L+\mu)$.
 \end{axis}
 \end{tikzpicture}}{The contraction factor of gradient descent for
 $\mu=1$, $L=25$ (the running example). The green line is the factor of
-the flat direction, the brown one that of the steep direction, the
+the flat direction, the orange one that of the steep direction, the
 dashed blue curve their maximum $\rho(\eta)$. It is smallest at
 $\eta=2/(L+\mu)=2/26$ (red dot, $\rho=24/26\approx0.92$) and reaches
 $1$ at $\eta=2/L$, beyond which the steep direction diverges.}
@@ -115,8 +116,8 @@ shrinks by $0.96$ per step. With $\eta=2/26$ the rate is $0.923$ and
 $\theta_2$ changes sign at every step. With $\eta=2/L=0.08$, $\theta_2$
 oscillates between $1$ and $-1$ forever (\exr{optimizers:exr:1}). On
 this deterministic problem tuned momentum wins; Adam's strength is
-robustness to badly scaled parameters and to the choice of $\eta$ on
-large noisy problems.
+robustness, on large noisy problems, to gradients of very different
+sizes and in practice to the choice of $\eta$.
 \end{essex}
 
 \esstikz{\begin{tikzpicture}
@@ -169,18 +170,22 @@ $\theta_2$ overshoots $0$ and oscillates slowly.}
 \begin{essthm}[1]{Stochastic gradients}{optimizers:sec:gd}
 With a mini-batch gradient $g=\nabla\ell+\xi$, where the noise $\xi$
 has mean $0$ and covariance $\Sigma/B$ for a batch of size $B$, the
-iterates do not converge to $\theta^*$ with a constant step: they
+iterates do not converge to $\theta^*$ with a constant step (unless the
+noise vanishes there): they
 fluctuate in a region whose size grows with $\eta$ and with the noise.
+On a coordinate of the quadratic model with curvature $\lambda$ and
+independent noises of variance $s^2$, the variance of the error tends to
+$\eta s^2/(\lambda(2-\eta\lambda))$ for $0<\eta<2/\lambda$.
 Steps with $\sum_k\eta_k=\infty$ and $\sum_k\eta_k^2<\infty$, such as
 $\eta_k\propto1/k$, give convergence under suitable assumptions
-(Robbins and Monro, quoted in the book).
+(conditions that go back to Robbins and Monro, quoted in the book).
 \end{essthm}
 
 \esssection{Momentum}
 
 \begin{essdef}[3]{Heavy-ball momentum}{optimizers:sec:momentum}
 Polyak's \emph{heavy-ball} method adds a fraction of the previous
-displacement, with $0\le\beta<1$:
+displacement, with $0\le\beta<1$ and $\theta_{-1}=\theta_0$:
 \[
   \theta_{k+1}=\theta_k-\eta\nabla\ell(\theta_k)
   +\beta(\theta_k-\theta_{k-1}).
@@ -201,13 +206,14 @@ $1/(1-\beta)$, components that alternate cancel.
 
 \begin{essthm}[3]{Heavy ball on a quadratic}{optimizers:thm:hb}
 On the quadratic model (eigenvalues of $H$ between $\mu>0$ and $L$,
-$\kappa=L/\mu$), the heavy-ball method with
+$\kappa=L/\mu>1$), let
 \[
   \eta=\frac4{(\sqrt L+\sqrt\mu)^2},\qquad
-  \beta=\Bigl(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\Bigr)^2
+  \beta=\Bigl(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\Bigr)^2,\qquad
+  r=\sqrt\beta=\frac{\sqrt\kappa-1}{\sqrt\kappa+1}.
 \]
-has an error that decreases like $k\,r^k$ with
-$r=\sqrt\beta=\dfrac{\sqrt\kappa-1}{\sqrt\kappa+1}$.
+The errors $e_k=\theta_k-\theta^*$ of the heavy-ball method satisfy
+$\norm{e_k}\le\bigl(1+(1+r)k\bigr)\,r^k\,\norm{e_0}$ for all $k$.
 \esswords{the number of steps to divide the error by $e$ goes from
 about $\kappa/2$ to about $\sqrt\kappa/2$: for $\kappa=10^4$, from
 $5000$ to $50$. The guarantee is specific to quadratics: on general
@@ -219,13 +225,17 @@ can fail to converge (Lessard, Recht and Packard, quoted).}
 {optimizers:thm:hb}
 In the eigenbasis each coordinate follows
 $x_{k+1}=(1+\beta-\eta\lambda)x_k-\beta x_{k-1}$, with characteristic
-polynomial $r^2-(1+\beta-\eta\lambda)r+\beta$. The product of the roots
+polynomial $t^2-(1+\beta-\eta\lambda)t+\beta$. The product of the roots
 is $\beta$: when the discriminant is $\le0$ both roots have modulus
 $\sqrt\beta$. This holds iff
 $(1-\sqrt\beta)^2\le\eta\lambda\le(1+\sqrt\beta)^2$. Requiring it for
 all $\lambda\in[\mu,L]$ with the smallest possible $\beta$ forces
 $\eta\mu=(1-\sqrt\beta)^2$ and $\eta L=(1+\sqrt\beta)^2$, which give
-the stated $\beta$ and $\eta$.
+the stated $\beta$ and $\eta$. With roots $re^{\pm i\varphi}$,
+$x_k=r^k\bigl(x_0\cos k\varphi+c\,\frac{\sin k\varphi}{\sin\varphi}
+\bigr)$, where $\abs c\le(1+r)\abs{x_0}$ and
+$\abs{\sin k\varphi}\le k\abs{\sin\varphi}$: this is the factor
+$1+(1+r)k$.
 \end{essproof}
 
 \begin{essthm}[2]{Nesterov momentum}{optimizers:sec:momentum}
@@ -239,7 +249,7 @@ With $\eta=1/L$ and $\beta=(\sqrt\kappa-1)/(\sqrt\kappa+1)$, the loss
 gap decreases like $(1-1/\sqrt\kappa)^k$ for every $L$-smooth,
 $\mu$-strongly convex function, not only quadratics (quoted from
 Nesterov, not proved in the book). In deep learning both forms of
-momentum are used with $\beta\approx0.9$; their benefit there, with
+momentum are used, typically with $\beta\approx0.9$; their benefit there, with
 noisy gradients and a non-convex loss, is empirical.
 \end{essthm}
 
@@ -255,9 +265,10 @@ $\epsilon\approx10^{-8}$ prevents a division by zero.
   G_k=G_{k-1}+g_k^2,\qquad
   \theta_{k+1}=\theta_k-\frac\eta{\sqrt{G_k}+\epsilon}\,g_k.
 \]
-Coordinates with rare or small gradients get large steps, which suits
-sparse features; but $G_k$ only grows, so the steps eventually become
-too small for non-convex training. \emph{RMSProp} replaces the sum by
+Coordinates whose gradients have been rare or small keep a larger
+factor $\eta/\sqrt{G_k}$, which suits sparse features; but $G_k$ only
+grows, so this factor only decreases, often too early in non-convex
+training. \emph{RMSProp} replaces the sum by
 an exponential moving average, $G_k=\gamma G_{k-1}+(1-\gamma)g_k^2$
 with $\gamma\approx0.9$, so the scale follows recent gradients only.
 \end{essdef}
@@ -278,18 +289,22 @@ $v_k$ is the average of the squared gradients, not a velocity.
 
 \begin{essthm}[3]{Bias correction}{optimizers:prop:bias}
 In Adam, if the gradients $g_k$ have a common mean $\bar g$, then
-$\E[m_k]=(1-\beta_1^k)\bar g$, so $\E[\hat m_k]=\bar g$; the same holds
-for $v_k$ and the second moment.
+$\E[m_k]=(1-\beta_1^k)\bar g$, so $\E[\hat m_k]=\bar g$. If the squares
+$g_k^2$ have a common mean $\overline{g^2}$, then
+$\E[v_k]=(1-\beta_2^k)\overline{g^2}$ and
+$\E[\hat v_k]=\overline{g^2}$.
 \esswords{unrolling, $m_k=(1-\beta_1)\sum_{i=1}^k\beta_1^{k-i}g_i$ and
 the weights sum to $1-\beta_1^k$. Without the correction, the averages
-started at $0$ are biased towards $0$ during the first $1/(1-\beta)$
-steps, a thousand steps for $\beta_2=0.999$.}
+started at $0$ are biased towards $0$ during a number of steps of order
+$1/(1-\beta)$, a thousand for $\beta_2=0.999$, and the first step would
+be about $3.2\,\eta$ instead of $\eta$.}
 \end{essthm}
 
 \begin{essthm}[2]{What Adam does}{optimizers:sec:adaptive}
 At the first step $\hat m_1=g_1$ and $\hat v_1=g_1^2$, so the update is
 $-\eta g_1/(\abs{g_1}+\epsilon)\approx-\eta\sign(g_1)$: every
-coordinate moves by $\eta$, whatever the size of its gradient. Later,
+coordinate moves by about $\eta$, whatever the size of its gradient
+(if it is much larger than $\epsilon$). Later,
 $\hat m/\sqrt{\hat v}$ is close to $\pm1$ when a coordinate's gradient
 is consistent and small when it fluctuates. For $\epsilon=0$ the update
 is unchanged if every gradient is multiplied by a fixed diagonal matrix
@@ -301,23 +316,24 @@ curvature, sets its speed.
 {optimizers:sec:adaptive}
 Adding the penalty $\frac\lambda2\norm\theta^2$ to the loss puts
 $\lambda\theta$ inside the gradient, where Adam divides it by
-$\sqrt{\hat v}$: coordinates with large gradients are barely
-regularized. \emph{AdamW} applies the decay outside the adaptive step,
+$\sqrt{\hat v}$: coordinates with large gradients are regularized less
+than the others. \emph{AdamW} applies the decay outside the adaptive step,
 \[
   \theta_{k+1}=\theta_k-\eta\Bigl(
   \frac{\hat m_k}{\sqrt{\hat v_k}+\epsilon}+\lambda\theta_k\Bigr),
 \]
-and generalizes better in practice. For plain SGD the two forms
-coincide.
+(the form of PyTorch; in the paper the decay is not multiplied by the
+learning rate), and generalized better in the experiments of its
+authors. For plain SGD, without momentum, the two forms coincide.
 \end{essdef}
 
 \esssection{Learning-rate schedules}
 
 \begin{essdef}[2]{Common schedules}{optimizers:sec:schedules}
-A schedule $\eta_t$ ($t$ the step or the epoch, $\eta_0$ the initial
-rate, $T$ the total number of steps) combines a large rate early (fast
-progress, and noise that explores) with a small rate late (to settle
-below the noise floor).
+A schedule $\eta_t$ ($t$ the step or the epoch, $\eta_0$ a reference
+rate: the initial one, or the one reached after a warm-up, $T$ the total number of steps) combines a large rate early (fast
+progress, and noise that explores) with a small rate late (to reduce
+the fluctuations due to the noise).
 \begin{tight}
   \item \emph{Step decay}: $\eta_t=\eta_0\gamma^{\lfloor t/s\rfloor}$,
         for instance divide by $10$ every $s$ epochs.
@@ -351,7 +367,7 @@ below the noise floor).
 \end{axis}
 \end{tikzpicture}}{Three schedules over a training run, as fractions of
 the initial rate (book, Figure~\bk{optimizers:fig:schedules}): step
-decay (blue), cosine with $\eta_{\min}=0$ (dashed brown), and a linear
+decay (blue), cosine with $\eta_{\min}=0$ (dashed orange), and a linear
 warm-up over the first $10\%$ followed by a cosine (green).}
 
 \esssection{Second-order and quasi-Newton methods}
@@ -359,8 +375,8 @@ warm-up over the first $10\%$ followed by a cosine (green).}
 \begin{essdef}[1]{Secant equation, BFGS, L-BFGS}%
 {optimizers:sec:quasi-newton}
 Newton's step $\theta-H^{-1}\nabla\ell$ converges in one step on a
-quadratic, but the Hessian has $p^2$ entries for $p$ parameters and is
-not positive definite away from a minimum. \emph{Quasi-Newton} methods
+quadratic, but the Hessian has $p^2$ entries for $p$ parameters and need
+not be positive definite away from a minimum. \emph{Quasi-Newton} methods
 build $B_k\approx H$ from gradients alone. With
 $s_k=\theta_{k+1}-\theta_k$ and
 $y_k=\nabla\ell(\theta_{k+1})-\nabla\ell(\theta_k)$ they impose the
@@ -387,12 +403,17 @@ $(s_k,y_k)$ and applies $B_k^{-1}$ implicitly in $O(mp)$ operations.
         shrinks the whole step at once, while the classical velocity
         coasts at the old speed and decays only geometrically
         (\exr{optimizers:exr:2}).
-  \item The factor $k$ in $k\,r^k$ matters: on the running example the
+  \item The factor $1+(1+r)k$ matters: on the running example the
         heavy ball needs $25$ steps, not the $18$ that $r^k$ alone
         suggests.
   \item Adam can fail to converge even on simple convex problems,
         because $\hat v$ can decrease and enlarge the steps (Reddi,
-        Kale and Kumar, quoted; AMSGrad keeps $v$ non-decreasing).
+        Kale and Kumar; AMSGrad divides by the root of
+        $\max_{i\le k}v_i$). With the gradients $3,-1,-1$ repeated on
+        $[-1,1]$, $\beta_1=0$ and $\beta_2=0.1$, Adam moves by
+        $+0.68\,\eta$ per period and ends at $1$, although the mean loss
+        $\frac13\theta$ is minimal at $-1$ (book,
+        Example~\bk{optimizers:ex:reddi}).
   \item With Adam, an $L^2$ penalty in the loss is not weight decay;
         use AdamW.
   \item Quasi-Newton methods need accurate gradients: with mini-batch
