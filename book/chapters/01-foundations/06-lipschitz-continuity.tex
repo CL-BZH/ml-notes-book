@@ -5,9 +5,9 @@
 \begin{chapterintro}
 Many guarantees in machine learning --- that a classifier cannot be fooled by
 a tiny perturbation, that gradient descent with a given step size makes
-progress, that a GAN critic estimates a meaningful distance --- rest on one
-property: the function involved cannot change faster than a known rate. You
-will learn
+progress, that a network trained to compare two distributions measures a true
+distance between them --- rest on one property: the function involved cannot
+change faster than a known rate. You will learn
 \begin{itemize}[nosep]
   \item the definition of Lipschitz continuity and its geometric meaning;
   \item how to compute or bound Lipschitz constants: gradients, compositions,
@@ -16,10 +16,11 @@ will learn
         perturbations;
   \item the descent lemma: why a Lipschitz \emph{gradient} fixes the
         admissible learning rate;
-  \item the role of 1-Lipschitz functions in Wasserstein GANs, and other uses.
+  \item the role of 1-Lipschitz functions in Wasserstein generative
+        adversarial networks (GANs), and other uses.
 \end{itemize}
 \prerequisites{multivariable calculus (gradient, Jacobian, chain rule);
-matrix norms and singular values.}
+singular values of a matrix; gradient descent.}
 \end{chapterintro}
 
 \section{Definition and intuition}\label{lipschitz-continuity:sec:definition}
@@ -30,27 +31,19 @@ both spaces) if
 \begin{equation}\label{lipschitz-continuity:eq:lipschitz}
   \norm{f(x_1) - f(x_2)} \leq L\,\norm{x_1 - x_2}\qquad\text{for all } x_1,x_2.
 \end{equation}
-The \emph{Lipschitz constant} of $f$ is $\mathrm{Lip}(f) =
-\sup_{x_1\ne x_2}\norm{f(x_1) - f(x_2)}/\norm{x_1 - x_2}\in[0,\infty]$; $f$
-is $L$-Lipschitz if and only if $\mathrm{Lip}(f)\le L$, so $\mathrm{Lip}(f)$
-is the smallest admissible $L$ when one exists. The function $f$ is
-\emph{Lipschitz} if $\mathrm{Lip}(f)<\infty$. The same definitions apply
-to $f$ defined on a subset $S\subseteq\R^n$, with $x_1, x_2\in S$. Unless stated otherwise we use Euclidean norms.
+The \emph{Lipschitz constant} of $f$ is $\mathrm{Lip}(f) = \sup_{x_1\ne
+x_2}\norm{f(x_1) - f(x_2)}/\norm{x_1 - x_2}\in[0,\infty]$; $f$ is
+$L$-Lipschitz if and only if $\mathrm{Lip}(f)\le L$, so $\mathrm{Lip}(f)$ is
+the smallest admissible $L$ when one exists. The function $f$ is
+\emph{Lipschitz} if $\mathrm{Lip}(f)<\infty$. The same definitions apply to
+$f$ defined on a subset $S\subseteq\R^n$, with $x_1, x_2\in S$. Unless stated
+otherwise we use Euclidean norms.
 \end{definition}
-
-\begin{intuition}[A speed limit, and a cone]
-Dividing by $\norm{x_1-x_2}$, the definition says that no ``rate of change''
-of $f$ --- no slope of a chord of its graph --- exceeds $L$ in absolute value. For a function of
-one variable this has a picture: at every point of the graph, place a double
-cone with slopes $\pm L$; the graph never enters the inside of the cone
-(\cref{lipschitz-continuity:fig:cone}). A small $L$ means a function that
-changes slowly; a large $L$ allows sharp variations.
-\end{intuition}
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.62\textwidth, height=7cm, xmin=-3, xmax=3, ymin=-2.2, ymax=2.2,
+\begin{axis}[width=0.62\textwidth, height=5.8cm, xmin=-3, xmax=3, ymin=-2.2, ymax=2.2,
   axis lines=middle, axis on top, xtick=\empty, ytick=\empty, samples=120]
   \addplot[name path=up, draw=none, domain=-3:3] {0.5*sin(deg(2*0.6)) + 0.3*0.6 + 1.3*abs(x-0.6)};
   \addplot[name path=dn, draw=none, domain=-3:3] {0.5*sin(deg(2*0.6)) + 0.3*0.6 - 1.3*abs(x-0.6)};
@@ -66,9 +59,20 @@ changes slowly; a large $L$ allows sharp variations.
 \end{tikzpicture}
 \caption{The function $f(x) = \frac12\sin 2x + 0.3x$ has $\abs{f'}\leq 1.3$, so it
 is $1.3$-Lipschitz: at every point (here the black dot) its graph stays
-outside the shaded regions above and below the two dashed lines of slope $\pm1.3$.}
+outside the shaded regions above and below the two dashed lines of slope
+$\pm1.3$.}
 \label{lipschitz-continuity:fig:cone}
 \end{figure}
+
+\begin{intuition}[A speed limit, and a cone]
+Divide the inequality by $\norm{x_1-x_2}$: the definition says that no ``rate
+of change'' of $f$ --- for a function of one variable, no slope of a chord of
+its graph --- exceeds $L$ in absolute value. In one variable the condition has
+a picture: at every point of the graph, place a double cone with slopes $\pm
+L$; the graph never enters the inside of the cone
+(\cref{lipschitz-continuity:fig:cone}). A small $L$ means a function that
+changes slowly; a large $L$ allows sharp variations.
+\end{intuition}
 
 \begin{example}[Lipschitz or not?]\label{lipschitz-continuity:ex:examples}
 \begin{itemize}[nosep]
@@ -78,14 +82,17 @@ outside the shaded regions above and below the two dashed lines of slope $\pm1.3
         so it is $\frac14$-Lipschitz (by
         \cref{lipschitz-continuity:prop:jacobian} below); $\tanh$ is
         $1$-Lipschitz.
-  \item $x\mapsto x^2$ is not Lipschitz on $\R$ (its slope is unbounded), but it
-        is $2a$-Lipschitz on $[-a,a]$.
+  \item $x\mapsto x^2$ is not Lipschitz on $\R$ (its slope is unbounded), but
+        it is $2a$-Lipschitz on $[-a,a]$, because $\abs{x^2-y^2} =
+        \abs{x+y}\,\abs{x-y}\leq2a\abs{x-y}$ there.
   \item $x\mapsto\sqrt x$ on $[0,1]$ is continuous but not Lipschitz: near $0$
         the chord slopes $\sqrt h/h = 1/\sqrt h$ are unbounded.
   \item A linear map $x\mapsto Wx$ is Lipschitz with constant equal to its
         \emph{spectral norm} $\norm{W}_2 = \sigma_{\max}(W)$, the largest
         singular value, since $\norm{Wx_1 - Wx_2} = \norm{W(x_1-x_2)}$ and
-        $\norm{W}_2$ is by definition $\max_{u\neq0}\norm{Wu}/\norm u$.
+        $\norm{W}_2$ is by definition $\max_{u\neq0}\norm{Wu}/\norm u$. For
+        $W = \begin{bsmallmatrix}3&0\\0&1\end{bsmallmatrix}$ the constant is $3$:
+        the first direction is stretched three times.
 \end{itemize}
 \end{example}
 
@@ -109,11 +116,14 @@ theorem of calculus along the segment,
   \norm{f(x_2)-f(x_1)} \leq \sup_x\norm{J_f(x)}_2\,\norm{x_2-x_1},
 \]
 because the norm of an integral is at most the integral of the norm.
-($\geq$) Fix $x$ and a unit vector $u$. For small $h>0$,
-$\norm{f(x + hu) - f(x)}/h\leq\mathrm{Lip}(f)$, and the left side tends to
-$\norm{J_f(x)u}$. Taking the supremum over $u$ gives
-$\norm{J_f(x)}_2\leq\mathrm{Lip}(f)$.
+
+($\geq$) Fix $x$ and a unit vector $u$. For small $h>0$, $\norm{f(x + hu) -
+f(x)}/h\leq\mathrm{Lip}(f)$, and the left side tends to $\norm{J_f(x)u}$.
+Taking the supremum over $u$ gives $\norm{J_f(x)}_2\leq\mathrm{Lip}(f)$.
 \end{proof}
+
+For the function of \cref{lipschitz-continuity:fig:cone}, $f'(x) = \cos2x + 0.3$
+takes its values in $[-0.7, 1.3]$, so $\mathrm{Lip}(f) = 1.3$ exactly.
 
 \begin{proposition}[Composition]\label{lipschitz-continuity:prop:composition}
 If $f$ and $g$ are Lipschitz and $f\circ g$ is defined, then
@@ -121,17 +131,17 @@ $\mathrm{Lip}(f\circ g)\leq\mathrm{Lip}(f)\,\mathrm{Lip}(g)$.
 \end{proposition}
 
 \begin{proof}
-For all $x,y$,
-$\norm{f(g(x)) - f(g(y))}\leq\mathrm{Lip}(f)\norm{g(x) - g(y)}\leq\mathrm{Lip}(f)\mathrm{Lip}(g)\norm{x-y}$.
+For all $x,y$, $\norm{f(g(x)) - f(g(y))}\leq\mathrm{Lip}(f)\norm{g(x) -
+g(y)}\leq\mathrm{Lip}(f)\mathrm{Lip}(g)\norm{x-y}$.
 \end{proof}
 
 \begin{example}[A bound for a neural network]\label{lipschitz-continuity:ex:network}
-A feedforward network
-$F(x) = W_K\,\varphi(W_{K-1}\cdots\varphi(W_1x))$ with a $1$-Lipschitz activation
-$\varphi$ (ReLU, $\tanh$) applied coordinatewise is a composition of linear maps
-and $1$-Lipschitz maps: for two vectors $u$ and $v$,
-$\sum_i\abs{\varphi(u_i)-\varphi(v_i)}^2\le\sum_i\abs{u_i-v_i}^2$. (Biases do
-not change Lipschitz constants.) By
+A feedforward network $F(x) = W_K\,\varphi(W_{K-1}\cdots\varphi(W_1x))$ with a
+$1$-Lipschitz activation $\varphi$ (ReLU, $\tanh$) applied coordinatewise is a
+composition of linear maps and $1$-Lipschitz maps: for two vectors $u$ and
+$v$, $\sum_i\abs{\varphi(u_i)-\varphi(v_i)}^2\le\sum_i\abs{u_i-v_i}^2$. (Most
+networks also add a constant vector, the \emph{bias}, after each linear map;
+this does not change the differences, nor the Lipschitz constants.) By
 \cref{lipschitz-continuity:prop:composition},
 \[
   \mathrm{Lip}(F)\leq\prod_{k=1}^K\norm{W_k}_2 .
@@ -144,36 +154,42 @@ Lipschitz constant of a ReLU network is NP-hard (Virmaux and Scaman,
 estimation}, NeurIPS, 2018).
 \end{example}
 
-\paragraph{Spectral normalization.} The spectral norm of a weight matrix
-$W\neq0$ is
-estimated cheaply by \emph{power iteration}: starting from a vector $u_0$
-that is not orthogonal to the eigenspace of $W^\top W$ for its largest
-eigenvalue $\sigma_{\max}(W)^2$ (true with
-probability one for a Gaussian random $u_0$), repeat
-$u\leftarrow W^\top Wu/\norm{W^\top Wu}$; then $\norm{Wu}\to\sigma_{\max}(W)$.
-Indeed, in an orthonormal basis of eigenvectors of $W^\top W$, with
-eigenvalues $\sigma_i^2$, each coordinate of $u$ is multiplied by
-$\sigma_i^2$ at each step, then all are divided by the same number. The
-coordinates with $\sigma_i<\sigma_{\max}$ become negligible compared with the
-others, so $u$ converges to a unit vector of the
-eigenspace of $\sigma_{\max}^2$, on which $\norm{Wu} = \sigma_{\max}$.
-Dividing each weight matrix by this estimate during training (Miyato,
-Kataoka, Koyama and Yoshida, \emph{Spectral normalization for generative
-adversarial networks}, ICLR, 2018) makes every linear layer $1$-Lipschitz, up to
-the error of the estimate ($\norm{Wu}\le\sigma_{\max}$ for a unit vector $u$),
-and hence, with $1$-Lipschitz activations and by the bound above, the whole
-network.
+\paragraph{Power iteration.} How does one compute the spectral norm of a large
+weight matrix $W\neq0$? The number $\sigma_{\max}(W)^2$ is the largest
+eigenvalue of $W^\top W$. Start from a vector $u_0$ that is not orthogonal to
+the eigenspace of this eigenvalue (true with probability one for a Gaussian
+random $u_0$), and repeat $u\leftarrow W^\top Wu/\norm{W^\top Wu}$. Then
+$\norm{Wu}\to\sigma_{\max}(W)$, for the following reason. Take an orthonormal
+basis of eigenvectors of $W^\top W$, with eigenvalues $\sigma_i^2$, and let
+$c_i$ be the coordinates of $u_0$ in this basis. After $k$ steps the
+coordinates of $u$ are proportional to $\sigma_i^{2k}c_i$. Those with
+$\sigma_i<\sigma_{\max}$ become negligible compared with the others, so $u$
+converges to a unit vector of the eigenspace of $\sigma_{\max}^2$, on which
+$\norm{Wu} = \sigma_{\max}$. For
+$W = \begin{bsmallmatrix}3&0\\0&1\end{bsmallmatrix}$ and $u_0 = (1,1)/\sqrt2$, the
+vector $u$ is proportional to $(9,1)$ after one step and to $(81,1)$ after
+two; the estimates $\norm{Wu}$ are $2.236$ at the start, then $2.984$ and
+$2.9998$.
+
+\paragraph{Spectral normalization.} Dividing each weight matrix by this
+estimate during training (Miyato, Kataoka, Koyama and Yoshida, \emph{Spectral
+normalization for generative adversarial networks}, ICLR, 2018) makes every
+linear layer $1$-Lipschitz, up to the error of the estimate
+($\norm{Wu}\le\sigma_{\max}$ for a unit vector $u$), and hence, with
+$1$-Lipschitz activations and by the bound above, the whole network.
 
 \section{Robustness to adversarial perturbations}\label{lipschitz-continuity:sec:robustness}
 
-Deep classifiers are often vulnerable to \emph{adversarial examples}: inputs changed
-by an imperceptible amount that receive a different label (Szegedy et al.,
-\emph{Intriguing properties of neural networks}, ICLR, 2014). A Lipschitz bound
-turns ``imperceptible changes have small effects'' into a theorem.
+Deep classifiers are often vulnerable to \emph{adversarial examples}: inputs
+changed by an imperceptible amount that receive a different label from the
+network (Szegedy et al., \emph{Intriguing properties of neural networks},
+ICLR, 2014). A Lipschitz bound turns ``imperceptible changes have small
+effects'' into a theorem, pictured in \cref{lipschitz-continuity:fig:radius}.
 
 \begin{proposition}[Certified radius]\label{lipschitz-continuity:prop:certified}
-Let $F:\R^n\to\R^K$ output one score per class and be $L$-Lipschitz, $L>0$, for
-the Euclidean norms. At the input $x$, let it predict $c = \argmax_k F_k(x)$ with margin
+Let $F:\R^n\to\R^K$ output one score per class and be $L$-Lipschitz, $L>0$,
+for the Euclidean norms. At the input $x$, let it predict $c = \argmax_k
+F_k(x)$ with margin
 \[
   \gamma(x) = F_c(x) - \max_{k\neq c}F_k(x) > 0 .
 \]
@@ -182,15 +198,33 @@ $\norm\delta < \gamma(x)/(\sqrt2\,L)$.
 \end{proposition}
 
 \begin{proof}
-For $k\neq c$, the function $x\mapsto F_c(x) - F_k(x) = (e_c - e_k)^\top F(x)$
-is a composition of $F$ with a linear map of norm $\norm{e_c - e_k} = \sqrt2$,
-hence $\sqrt2L$-Lipschitz. Therefore
+Let $e_1,\dots,e_K$ be the standard basis of $\R^K$. For $k\neq c$, the
+function $x\mapsto F_c(x) - F_k(x) = (e_c - e_k)^\top F(x)$ is a composition
+of $F$ with a linear map of norm $\norm{e_c - e_k} = \sqrt2$, hence
+$\sqrt2L$-Lipschitz. Therefore
 \[
   F_c(x+\delta) - F_k(x+\delta)\geq F_c(x) - F_k(x) - \sqrt2L\norm\delta
   \geq\gamma(x) - \sqrt2L\norm\delta > 0,
 \]
 so class $c$ still has the largest score.
 \end{proof}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small]
+  \draw[bookaccent, fill=bookaccent!10] (0,0) circle (1.1);
+  \fill (0,0) circle (1.8pt) node[left] {$x$};
+  \draw[->] (0,0) -- node[above=-1pt, pos=0.6] {$r$} (1.05,0.33);
+  \draw[thick, bookpitfall] (0.6,-1.6) .. controls (1.9,-0.6) and (1.1,0.6) .. (2.3,1.5);
+  \node at (-2.1,0.75) {class $c$};
+  \node at (3,0.1) {another class};
+\end{tikzpicture}
+\caption{The certified radius in the space of inputs. The boundary between the
+predicted classes (red) cannot enter the open ball around $x$ (blue)
+of radius $r = \gamma(x)/(\sqrt2\,L)$. The ball need not touch the
+boundary: the radius is a guarantee, not the exact distance.}
+\label{lipschitz-continuity:fig:radius}
+\end{figure}
 
 \begin{example}[A certified cat]
 A $1$-Lipschitz classifier outputs class probabilities, and gives an image the
@@ -207,25 +241,31 @@ Training with \emph{Lipschitz regularization} (penalizing large gradients) or
 with spectrally normalized layers keeps $L$ small. The certified radius
 $\gamma(x)/(\sqrt2\,L)$ grows if the margin does not shrink in the same
 proportion (multiplying $F$ by a constant changes nothing); the price is usually
-some loss of accuracy on clean data.
+some loss of accuracy on unperturbed data.
 
 \section{Smoothness and gradient descent}\label{lipschitz-continuity:sec:optimization}
 
-In optimization the Lipschitz assumption is placed on the \emph{gradient} of the
-loss.
+How large may the learning rate of gradient descent be? The step follows the
+slope measured at the current point, and is safe as long as the slope does not
+change too much on the way. In optimization the Lipschitz assumption is
+therefore placed on the \emph{gradient} of the loss.
 
 \begin{definition}[Smoothness]\label{lipschitz-continuity:def:smooth}
-A differentiable function $\mathcal J:\R^p\to\R$ is \emph{$\beta$-smooth} if its
-gradient is $\beta$-Lipschitz:
-$\norm{\nabla\mathcal J(\theta_1) - \nabla\mathcal J(\theta_2)}\leq\beta\norm{\theta_1-\theta_2}$
-for all $\theta_1,\theta_2$.
+A differentiable function $\mathcal J:\R^p\to\R$ is \emph{$\beta$-smooth} if
+its gradient is $\beta$-Lipschitz: $\norm{\nabla\mathcal J(\theta_1) -
+\nabla\mathcal J(\theta_2)}\leq\beta\norm{\theta_1-\theta_2}$ for all
+$\theta_1,\theta_2$.
 \end{definition}
+
+(The word does not mean ``infinitely differentiable'' here.)
 
 If $\mathcal J$ is twice continuously differentiable,
 \cref{lipschitz-continuity:prop:jacobian} applied to $f = \nabla\mathcal J$,
 whose Jacobian is the Hessian, shows that $\mathcal J$ is $\beta$-smooth if
 and only if $\norm{\nabla^2\mathcal J(\theta)}_2\le\beta$ for all $\theta$:
-the curvature is bounded.
+the curvature is bounded. For example, $\frac a2\theta^2$ on $\R$, with $a>0$,
+is $a$-smooth, while $\theta^4$, with the second derivative $12\theta^2$, is
+not $\beta$-smooth for any $\beta$.
 
 \begin{lemma}[Descent lemma]\label{lipschitz-continuity:lem:descent}
 If $\mathcal J$ is $\beta$-smooth with $\beta>0$, then for all $\theta,\theta'$,
@@ -247,68 +287,136 @@ Let $v = \theta'-\theta$. By the fundamental theorem of calculus,
   = \int_0^1\bigl(\nabla\mathcal J(\theta + sv) - \nabla\mathcal J(\theta)\bigr)^\top v\,ds
   \leq\int_0^1\beta s\norm v^2\,ds = \frac\beta2\norm v^2,
 \]
-using Cauchy--Schwarz and the Lipschitz property. For the gradient step,
-$v = -\eta\nabla\mathcal J(\theta)$, and the right-hand side becomes
-$-\eta\norm{\nabla\mathcal J}^2 + \frac{\beta\eta^2}{2}\norm{\nabla\mathcal J}^2$.
+because, by the Cauchy--Schwarz inequality and the Lipschitz property, the
+integrand is at most $\norm{\nabla\mathcal J(\theta + sv) - \nabla\mathcal
+J(\theta)}\,\norm v \leq\beta\norm{sv}\,\norm v = \beta s\norm v^2$. For the
+gradient step, $v = -\eta\nabla\mathcal J(\theta)$, and the right-hand side
+becomes $-\eta\norm{\nabla\mathcal J}^2 +
+\frac{\beta\eta^2}{2}\norm{\nabla\mathcal J}^2$.
 \end{proof}
 
 The lemma says that a smooth function lies below a quadratic function that
-touches it at the current point; the gradient step with $\eta = 1/\beta$ goes to
-the minimizer of this quadratic function. This choice maximizes
-$\eta(1-\frac{\beta\eta}2)$: the best decrease guaranteed by the lemma is
-$\frac1{2\beta}\norm{\nabla\mathcal J(\theta)}^2$, and $1/\beta$ is the
-classical learning rate when $\beta$ is known.
+touches it at the current point (\cref{lipschitz-continuity:fig:descent}); the
+gradient step with $\eta = 1/\beta$ goes to the minimizer of this quadratic
+function. This choice maximizes $\eta(1-\frac{\beta\eta}2)$: the best decrease
+guaranteed by the lemma is $\frac1{2\beta}\norm{\nabla\mathcal J(\theta)}^2$,
+and $1/\beta$ is the classical learning rate when $\beta$ is known.
 
-\begin{example}[The threshold $2/\beta$ is sharp]
-For $\mathcal J(\theta) = \frac a2\theta^2$ with $a>0$, the gradient $a\theta$ is
-$a$-Lipschitz, so $\beta = a$. Gradient descent gives
-$\theta_{k+1} = \theta_k - \eta a\theta_k = (1 - \eta a)\theta_k$, which,
-from any $\theta_0\neq0$,
-converges to the minimizer $0$ iff $\abs{1-\eta a}<1$, i.e.\ $0<\eta<2/a$. At
-$\eta = 2/a$ the iterates oscillate between $\pm\theta_0$ forever, and beyond it
-they diverge. A learning rate that is too large ``overshoots'' because it
-ignores the curvature.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.55\textwidth, height=4.2cm, xmin=-1.5, xmax=3.2, ymin=0.8, ymax=3.4,
+  axis lines=left, xtick={1.106,2}, xticklabels={$\theta'$,$\theta$}, ytick=\empty,
+  legend style={at={(1.03,0.5)}, anchor=west, font=\small}, samples=100]
+  \addplot[very thick, bookaccent, domain=-1.5:3.2] {sqrt(1+x^2)};
+  \addlegendentry{$\mathcal J$}
+  \addplot[thick, dashed, bookpitfall, domain=-1.1:3.2] {2.2361+0.8944*(x-2)+0.5*(x-2)^2};
+  \addlegendentry{quadratic bound}
+  \draw[dotted] (axis cs:2,0.8) -- (axis cs:2,2.236);
+  \draw[dotted] (axis cs:1.106,0.8) -- (axis cs:1.106,1.836);
+  \fill (axis cs:2,2.236) circle (2pt);
+  \fill[bookpitfall] (axis cs:1.106,1.836) circle (2pt);
+  \fill[bookaccent] (axis cs:1.106,1.491) circle (2pt);
+\end{axis}
+\end{tikzpicture}
+\caption{The descent lemma for $\mathcal J(\theta) = \sqrt{1+\theta^2}$, which is
+$1$-smooth, at $\theta = 2$. The step with $\eta = 1/\beta = 1$ goes to the
+minimizer $\theta'\approx1.11$ of the quadratic bound (red). The bound
+guarantees a decrease of $0.4$ (red dot); the true decrease is $0.75$ (blue
+dot).}
+\label{lipschitz-continuity:fig:descent}
+\end{figure}
+
+\begin{example}[The threshold $2/\beta$ is sharp]\label{lipschitz-continuity:ex:sharp}
+For $\mathcal J(\theta) = \frac a2\theta^2$ with $a>0$, the gradient $a\theta$
+is $a$-Lipschitz, so $\beta = a$. Gradient descent gives $\theta_{k+1} =
+\theta_k - \eta a\theta_k = (1 - \eta a)\theta_k$, which, from any
+$\theta_0\neq0$, converges to the minimizer $0$ iff $\abs{1-\eta a}<1$, i.e.\
+$0<\eta<2/a$. At $\eta = 2/a$ the iterates oscillate between $\pm\theta_0$
+forever, and for larger $\eta$ they diverge
+(\cref{lipschitz-continuity:fig:rates}). With a learning rate that is too
+large for the curvature, each step ``overshoots'': it jumps over the minimizer
+and lands farther away on the other side.
 \end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.6\textwidth, height=4.6cm, xmin=0, xmax=10,
+  ymin=-2.8, ymax=2.8, xlabel={step $k$}, ylabel={$\theta_k$},
+  axis lines=left, samples at={0,1,...,10},
+  legend style={at={(1.03,0.5)}, anchor=west, font=\small}]
+  \addplot[thick, bookdef, mark=*, mark size=1.2pt] coordinates
+    {(0,1) (1,0) (2,0) (3,0) (4,0) (5,0) (6,0) (7,0) (8,0) (9,0) (10,0)};
+  \addlegendentry{$\eta=1/a$}
+  \addplot[thick, bookaccent, mark=*, mark size=1.2pt] {cos(180*x)*0.8^x};
+  \addlegendentry{$\eta=1.8/a$}
+  \addplot[thick, bookexample, mark=*, mark size=1.2pt] {cos(180*x)};
+  \addlegendentry{$\eta=2/a$}
+  \addplot[thick, bookpitfall, mark=*, mark size=1.2pt] {cos(180*x)*1.1^x};
+  \addlegendentry{$\eta=2.1/a$}
+\end{axis}
+\end{tikzpicture}
+\caption{Gradient descent on $\frac a2\theta^2$ from $\theta_0 = 1$:
+$\theta_k = (1-\eta a)^k$. The minimizer is reached in one step (green),
+approached with alternating signs (blue), never approached (orange); the red
+iterates diverge.}
+\label{lipschitz-continuity:fig:rates}
+\end{figure}
 
 \section{Other uses in machine learning}\label{lipschitz-continuity:sec:other}
 
-\paragraph{Wasserstein GANs.} The Wasserstein-1 distance between distributions
-$P$ and $Q$ with finite first moments has the dual form (the Kantorovich--Rubinstein duality, as
-used in Arjovsky, Chintala and Bottou, \emph{Wasserstein generative
-adversarial networks}, ICML, 2017)
+\paragraph{Wasserstein GANs.} A \emph{generative adversarial network} (GAN)
+learns to produce samples that look like the data: a first network, the
+generator, turns random noise into samples, and a second network compares
+their distribution $Q$ with the distribution $P$ of the data. One way to
+compare is the Wasserstein-1 distance $W_1(P,Q)$, the smallest value of
+$\E[\norm{X-X'}]$ over all pairs of random vectors with $X\sim P$ and $X'\sim
+Q$: the least average distance over which $P$ must be moved to become $Q$. For
+distributions with finite first moments this distance has the dual form (the
+Kantorovich--Rubinstein duality, as used in Arjovsky, Chintala and Bottou,
+\emph{Wasserstein generative adversarial networks}, ICML, 2017)
 \[
   W_1(P,Q) = \sup_{\mathrm{Lip}(D)\leq1}\bigl(\E_{X\sim P}[D(X)] - \E_{X\sim Q}[D(X)]\bigr) .
 \]
-A Wasserstein GAN trains a \emph{critic} $D$ to approximate this supremum, so
-the Lipschitz constant of the critic must be controlled, at least
-approximately: by clipping weights (Arjovsky et al.,
-2017, above; the constant is then bounded, but not by $1$, which multiplies the
-distance by an unknown factor), by penalizing $(\norm{\nabla D(\hat x)} - 1)^2$ at points $\hat x$
-interpolating real and generated samples (WGAN-GP: Gulrajani, Ahmed, Arjovsky, Dumoulin and Courville,
-\emph{Improved training of Wasserstein GANs}, NeurIPS, 2017), or
-by spectral normalization. Without the constraint the supremum is infinite as
+For example, let $P$ be concentrated at the point $0$ of $\R$ and $Q$ at the
+point $3$. The distance is $3$, and for a $1$-Lipschitz $D$ the difference
+$D(0) - D(3)$ is at most $3$, with equality for $D(x) = -x$.
+
+A Wasserstein GAN trains its second network, the \emph{critic} $D$, to
+approximate this supremum, so the Lipschitz constant of the critic must be
+controlled, at least approximately. One can clip the weights, that is, force
+them into a fixed interval (Arjovsky et al., 2017, above): the Lipschitz
+constant is then bounded by some number $M$, not by $1$, and the supremum over
+$M$-Lipschitz functions is $M\,W_1(P,Q)$. One can penalize $(\norm{\nabla
+D(\hat x)} - 1)^2$ at points $\hat x$ on the segments between real and
+generated samples (WGAN-GP: Gulrajani, Ahmed, Arjovsky, Dumoulin and
+Courville, \emph{Improved training of Wasserstein GANs}, NeurIPS, 2017), or
+use spectral normalization. Without the constraint the supremum is infinite as
 soon as $P\neq Q$: if $\E_{X\sim P}[D(X)] - \E_{X\sim Q}[D(X)]>0$, multiplying
 $D$ by a large number makes this difference as large as desired.
 
 \paragraph{Generalization.} Several generalization bounds for neural networks
-depend on the network through margin-normalized products of layer norms, such
-as $\prod_k\norm{W_k}_2$ (Bartlett, Foster and Telgarsky, \emph{Spectrally-normalized margin
-bounds for neural networks}, NeurIPS, 2017). Informally, a
-function with a small Lipschitz constant cannot give very different scores to
-nearby points, so it is less able to memorize noisy labels with a large margin.
-The values of such bounds are usually far larger than the observed test errors:
-they are used to explain trends, not to predict errors.
+depend on the network through a product of layer norms, such as
+$\prod_k\norm{W_k}_2$, divided by the margin (Bartlett, Foster and Telgarsky,
+\emph{Spectrally-normalized margin bounds for neural networks}, NeurIPS,
+2017). Informally, a function with a small Lipschitz constant cannot give very
+different scores to nearby points, so it is less able to memorize noisy labels
+with a large margin. The values of such bounds are usually far larger than the
+observed test errors: they are used to explain trends, not to predict errors.
 
-\paragraph{Reinforcement learning.} Assuming the value function and the policy
-are Lipschitz in the state formalizes the idea that similar states have
-similar values and call for similar actions, one way to justify
-generalization across a continuous state space.
+\paragraph{Reinforcement learning.} The \emph{value function} gives the
+expected future reward from each state, and the \emph{policy} the action
+chosen in each state. Assuming that both are Lipschitz formalizes the idea
+that similar states have similar values and call for similar actions. This is
+one way to justify generalization across a continuous state space.
 
-\paragraph{Metric learning.} If an embedding network $\phi$ is $L$-Lipschitz,
-then $\norm{\phi(a) - \phi(b)}\leq L\norm{a-b}$ for two inputs $a$ and $b$:
-inputs that are close stay
-close in the embedding, and the distance between two embeddings changes little
-when the inputs change little.
+\paragraph{Metric learning.} An \emph{embedding} network $\phi$ maps inputs to
+vectors in such a way that distances between the vectors are meaningful. If
+$\phi$ is $L$-Lipschitz, then $\norm{\phi(a) - \phi(b)}\leq L\norm{a-b}$ for
+two inputs $a$ and $b$: inputs that are close stay close in the embedding, and
+the distance between two embeddings changes little when the inputs change
+little.
 
 \Cref{lipschitz-continuity:tab:summary} collects the roles met in this chapter.
 
@@ -316,7 +424,7 @@ when the inputs change little.
 \centering
 \caption{Roles of Lipschitz continuity.}
 \label{lipschitz-continuity:tab:summary}
-\begin{tabular}{@{}p{0.2\textwidth}p{0.24\textwidth}p{0.48\textwidth}@{}}
+\begin{tabular}{@{}lll@{}}
 \toprule
 Area & What is Lipschitz & Consequence \\
 \midrule
@@ -355,6 +463,8 @@ Show that $\log(1 + e^{x})$ (the softplus) is $1$-Lipschitz and that its
 derivative is $\frac14$-Lipschitz. Deduce a safe learning rate for the
 one-dimensional logistic loss $\theta\mapsto\log(1 + e^{-y\theta x})$ with
 $\abs x\leq 1$, $y\in\{\pm1\}$.
+\hint{the derivative of the softplus is $\sigma$; use
+\cref{lipschitz-continuity:lem:descent}.}
 \solutionlink{lipschitz-continuity:exr:1}
 \end{exercise}
 
@@ -368,9 +478,9 @@ never larger?
 
 \begin{exercise}\label{lipschitz-continuity:exr:3}
 Let $\mathcal J(\theta) = \frac12\theta^\top A\theta$ with $A$ symmetric
-positive definite and eigenvalues $0<\lambda_{\min}\leq\lambda_{\max}$. Show that
-$\mathcal J$ is $\lambda_{\max}$-smooth and that gradient descent converges to
-the minimizer from every starting point iff
+positive definite and eigenvalues $0<\lambda_{\min}\leq\lambda_{\max}$. Show
+that $\mathcal J$ is $\lambda_{\max}$-smooth and that gradient descent
+converges to the minimizer from every starting point iff
 $0<\eta<2/\lambda_{\max}$. In the direction of which eigenvectors is the
 convergence slowest with $\eta = 1/\lambda_{\max}$?
 \solutionlink{lipschitz-continuity:exr:3}
