@@ -23,16 +23,15 @@ estimation (\cref{bayesian-reasoning:sec:map}).}
 \section{The model}\label{matrix-factorization:sec:model}
 
 Let $R\in\R^{m\times n}$ hold the ratings of $m$ users on $n$ items (or term counts of $m$
-documents on $n$ words). Only the entries in a set $\Omega = \{(i,j) : r_{ij}\text{ observed}\}$ are known,
-typically far less than $1\%$ of them. We look for a rank-$k$ approximation
+documents on $n$ words). Only the entries in a set $\Omega = \{(i,j) : r_{ij}\text{ observed}\}$ are known, often only one percent of them or
+less. We look for an approximation of rank at most $k$
 \[
   R\approx PQ^\top,\qquad P\in\R^{m\times k}\ \text{(user factors)},\quad Q\in\R^{n\times k}\ \text{(item factors)},
 \]
 so that the predicted rating of user $i$ for item $j$ is the inner product of their factor
-vectors, $\hat r_{ij} = \mathbf p_i^\top\mathbf q_j$, where $\mathbf p_i\in\R^k$
-  and
-$\mathbf q_j\in\R^k$ are the $i$-th row of $P$ and the $j$-th row of $Q$,
-written as column vectors (\cref{matrix-factorization:fig:model}). With $k$
+vectors, $\hat r_{ij} = \mathbf p_i^\top\mathbf q_j$, where the coordinates of $\mathbf p_i\in\R^k$ are in
+the $i$-th row $\mathbf p_i^\top$ of $P$, and those of $\mathbf q_j\in\R^k$ in the $j$-th row
+$\mathbf q_j^\top$ of $Q$ (\cref{matrix-factorization:fig:model}). With $k$
 small (say $10$--$200$), each user and each item is
 described by $k$ latent ``tastes'' and ``properties''.
 
@@ -89,10 +88,10 @@ described by $k$ latent ``tastes'' and ``properties''.
 \end{tikzpicture}
 \caption{The model $R\approx PQ^\top$ for $m = 5$ users, $n = 6$ items and
 rank $k = 2$. In $R$ the shaded cells are the observed ratings (the set
-$\Omega$), the white cells are missing. The framed row of $R$ is user $i$ and
-the framed column is item $j$; the entry where they cross is predicted by
-the product of the framed row $\mathbf p_i^\top$ of $P$ and the framed column
-$\mathbf q_j$ of $Q^\top$.}
+$\Omega$), the white cells are missing. The framed row of $R$ contains the ratings of user $i$ and
+the framed column those of item $j$; the entry where they cross is predicted by
+the product of the framed row $\mathbf p_i^\top$ of $P$ and the framed column of
+$Q^\top$, that of the vector $\mathbf q_j$.}
 \label{matrix-factorization:fig:model}
 \end{figure}
 
@@ -104,20 +103,26 @@ meaning; but this is the mechanism.
 \end{intuition}
 
 Ratings also have systematic offsets: some users rate everything high, some items are liked
-by everyone. Adding a global mean $\mu$ and biases gives
+by everyone. Adding the mean $\mu$ of the observed ratings and
+biases $b_i^{\text{user}},b_j^{\text{item}}\in\R$ gives
 \[
   \hat r_{ij} = \mu + b_i^{\text{user}} + b_j^{\text{item}} + \mathbf p_i^\top\mathbf q_j .
 \]
 
 \subsection{The regularized loss}
 
-Only observed entries enter the data term, and all parameters are penalized:
+Only observed entries enter the data term, and all the parameters that are learned (the
+factors and the biases; $\mu$ is computed beforehand) are penalized, with a strength
+$\lambda>0$:
 \[
   \mathcal L = \frac12\sum_{(i,j)\in\Omega}(r_{ij} - \hat r_{ij})^2
-  + \frac\lambda2\Bigl(\norm P_F^2 + \norm Q_F^2 + \norm{\mathbf b^{\text{user}}}^2 + \norm{\mathbf b^{\text{item}}}^2\Bigr).
+  + \frac\lambda2\Bigl(\norm P_F^2 + \norm Q_F^2 + \norm{\mathbf b^{\text{user}}}^2 + \norm{\mathbf b^{\text{item}}}^2\Bigr),
 \]
-Without regularization a user with three ratings could be fitted exactly by many factor
-vectors, most of them extreme; the penalty selects small ones, which generalize better.
+where $\mathbf b^{\text{user}}\in\R^m$ and $\mathbf b^{\text{item}}\in\R^n$ are the vectors of
+the biases. Without regularization, and with $k>3$, the three ratings of a user who rated only three
+items (with linearly independent vectors $\mathbf q_j$) are fitted exactly by infinitely many
+vectors $\mathbf p_i$, some of them arbitrarily large; the penalty selects a small one, which
+usually generalizes better.
 
 \section{Stochastic gradient descent}\label{matrix-factorization:sec:sgd}
 
@@ -152,11 +157,12 @@ and SGD visits the observed pairs in random order and updates, e.g.
 $\mathbf p_i\leftarrow\mathbf p_i + \eta(e_{ij}\mathbf q_j - \lambda\mathbf
   p_i)$.
 
-\begin{pitfall}[This SGD does not minimize $\mathcal L$]
+\begin{pitfall}[This SGD is not that of $\mathcal L$]
 Summed over the pairs of user $i$, the gradients of the $\ell_{ij}$ give
 $-\sum_{j\in\mathcal J_i}e_{ij}\mathbf q_j + \abs{\mathcal J_i}\lambda\mathbf
   p_i$:
-the penalty is counted once per rating. The updates above therefore descend
+the penalty is counted once per rating. The updates above are therefore the stochastic
+gradient steps of another function,
 \[
   \sum_{(i,j)\in\Omega}\ell_{ij}
   = \frac12\sum_{(i,j)\in\Omega}e_{ij}^2
@@ -173,14 +179,19 @@ $\mathbf p_i\leftarrow\mathbf p_i + \eta\bigl(e_{ij}\mathbf q_j -
   \frac\lambda{\abs{\mathcal J_i}}\mathbf p_i\bigr)$,
 $\mathbf q_j\leftarrow\mathbf q_j + \eta\bigl(e_{ij}\mathbf p_i -
   \frac\lambda{\abs{\mathcal I_j}}\mathbf q_j\bigr)$,
-and similarly for the biases. Both conventions are in use; the value of
+and use $\lambda/\abs{\mathcal J_i}$ for $b_i^{\text{user}}$ and $\lambda/\abs{\mathcal I_j}$ for
+$b_j^{\text{item}}$. Both conventions are in use; the value of
 $\lambda$ does not mean the same thing in the two.
 \end{pitfall}
 
 \section{Alternating least squares}\label{matrix-factorization:sec:als}
 
-The loss is not convex in $(P,Q)$ jointly, but it is a convex quadratic in $P$ for fixed $Q$,
-and vice versa. ALS exploits this.
+The loss is not convex in $(P,Q)$ jointly, but, the biases being fixed, it is a convex
+quadratic function of $P$ for fixed $Q$, and of $Q$ for fixed $P$. (Not convex: take one observed
+pair $(i,j)$, put $\tilde r = r_{ij} - \mu - b_i^{\text{user}} - b_j^{\text{item}}$, fix a number $t$, and
+move along the line $p_{i1} = t + s$, $q_{j1} = t - s$, $s\in\R$, all the other entries of $P$ and $Q$ being
+zero. The loss is $\frac12(\tilde r - t^2 + s^2)^2 + \lambda s^2 + \text{const}$, and its second derivative
+at $s = 0$, $2(\tilde r - t^2 + \lambda)$, is negative as soon as $t^2>\tilde r + \lambda$.) ALS exploits this.
 
 \subsection{The user update}
 
@@ -208,9 +219,12 @@ where $Q_{\mathcal J_i}$ stacks the rows $\mathbf q_j^\top$, $j\in\mathcal J_i$,
   and
 $\tilde{\mathbf r}_{i\cdot} = (\tilde r_{ij})_{j\in\mathcal J_i}$ holds the
 corresponding residual ratings of user $i$. (The matrix is invertible: it is
-positive definite for $\lambda>0$.)
-This is exactly ridge regression (\cref{erm:sec:bias-variance}) of the user's ratings on the
-item factors: each user is a small regression problem with $\abs{\mathcal J_i}$ observations and $k$
+positive definite for $\lambda>0$. It is also half the Hessian of the function above, which
+is therefore strictly convex: its only stationary point is its minimizer. A user without ratings
+gets $\mathbf p_i = 0$.)
+This is ridge regression (\cref{erm:sec:bias-variance}) of the user's ratings on the
+item factors; the criterion used there has the factor $\frac1{\abs{\mathcal J_i}}$ in front of
+the sum of squares, so its $\lambda$ is ours divided by $\abs{\mathcal J_i}$. Each user is a small regression problem with $\abs{\mathcal J_i}$ observations and $k$
 unknowns.
 
 \subsection{The item update}
@@ -249,9 +263,13 @@ residual ratings of item $j$.
 \end{minipage}
 \end{center}
 
+Here the biases are fixed; in a model where they are learned, each pass of the outer loop also updates
+them, one at a time (\cref{matrix-factorization:exr:2}).
 Each step solves its subproblem exactly, so the loss never increases --- the same
-coordinate-ascent mechanism as EM (\cref{em-algorithm:sec:monotone}). The users are
-independent given $Q$, and the items given $P$, so both loops parallelize perfectly.
+mechanism, one block of variables at a time, as EM (\cref{em-algorithm:sec:monotone}). This
+does not say that the limit is a global minimum: the loss is not convex. For fixed $Q$ the
+subproblems of the users are independent of one another, and for fixed $P$ those of the items, so the
+iterations of each inner loop can run in parallel.
 
 \begin{example}[One ALS step by hand]
 Take $k = 1$, $\lambda = 0.1$, item factors $q_1 = 1$, $q_2 = 2$, $q_3 = 0.5$, and a user who rated item~1
@@ -268,13 +286,13 @@ has never seen.
 \begin{pitfall}[Missing is not zero]
 If every entry were observed, all items could be updated at once:
 $Q = R^\top P(P^\top P + \lambda I)^{-1}$. Applying this formula to a matrix whose missing entries are
-filled with zeros treats them as observed ratings of $0$, which biases the factors towards
-predicting low ratings. In the ALS example above, counting the unrated item~3 as a rating of
+filled with zeros treats them as observed ratings of $0$, which pulls the predictions towards
+$0$. In the ALS example above, counting the unrated item~3 as a rating of
 $0$ adds $q_3^2 = 0.25$ to the denominator and nothing to the numerator:
 \[
   p = \frac{1\cdot3 + 2\cdot5 + 0.5\cdot0}{1 + 4 + 0.25 + 0.1} = \frac{13}{5.35}\approx2.43
 \]
-instead of $2.55$. That is the right model only for \emph{implicit feedback}, where a zero
+instead of $2.55$. Zeros make sense for \emph{implicit feedback}, where a zero
 genuinely means ``no interaction'' (and then usually with confidence weights). With explicit
 ratings, each user has its own matrix $Q_{\mathcal J_i}^\top Q_{\mathcal J_i} +
   \lambda I$
@@ -285,9 +303,11 @@ and each item its own $P_{\mathcal I_j}^\top P_{\mathcal I_j} + \lambda I$.
 
 The regularized loss has a probabilistic reading. Assume
 \[
-  r_{ij}\mid P,Q\sim\mathcal N(\mathbf p_i^\top\mathbf q_j,\ \sigma^2)\ \text{independently},\qquad
-  \mathbf p_i\sim\mathcal N(0,\sigma_P^2I),\qquad \mathbf q_j\sim\mathcal N(0,\sigma_Q^2I).
+  r_{ij}\mid P,Q\sim\mathcal N(\mathbf p_i^\top\mathbf q_j,\ \sigma^2)\ \text{independently for }(i,j)\in\Omega,
 \]
+with independent priors $\mathbf p_i\sim\mathcal N(0,\sigma_P^2I)$ and
+$\mathbf q_j\sim\mathcal N(0,\sigma_Q^2I)$. The set $\Omega$ is treated as given: the model
+assumes that which ratings are missing tells nothing about their values.
 The log-posterior is
 \[
   \log p(P,Q\mid R) = -\frac1{2\sigma^2}\sum_{(i,j)\in\Omega}(r_{ij} - \mathbf p_i^\top\mathbf q_j)^2
@@ -400,18 +420,19 @@ $\tau_P^{mk/2}\exp\bigl(-\frac{\tau_P}2\norm P_F^2\bigr)$. Hence
 \end{minipage}
 \end{center}
 
-Averaging predictions over posterior samples protects against overfitting and gives uncertainty
+Averaging predictions over posterior samples usually overfits less than a point estimate and gives uncertainty
 estimates, at a higher computational cost.
 
 \section{Relation with the SVD, and practice}\label{matrix-factorization:sec:practice}
 
-If $R$ were fully observed and the loss unregularized, the best rank-$k$ approximation would be the
+If $R$ were fully observed and the loss had neither regularization nor biases, a best
+approximation of rank at most $k$ (with $k<\operatorname{rank}(R)$) would be the
 truncated SVD (\cref{svd:thm:eckart-young}), which factors as
 \[
   R_k = U_k\Sigma_kV_k^\top = \bigl(U_k\Sigma_k^{1/2}\bigr)\bigl(V_k\Sigma_k^{1/2}\bigr)^\top = PQ^\top .
 \]
 Matrix factorization generalizes it in three ways: it fits only observed entries, it includes
-biases, and it is regularized. With missing entries there is no closed form, hence the iterative
+biases, and it is regularized. With missing entries no closed form is known in general, hence the iterative
 algorithms.
 
 \begin{table}[ht]
@@ -430,20 +451,23 @@ Gibbs (BMF) & $O(\abs\Omega\,k^2 + (m+n)k^3)$ & high, as ALS \\
 \end{table}
 
 In practice: initialize factors with small random values (or a truncated SVD of the filled
-matrix), biases with user and item means; choose $k$ and $\lambda$ on a validation set; monitor the
+matrix), and the biases with the mean deviations from $\mu$ of the ratings of each user and of each
+item; choose $k$ and $\lambda$ on a validation set; monitor the
 validation RMSE. Extensions include time-dependent factors, e.g.\
 $\mathbf p_i(t) = \mathbf p_i^{(0)} + t\,\mathbf v_i$ for users whose tastes drift.
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
-  \item Ratings are modelled as $\mu + b_i + b_j + \mathbf p_i^\top\mathbf q_j$, fitted on observed entries only, with
+  \item Ratings are modelled as $\mu + b_i^{\text{user}} + b_j^{\text{item}} + \mathbf p_i^\top\mathbf q_j$, fitted on observed entries only, with
         $\ell_2$ regularization.
   \item For fixed item factors, each user's factor is a ridge regression on the items they rated;
         ALS alternates these exact updates and never increases the loss.
-  \item Missing entries must not be treated as zeros (except for implicit feedback).
-  \item The regularized loss is the negative log-posterior of a Gaussian model (MAP); Bayesian MF
-        samples from the posterior with Gibbs sampling, whose conditional means are the ALS updates.
-  \item Without missing data or regularization, the solution is the truncated SVD.
+  \item Explicit ratings that are missing must not be treated as zeros.
+  \item The regularized loss is, up to a factor and a constant, the negative log-posterior of a
+        Gaussian model (MAP); Bayesian MF
+        samples from the posterior with Gibbs sampling, whose conditional means for the factors are the ALS
+        updates.
+  \item With no missing data, no regularization and no biases, the truncated SVD is a solution.
 \end{itemize}
 \end{chaptersummary}
 
