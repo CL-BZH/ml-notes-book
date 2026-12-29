@@ -23,8 +23,8 @@ how trees are pruned and how their features are ranked. You will learn
 
 \section{Trees as partitions}\label{decision-trees:sec:partition}
 
-A binary tree with axis-aligned splits partitions the input space into rectangular cells,
-one per leaf. Each internal node $t$ holds a question $x_j\leq s$ (or $x_j\in A$ for a categorical
+A binary tree with axis-aligned splits partitions the input space into rectangular cells
+(some of them unbounded), one per leaf. Each internal node $t$ holds a question $x_j\leq s$ (or $x_j\in A$ for a categorical
 feature), and sends a point left or right according to the answer. Each leaf
 $\lambda$ holds a constant $c_\lambda$, and the tree predicts
 \[
@@ -33,9 +33,9 @@ $\lambda$ holds a constant $c_\lambda$, and the tree predicts
 \]
 a piecewise-constant function (\cref{decision-trees:fig:partition}). Given the
 cells, the best constants are immediate: for the
-squared error, the mean of the training targets in the cell; for the 0--1 loss, the
-majority class; for the log-loss, the class frequencies in the cell. The difficulty is
-choosing the cells, and an exhaustive search is hopeless: already the problem of building
+squared error, the mean of the training targets in the cell; for the 0--1 loss, a
+most frequent class; for the log-loss, the class frequencies in the cell. The difficulty is
+choosing the cells, and an exhaustive search is out of reach except for small problems: already the problem of building
 the binary tree of tests that identifies every training point with the smallest expected
 number of tests is NP-complete (Hyafil and Rivest, \emph{Constructing Optimal Binary
 Decision Trees is NP-Complete}, Information Processing Letters, 1976). Trees are therefore grown \emph{greedily}, one split at
@@ -92,7 +92,7 @@ horizontal segments are the splits of its children.}
 
 \section{Impurity}\label{decision-trees:sec:impurity}
 
-Let a node contain a set $S$ of training points with class proportions $p = (p_1,\dots,p_K)$. An
+Let a node contain a non-empty set $S$ of training points with class proportions $p = (p_1,\dots,p_K)$. An
 \emph{impurity} is a function $I(p)$ that is zero when one class has all the
 points and largest when the classes are balanced. We also write
 $I(S) = I(p_S)$ for a set $S$ of points with class proportions $p_S$.
@@ -103,17 +103,18 @@ $I(S) = I(p_S)$ for a set $S$ of points with class proportions $p_S$.
   \text{entropy:}\quad& I_H(p) = -\sum_kp_k\log_2p_k,\\
   \text{misclassification:}\quad& I_M(p) = 1 - \max_kp_k .
 \end{align*}
-For regression, the impurity of a node is the variance of its targets,
-$I_V(S) = \frac1{\abs S}\sum_{i\in S}(y_i - \bar y_S)^2$.
+(with $0\log_20 = 0$). For regression, the impurity of a node is the variance of its targets,
+$I_V(S) = \frac1{\abs S}\sum_{i\in S}(y_i - \bar y_S)^2$, where $\bar y_S$ is their mean.
 \end{definition}
 
 Each has an interpretation. The misclassification rate is the training error of the
 majority vote in the node. The Gini index $\sum_kp_k(1 - p_k)$ is the error of a classifier that
 predicts a class \emph{at random} with the node's proportions: it is right for class $k$ with
 probability $p_k$, wrong with probability $1 - p_k$. Equivalently, it is the probability that two
-points drawn at random from the node have different classes. The entropy is the
-average number of bits needed to code the class of a point of the node
-(\cref{cross-entropy:sec:entropy}); it is also the minimal log-loss of a constant prediction in
+points drawn at random from the node, independently (the same point may come twice), have different classes. The entropy is, up to
+less than one bit, the
+smallest average number of bits needed to code the class of a point of the node
+(\cref{cross-entropy:sec:entropy}); it is also the minimal log-loss (with $\log_2$) of a constant prediction in
 the node. The variance is the minimal squared error of a constant prediction.
 \Cref{decision-trees:fig:impurity} compares them for two classes.
 
@@ -136,7 +137,7 @@ piecewise linear.}
 \label{decision-trees:fig:impurity}
 \end{figure}
 
-\paragraph{The gain of a split.} A split sends $S$ into children $S_1,\dots,S_m$. Its \emph{gain} is the
+\paragraph{The gain of a split.} A split sends $S$ into non-empty children $S_1,\dots,S_m$. Its \emph{gain} is the
 decrease of the impurity, weighted by the sizes of the children:
 \[
   \Delta I = I(S) - \sum_{v=1}^m\frac{\abs{S_v}}{\abs S}\,I(S_v) .
@@ -148,6 +149,7 @@ node. With the variance, it is the \emph{variance reduction}, and minimizing the
 variance of the children is minimizing the total squared error of a two-leaf tree.
 
 \begin{proposition}[Splits never increase a concave impurity]\label{decision-trees:prop:concave}
+Let $I$ be a function of the class proportions.
 If $I$ is concave, $\Delta I\geq0$ for every split. If $I$ is strictly concave,
 $\Delta I>0$ unless all children
 have the same class proportions as the parent.
@@ -179,13 +181,13 @@ maximal gain, the full entropy of the node, and is useless for prediction. C4.5 
 by the entropy of the split itself,
 \[
   \mathrm{SplitInfo} = -\sum_v\frac{\abs{S_v}}{\abs S}\log_2\frac{\abs{S_v}}{\abs S},\qquad
-  \mathrm{GainRatio} = \frac{\mathrm{IG}}{\mathrm{SplitInfo}},
+  \mathrm{GainRatio} = \frac{\mathrm{IG}}{\mathrm{SplitInfo}} .
 \]
-which is large for splits into many children of similar size. For a node of $10$ points, $5$
+$\mathrm{SplitInfo}$ is large for splits into many children of similar size. For a node of $10$ points, $5$
 of each class, split into $(4, 2)$ and $(1, 3)$: $\mathrm{IG} = 1 - (0.6\times0.918 + 0.4\times0.811)\approx0.125$ bits,
 $\mathrm{SplitInfo} = -(0.6\log_20.6 + 0.4\log_20.4)\approx0.971$, and $\mathrm{GainRatio}\approx0.128$. (C4.5 only
 considers splits whose gain is at least the average gain, since the ratio is unstable
-when $\mathrm{SplitInfo}$ is close to $0$.)
+when $\mathrm{SplitInfo}$ is close to $0$, that is, when nearly all the points go to the same child.)
 
 \section{Greedy growth and what it misses}\label{decision-trees:sec:greedy}
 
@@ -210,13 +212,13 @@ The root has $3$ yes and $3$ no: entropy $1$ bit.
         $\mathrm{IG}(\text{size})\approx0.082$ bits.
 \end{itemize}
 A greedy algorithm splits on size first; then, inside each child, colour separates the
-classes perfectly. The final tree is correct, but the feature that carries the
-information looks useless at the root. With two features of the XOR kind (colour
+classes perfectly. The final tree is correct, but colour, without which the
+classes cannot be separated, looks useless at the root. With two features of the XOR kind (colour
 alone and size alone both useless, \cref{decision-trees:exr:4}), no first
 split has any gain: the choice at the root is arbitrary, and a minimum-gain
-stopping rule (below) stops the growth there. This is the price of greediness,
-and a reason why ensembles of trees
-(\cref{ch:ensemble-methods}) or a little lookahead help.
+stopping rule (below) stops the growth there. This is the price of greediness.
+Two remedies are to look ahead (to compare pairs of successive splits instead of single splits), or to split even
+without gain and to prune afterwards (\cref{decision-trees:sec:pruning}).
 \end{example}
 
 \begin{figure}[ht]
@@ -253,7 +255,7 @@ decides the class once size is known.}
   \item \emph{Categorical feature} with $k$ values: there are $2^{k-1} - 1$ ways to split the values into
         two non-empty groups. For two classes (and for regression), it suffices to sort the
         values by their proportion of class $1$ (or their mean target) and try the $k - 1$ splits
-        along this order: the optimal split is among them. (The statement is
+        along this order: a split of maximal gain is among them. (The statement is
         in Hastie, Tibshirani and Friedman, \emph{The Elements of Statistical
         Learning}, 2nd ed., Section~9.2.4, for the Gini index, the entropy
         and the squared error; the proof for two classes is in Breiman,
@@ -279,7 +281,8 @@ The best split is $x\leq3.5$, with leaf values $1.033$ and $3.0$: it removes $99
 error.
 \end{example}
 
-\paragraph{When to stop.} Splitting continues until a node is pure, or until a
+\paragraph{When to stop.} Splitting continues until a node is pure or no split is possible (all its points have the same
+features), or until a
 \emph{pre-pruning} rule stops it: maximum depth, minimum number of points per node or
 per leaf, minimum gain. Pre-pruning is fast but short-sighted, for the reason of
 \cref{decision-trees:ex:xor}: a split with little gain may enable very good splits below
@@ -295,7 +298,7 @@ minimizes the \emph{cost-complexity}
 \]
 over the subtrees $T$ of a fully grown tree $T_0$ (a subtree is obtained by collapsing
 internal nodes into leaves). For each $\alpha$ the minimizer is unique if one takes the
-smallest of the minimizers, and as $\alpha$ grows the minimizers form a \emph{nested sequence}
+smallest of the minimizers (the one contained in all the others), and as $\alpha$ grows these minimizers form a \emph{nested sequence}
 $T_0\supset T_1\supset\dots\supset\{\text{root}\}$, computed by \emph{weakest-link pruning}. For an internal node $t$, let $R(t)$ be
 the error if $t$ were made a leaf and $T_t$ the branch below $t$. Collapsing $t$ costs $R(t) - R(T_t)$ in
 error and saves $\abs{T_t} - 1$ leaves, so it pays off when $\alpha$ exceeds
@@ -305,7 +308,8 @@ error and saves $\abs{T_t} - 1$ leaves, so it pays off when $\alpha$ exceeds
 The node with the smallest $g$ is the weakest link; collapse it (and, in
 case of ties, every node with the same value of $g$), recompute $g$ for the
 ancestors, and repeat. The successive values of $g$ are the breakpoints
-$\alpha_1<\alpha_2<\dots$ of the sequence. These three facts (a smallest
+$\alpha_1<\alpha_2<\dots$ of the sequence. (If some split of $T_0$ does not decrease the training error, the smallest $g$ is $0$: this split is
+collapsed already for $\alpha = 0$, and the sequence starts from the tree so obtained.) These three facts (a smallest
 minimizer exists for each $\alpha$, the minimizers are nested, and
 weakest-link pruning produces exactly them) are proved in Breiman, Friedman,
 Olshen and Stone, \emph{Classification and Regression Trees}, Wadsworth, 1984;
@@ -314,7 +318,7 @@ Friedman, \emph{The Elements of Statistical Learning}, 2nd ed.,
 Section~9.2.2.
 
 \begin{example}[Weakest-link pruning]\label{decision-trees:ex:pruning}
-A tree on $100$ points has root $t_1$, children $t_2$ ($60$ points) and $t_3$ ($40$ points), and four leaves:
+A classification tree with three classes, on $100$ points, has root $t_1$, children $t_2$ ($60$ points) and $t_3$ ($40$ points), and four leaves:
 $t_2$ splits into leaves with $2$ and $6$ errors, $t_3$ into leaves with $3$ and $4$ errors. As leaves,
 $t_1$, $t_2$, $t_3$ would make $40$, $10$ and $15$ errors. With errors counted as fractions of $100$:
 \begin{gather*}
@@ -373,12 +377,12 @@ Learning 1, 1986; \emph{C4.5: Programs for Machine Learning}, Morgan
 Kaufmann, 1993), CART to Breiman, Friedman, Olshen and Stone
 (\emph{Classification and Regression Trees}, Wadsworth, 1984).
 ID3 handles only categorical features and uses each one at most once on a path (once
-the node is split by colour, all its points share a colour). C4.5 adds numerical
-features through binary threshold splits $x_j\leq s$, chosen as in CART; a numerical feature
+the node is split by colour, all the points of a child share a colour). C4.5 adds numerical
+features through binary threshold splits $x_j\leq s$, found by the same scan of the sorted values as in CART; a numerical feature
 can then be reused deeper with another threshold, and so can any feature in CART. C5.0 is
 a faster commercial successor of C4.5 that supports boosting and misclassification
-costs. All of them handle instance weights by replacing counts with sums of weights,
-which is what boosting requires (\cref{ch:ensemble-methods}).
+costs. All these criteria extend to weighted training points: replace the counts by sums of weights.
+Boosting uses this (\cref{ch:ensemble-methods}).
 
 \paragraph{Missing values.} C4.5 evaluates a split on the points whose value is known and
 multiplies the gain by the fraction $F$ of such points; when the split is applied, a point
@@ -392,7 +396,7 @@ have entropy $h(\frac79)\approx0.764$ and children $h(\frac16)\approx0.650$, $h(
 the tenth point then goes to $v_1$ with weight $\frac69$ and to $v_2$ with weight $\frac39$. CART uses
 \emph{surrogate splits} instead: for each node it also records the splits on other
 features that best mimic the primary split, and sends a point with a missing value
-down the first surrogate whose feature is known.
+to the side given by the first surrogate whose feature is known (to the side of the majority of the training points if none is).
 
 \section{Feature importance}\label{decision-trees:sec:importance}
 
@@ -414,15 +418,16 @@ as much as the root split.
 MDI is computed on the training data, where deep trees overfit, and it favours
 features with many possible split points (numerical features, categorical features
 with many levels): such features offer more chances of a spurious gain. A random
-identifier column can receive a large importance.
+identifier column can receive a large importance (Strobl, Boulesteix, Zeileis and Hothorn, \emph{Bias in random
+forest variable importance measures}, BMC Bioinformatics 8, 2007).
 \end{pitfall}
 
 \paragraph{Permutation importance.} Measure the error of the fitted model on held-out
 data (for a random forest, on each tree's out-of-bag points), shuffle the values of
 feature $j$ among those points, and measure the error again. The increase is the
 importance of $j$: shuffling breaks the link between $x_j$ and the target while keeping the
-marginal distribution of $x_j$. It applies to any model and is not biased towards
-features with many values. With correlated features it understates importance (the
+marginal distribution of $x_j$. It applies to any model, and it does not reward a spurious gain on the
+training data, since the points used are new for the model. With correlated features it can understate importance (the
 model can use the correlated copy) and it evaluates the model on unrealistic
 combinations of feature values.
 
@@ -438,14 +443,14 @@ combinations of feature values.
         $\frac{\abs{S_1}\abs{S_2}}{\abs S^2}(\bar y_{S_1} - \bar
         y_{S_2})^2\geq0$
         (\cref{decision-trees:exr:2}).
-  \item The information gain favours many-valued features; the gain ratio corrects it.
+  \item The information gain favours many-valued features; the gain ratio reduces this bias.
         Greedy growth can miss features that only matter in interaction.
   \item CART finds the best threshold in linear time after sorting; for two classes, $k - 1$
         candidate groupings suffice for a categorical feature with $k$ values.
   \item Cost-complexity pruning minimizes $R(T) + \alpha\abs T$; weakest-link pruning gives a nested
         sequence of subtrees, among which cross-validation chooses.
-  \item MDI importance is fast but biased; permutation importance on held-out data is
-        more reliable.
+  \item MDI importance is fast but biased towards features with many values; permutation importance on held-out data
+        avoids this bias, but is misleading for correlated features.
 \end{itemize}
 \end{chaptersummary}
 
