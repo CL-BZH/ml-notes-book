@@ -64,6 +64,13 @@ Boxes take an optional title: `\begin{pitfall}[Zero counts]`.
 | `\Hs` = `\mathcal F`, `f_\Hs`, `\hat f_n` | hypothesis class, best in class, ERM solution |
 | `\eta(x)` | `P(Y = 1 | X = x)`; `\eta_k(x)` in the multiclass case |
 | `\bbone[A]` | indicator of the statement `A` |
+| `(3, 1)` | a vector or a point given by its coordinates: a tuple, never a transposed tuple nor a displayed column |
+| `\begin{bmatrix}...\end{bmatrix}` | matrices, rows and columns included: square brackets, no commas |
+
+A vector has a column, it is not one: write "the columns of $V$ are those of
+the vectors $v_1, v_2$", and "the vectors $v_i$ are orthogonal", not "the
+columns are orthogonal vectors". In `Ax` and `x^\top y` the letter stands for the
+column of the vector.
 
 ## Writing
 
