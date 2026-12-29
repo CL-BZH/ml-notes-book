@@ -77,24 +77,27 @@ is empty, with product $1$).
 \end{lemma}
 
 \begin{proof}
-By induction on the position of $s$ in the reverse topological order. If $s = t$ the claim
-holds. Otherwise $y_t$ depends on $y_s$ only through the children of $s$: as a function of $y_s$,
-$y_t = F\bigl((y_j)_{j\in\mathcal A(s)}\bigr)$, each $y_j$ depending on $y_s$ through $f_j$ (no other route exists, because every
-path out of $s$ starts with an edge to a child). The chain rule
+Fix $s$, turn it into an input, and go through the nodes $t$ in topological order, by induction. If $t = s$, both
+sides are $1$. If $t\neq s$ is an input, $y_t$ does not depend on $y_s$ and no path leads from $s$ to $t$: both sides are $0$.
+Otherwise $y_t = f_t\bigl((y_i)_{i\text{ parent of }t}\bigr)$. The parents of $t$ come before $t$, so by induction each $y_i$ is a differentiable
+function of $y_s$ whose derivative $S(s,i)$ is the sum over the paths from $s$ to $i$. The chain rule
 (\cref{backpropagation:thm:chain}) gives
 \[
-  S(s,t) = \sum_{j\in\mathcal A(s)}S(j,t)\,z_{sj} .
+  S(s,t) = \sum_{i\text{ parent of }t}S(s,i)\,z_{it} .
 \]
-The children come after $s$ in topological order, so by induction $S(j,t)$ is the sum over paths
-from $j$ to $t$. A path from $s$ to $t$ is exactly an edge $(s,j)$ followed by a path from $j$ to $t$, so the
-right-hand side is the sum over paths from $s$ to $t$.
+A path from $s$ to $t$ is exactly a path from $s$ to a parent $i$ of $t$ followed by the edge $(i,t)$, so the
+right-hand side is the sum over the paths from $s$ to $t$.
 \end{proof}
 
-The proof gives more than the lemma: the recursion
+The proof cuts each path at its last edge. Cutting it at its first edge gives another recursion: for $i\neq t$, a path from $i$ to $t$ is
+exactly an edge $(i,j)$ to a child $j$ followed by a path from $j$ to $t$; therefore, by the lemma,
 \[
-  \boxed{S(i,t) = \sum_{j\in\mathcal A(i)}z_{ij}\,S(j,t)}
+  \boxed{S(i,t) = \sum_{j\in\mathcal A(i)}z_{ij}\,S(j,t)}\qquad(i\neq t),
 \]
-computes $S(i,t)$ for \emph{all} nodes $i$ from the values of their children. On
+which computes $S(i,t)$ for \emph{all} nodes $i$ from the values of their children. (In this formula $S(j,t)$ is the total effect of
+$y_j$ on $y_t$, through all the paths that leave $j$, also when one child of $i$ is an ancestor of another. A skip connection is
+the simplest case: with $y_2 = 3y_1$ and $y_3 = y_1 + y_2$, the children of node $1$ are $2$ and $3$, and
+$S(1,3) = z_{12}S(2,3) + z_{13}S(3,3) = 3\cdot1 + 1\cdot1 = 4$, the derivative of $y_3 = 4y_1$.) On
 \cref{computational-graphs:fig:six}, the paths from $1$ to $6$ are $1\to3\to6$ and $1\to4\to6$, so
 $S(1,6) = z_{13}z_{36} + z_{14}z_{46}$.
 
@@ -266,10 +269,10 @@ product.
 Let the nodes carry vectors $y_i\in\R^{d_i}$, let $z_{ij}\in\R^{d_j\times d_i}$
 be
 the Jacobian of $f_j$ with respect to $y_i$, and let the target $\ell$ be a
-scalar node. Then the gradients $\Delta(i) = \nabla_{y_i}\ell\in\R^{d_i}$
+scalar node. Then the gradients $\Delta(i) = \nabla_{y_i}\ell\in\R^{d_i}$ (with node $i$ turned into an input, as above)
 satisfy, for every node $i\neq\ell$,
 \[
-  \Delta(i) = \sum_{j\in\mathcal A(i)}z_{ij}^\top\,\Delta(j) .
+  \Delta(i) = \sum_{j\in\mathcal A(i)}z_{ij}^\top\,\Delta(j),\qquad\text{starting from }\Delta(\ell) = 1 .
 \]
 \end{corollary}
 
@@ -291,7 +294,8 @@ which is coordinate $a$ of the claim.
 
 The MLP of \cref{ch:backpropagation} is
 the chain $a^{(0)}\to z^{(1)}\to a^{(1)}\to\dots\to\ell$ with vector nodes, and \cref{backpropagation:thm:backprop} is
-\cref{computational-graphs:alg:reverse} with the Jacobians $W^{(l)}$ and $\diag(\phi'(z^{(l)}))$. Software never forms these
+\cref{computational-graphs:alg:reverse} with the Jacobians $W^{(l)}$ and $\diag(\phi'(z^{(l)}))$; the parameters $W^{(l)}$ and $b^{(l)}$ are
+input nodes, parents of $z^{(l)}$. Software never forms these
 Jacobians: each operation provides a function computing $z^\top\Delta$ directly ($W^\top\Delta$, or $\Delta\odot\phi'(z)$).
 
 \section{Cost}\label{computational-graphs:sec:cost}
@@ -305,7 +309,8 @@ edges.
 
 \paragraph{Forward mode.} The chain rule can also be accumulated forwards. Fix an input
 direction $v$, set $\dot y_i = v_i$ at the inputs, and propagate $\dot y_j = \sum_{i\text{ parent of }j}z_{ij}\dot y_i$ in topological
-order. At the end $\dot y_t$ is the directional derivative $J_t v$; a single pass computes a
+order. This is the recursion of the proof of \cref{computational-graphs:lem:paths}, summed over the inputs $s$ with weights $v_s$: at the end
+$\dot y_t = \sum_sS(s,t)\,v_s$ is the directional derivative $J_tv$ of $y_t$, with $J_t$ the Jacobian of $y_t$ with respect to the inputs. A single pass computes a
 Jacobian--vector product, alongside the forward evaluation (dual numbers do exactly this,
 \cref{computational-graphs:exr:2}). For $F:\R^n\to\R^m$:
 
@@ -314,13 +319,13 @@ Jacobian--vector product, alongside the forward evaluation (dual numbers do exac
 \toprule
 & one pass computes & full Jacobian \\
 \midrule
-forward mode & $J v$ (one column combination) & $n$ passes \\
-reverse mode & $u^\top J$ (one row combination) & $m$ passes \\
+forward mode & $J v$ (one combination of the columns of $J$) & $n$ passes \\
+reverse mode & $u^\top J$ (one combination of the rows of $J$) & $m$ passes \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-A loss has $m = 1$ and $n$ in the millions or billions: one reverse pass gives the whole gradient,
+For the reverse mode, take as target the scalar $u^\top F$ for a fixed $u\in\R^m$. A loss has $m = 1$ and $n$ in the millions or billions: one reverse pass gives the whole gradient,
 where forward mode would need $n$ passes. The cost of a reverse pass is a constant multiple of
 the cost of evaluating the function, independent of the number of inputs: Baur and Strassen
 (\emph{The Complexity of Partial Derivatives}, Theoretical Computer Science, 1983) proved it
@@ -332,7 +337,8 @@ principle'' is what makes training large networks possible.
 with the number of nodes; for a network it is proportional to depth times batch size times
 width, and is often the limiting resource. \emph{Checkpointing} stores only some layers and
 recomputes the others during the backward pass; storing every $\sqrt D$-th layer of a chain of $D$
-layers costs $O(\sqrt D)$ memory for about one extra forward pass (Chen, Xu, Zhang and Guestrin,
+layers costs $O(\sqrt D)$ memory (about $\sqrt D$ stored layers, and the $\sqrt D$ layers of the segment being
+differentiated) for about one extra forward pass (Chen, Xu, Zhang and Guestrin,
 \emph{Training Deep Nets with Sublinear Memory Cost}, 2016).
 
 \section{A reverse-mode differentiator}\label{computational-graphs:sec:code}
@@ -391,7 +397,8 @@ o.backward()
 print(o.value, x.grad)            # 192.0 1920.0
 \end{lstlisting}
 
-The run reproduces \cref{computational-graphs:ex:deep}. PyTorch works the same way at the
+The run reproduces \cref{computational-graphs:ex:deep}. (\texttt{backward} adds to the stored gradients and does not reset them, so
+it is called once per graph.) PyTorch works the same way at the
 level of tensors: each operation records a node with a backward function, and
 \texttt{loss.backward()} traverses the recorded graph in reverse. The recursive search is
 fine for small graphs; deep graphs need an iterative version.
@@ -420,8 +427,8 @@ $\partial y_6/\partial y_2$ at $(y_1,y_2) = (1,0)$ by the path sum, and check by
 \end{exercise}
 
 \begin{exercise}\label{computational-graphs:exr:2}
-A \emph{dual number} is $a + b\varepsilon$ with $\varepsilon^2 = 0$. Show that for a polynomial $p$, $p(a + \varepsilon) = p(a) + p'(a)\varepsilon$, and
-that defining $f(a + b\varepsilon) = f(a) + f'(a)b\varepsilon$ for $\sin$, $\cos$ and $\exp$ makes this hold for their compositions.
+A \emph{dual number} is $a + b\varepsilon$ with $\varepsilon^2 = 0$. Show that for a polynomial $p$, $p(a + b\varepsilon) = p(a) + p'(a)b\,\varepsilon$, and
+that defining $f(a + b\varepsilon) = f(a) + f'(a)b\varepsilon$ for $\sin$, $\cos$ and $\exp$ makes this hold for the compositions of all these functions.
 Evaluate $o = \sin(x^2) + \cos(x^3)$ at $1 + \varepsilon$ and compare with \cref{computational-graphs:ex:diamond}.
 \solutionlink{computational-graphs:exr:2}
 \end{exercise}

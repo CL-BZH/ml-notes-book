@@ -18,8 +18,8 @@ with depth.}
         $\phi$ gives universal approximation, so expressiveness does
         not separate the usual choices.
   \item \emph{Differentiable almost everywhere}: a finite number of
-        kinks is harmless (software uses a fixed one-sided value, for
-        ReLU $\phi'(0)=0$).
+        kinks is harmless in practice (software uses a fixed one-sided
+        value, for ReLU $\phi'(0)=0$).
   \item \emph{Derivative not too small, not too large}:
         backpropagation multiplies by $\phi'(z)$ at every layer; this
         matters most in deep networks.
@@ -33,7 +33,8 @@ centred).
 \begin{essdef}[3]{The usual activations}%
 {activation-functions:tab:catalogue}
 With $\sigma$ the sigmoid, $\Phi$ and $\varphi$ the standard normal
-distribution function and density, and $\alpha>0$ a constant:
+distribution function and density, and $\alpha$ a constant ($0<\alpha<1$ for the leaky ReLU, $\alpha>0$ for
+ELU):
 \begin{center}\small
 \begin{tabular}{lllll}
 \toprule
@@ -61,7 +62,7 @@ a smooth ReLU, with $0<\mathrm{softplus}(z)-\mathrm{ReLU}(z)\le\log2$.
 GELU and SiLU (Swish) replace the hard gate of
 $\mathrm{ReLU}(z)=z\cdot\bbone[z>0]$ by a smooth gate; they are smooth,
 slightly negative for $z<0$, not monotone, and close to ReLU for large
-$\abs z$; GELU is the default in transformers.
+$\abs z$; many transformers use them (GELU in BERT and the GPT models).
 \end{essdef}
 
 \esstikz{\begin{tikzpicture}
@@ -100,7 +101,7 @@ $\abs z$; GELU is the default in transformers.
 \end{tikzpicture}}{Four activations (left) and their derivatives
 (right): sigmoid (solid blue), tanh (dashed), ReLU (solid red), SiLU
 (dotted). The sigmoid's derivative never exceeds $\frac14$; tanh's
-reaches $1$ at $0$ only; both vanish for large $\abs z$. ReLU's
+reaches $1$ at $0$ only; both tend to $0$ as $\abs z\to\infty$. ReLU's
 derivative is a step from $0$ to $1$ at $0$. SiLU's derivative slightly
 exceeds $1$ for $z>1.28$ and is negative for $z<-1.28$ (book,
 Figure~\bk{activation-functions:fig:catalogue}).}
@@ -111,7 +112,7 @@ Figure~\bk{activation-functions:fig:catalogue}).}
 {activation-functions:sec:vanishing}
 In an MLP with $L$ layers, pre-activations $z^{(l)}$, weights
 $W^{(l)}$ and activation $\phi$, backpropagation computes the error
-signals $\delta^{(l)}=\partial\ell/\partial z^{(l)}$ by
+signals $\delta^{(l)}=\nabla_{z^{(l)}}\ell$ by
 \[
   \delta^{(l)}=D^{(l)}W^{(l+1)\top}\delta^{(l+1)},\qquad
   D^{(l)}=\diag\bigl(\phi'(z^{(l)})\bigr),
@@ -133,7 +134,7 @@ then learn much more slowly, or more erratically, than the last ones.}
 {activation-functions:sec:vanishing}
 With $\phi=\sigma$ every factor $\phi'$ is at most $\frac14$, so
 $\norm{\delta^{(l)}}\le4^{-(L-l)}\prod_{k=l}^{L-1}\norm{W^{(k+1)}}\,
-\norm{\delta^{(L)}}$: ten layers contribute a factor
+\norm{\delta^{(L)}}$: ten layers contribute a factor of at most
 $4^{-10}\approx10^{-6}$, which the weights would have to compensate.
 This bound holds even when no unit is saturated.
 \end{essex}
@@ -145,7 +146,7 @@ derivative is then nearly $0$ and it transmits almost no gradient,
 either to its incoming weights or to earlier layers. Saturation is a
 property of individual units and inputs; vanishing gradients are a
 property of the product along the depth. Saturation makes vanishing
-worse, and large weights or a poor initialization cause saturation.
+worse, and large weights or a poor initialization can cause saturation.
 \end{essdef}
 
 \begin{essmethod}[2]{keep gradients usable in a deep network}
@@ -154,7 +155,9 @@ worse, and large weights or a poor initialization cause saturation.
   \item Initialize so that the factors are near $1$ on average (below).
   \item Add normalization layers.
   \item Add residual connections $a^{(l)}=a^{(l-1)}+F(a^{(l-1)})$,
-        whose Jacobian $I+J_F$ does not shrink the signal.
+        whose Jacobian $I+J_F$ transmits the signal almost unchanged as
+        long as $\norm{J_F}$ is small:
+        $\norm{(I+J_F)^\top\delta}\ge(1-\norm{J_F})\norm\delta$.
   \item Against \emph{exploding} gradients only: \emph{gradient
         clipping}, which rescales the gradient when its norm exceeds a
         threshold.
@@ -187,10 +190,11 @@ $a$. Its output and derivative are then $0$ on all the data, the
 gradients for $w_j$ and $b_j$ vanish on every mini-batch, and gradient
 descent never changes them. In the first layer it stays dead; deeper,
 the training of earlier layers can move its inputs and revive it. Units
-die after a large step pushes $b_j$ very negative or $w_j$ in a
+can die when a large step pushes $b_j$ very negative or $w_j$ in a
 direction where all inputs give negative values; high learning rates
-make this frequent. Leaky ReLU, ELU, GELU and SiLU cannot die in this
-sense.
+make this more likely. Leaky ReLU, ELU, GELU and SiLU cannot die in this
+sense, but the last three learn extremely slowly where $z$ is very
+negative, since their derivative tends to $0$ as $z\to-\infty$.
 \end{essdef}
 
 \esssection{Initialization}
@@ -215,8 +219,10 @@ the same for all units $j$ of the layer; call it $v_l$.
         $m_{l-1}\approx v_{l-1}$ for small pre-activations, and
         $s^2=1/n_{l-1}$ approximately preserves the variance
         (\emph{LeCun}).
-  \item \emph{Backward pass}: the same computation for $\delta^{(l)}$
-        involves $n_{l+1}$ instead of $n_l$; the compromise
+  \item \emph{Backward pass}: if the weights are treated as independent
+        of the error signals (an approximation), the same computation
+        asks, for $W^{(l)}$, for $n_l$ (outputs of the layer) in place
+        of $n_{l-1}$ (inputs); the compromise
         $s^2=2/(n_{l-1}+n_l)$ is \emph{Glorot}'s, often with a uniform
         distribution on $[-\sqrt3s,\sqrt3s]$.
 \end{tight}
@@ -280,16 +286,20 @@ $s^2=2/n$ (blue squares) and tanh with $s^2=1/n$ (green triangles).}
 
 \begin{esspitfall}
 \begin{tight}
-  \item Never initialize all weights equal: all units of a layer would
-        compute the same function and receive the same gradient forever
-        (the \emph{symmetry} is never broken).
+  \item Never initialize all weights equal: all units of a hidden layer
+        would compute the same function and receive the same gradient
+        forever (the \emph{symmetry} is never broken). With all
+        parameters $0$ and ReLU or tanh, only the output biases ever
+        change.
   \item Gradient clipping bounds the size of a step; it does nothing
         for gradients that are too small.
   \item The orthant constraint holds per example only: a mini-batch
         gradient sums vectors with different signs of $\delta_j$ and is
         not confined to an orthant. What survives averaging is a
-        conditioning problem (inputs with a large common mean), removed
-        by centring the inputs of every layer; ReLU networks train well
+        conditioning problem (for a linear unit with the squared error
+        the Hessian is $C+mm^\top$, with $m$ the mean and $C$ the
+        covariance matrix of the inputs), reduced by centring the
+        inputs of the layer; ReLU networks train well
         despite non-centred activations
         ($\E[\mathrm{ReLU}(z)]=\frac12\E\abs z>0$).
   \item A unit switched off for one example is not dead: that is the

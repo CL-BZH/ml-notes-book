@@ -30,9 +30,11 @@ and can be taken on trust at first reading.}
         continuous non-polynomial $\phi$ gives universal approximation. Expressiveness is therefore
         not what distinguishes the usual choices.
   \item \textbf{Differentiability almost everywhere.} Gradient methods need $\phi'$. A finite
-        number of kinks is harmless: at a kink, software uses a fixed one-sided value (for
+        number of kinks is harmless in practice: at a kink, software uses a fixed one-sided value (for
         ReLU, $\phi'(0) = 0$), and pre-activations land exactly on a kink with probability $0$
-        when they have a density.
+        when they have a density. They have none when a unit has bias $0$ and all its inputs are $0$:
+        then $z = 0$, and the convention decides
+        (\cref{backpropagation:sec:algorithm} says what it computes).
   \item \textbf{Derivative not too small, not too large.} Backpropagation multiplies by $\phi'(z)$
         at every layer (\cref{activation-functions:sec:vanishing}). This is the property
         that matters most in deep networks.
@@ -54,7 +56,8 @@ Both are smooth, bounded and saturating: $\phi'(z)\to0$ as $\abs z\to\infty$. Be
 affine function of $\sigma(2\,\cdot)$, a tanh network and a sigmoid network represent the same functions
 (\cref{activation-functions:exr:2}); they differ in how training behaves. The sigmoid
 remains the output unit for binary classification (\cref{ch:sigmoid-softmax}); as a hidden
-activation it has been replaced by the functions below.
+activation of feedforward networks it has largely been replaced by the functions below, and
+it survives in the gates of recurrent networks (\cref{ch:gated-rnn}).
 
 \paragraph{ReLU and its variants.} The rectified linear unit $\mathrm{ReLU}(z) = \max(0, z)$ has derivative
 $\bbone[z>0]$: it does not saturate for $z>0$, and its exact zeros make activations sparse. It was
@@ -63,10 +66,10 @@ Machines}, ICML, 2010) and Glorot, Bordes and Bengio (\emph{Deep Sparse Rectifie
 Networks}, AISTATS, 2011). For $z<0$ the derivative is $0$, which can kill units
 (\cref{activation-functions:sec:dead}). Variants keep a non-zero slope there:
 \begin{itemize}[nosep]
-  \item \emph{leaky ReLU} $\max(\alpha z, z)$ with a small fixed $\alpha$, e.g.\ $0.01$ (Maas, Hannun and Ng,
+  \item \emph{leaky ReLU} $\max(\alpha z, z)$ with a small fixed $\alpha\in(0,1)$, e.g.\ $0.01$ (Maas, Hannun and Ng,
         \emph{Rectifier Nonlinearities Improve Neural Network Acoustic Models}, ICML Workshop, 2013);
-        with a learned $\alpha$ it is the \emph{PReLU} of He, Zhang, Ren and Sun (2015, below);
-  \item \emph{ELU} $z$ for $z>0$ and $\alpha(e^z - 1)$ for $z\leq0$, continuously differentiable for $\alpha = 1$ and with negative outputs
+        the same function, $z$ for $z>0$ and $\alpha z$ for $z\leq0$, with a learned $\alpha$ is the \emph{PReLU} of He, Zhang, Ren and Sun (2015, below);
+  \item \emph{ELU} $z$ for $z>0$ and $\alpha(e^z - 1)$ for $z\leq0$, with $\alpha>0$, continuously differentiable for $\alpha = 1$ and with negative outputs
         bounded below by $-\alpha$ (Clevert, Unterthiner and Hochreiter,
         \emph{Fast
         and Accurate Deep Network Learning by Exponential Linear Units
@@ -87,7 +90,8 @@ in Reinforcement Learning}, Neural Networks 107, 2018; also called Swish by
 Ramachandran, Zoph and Le, \emph{Searching for Activation Functions}, 2017,
 who add a slope $z\sigma(\beta z)$). Both
 are smooth, slightly negative for $z<0$ (with a minimum about $-0.17$ for GELU and $-0.28$ for
-SiLU), not monotone, and close to ReLU for large $\abs z$. GELU is the default in transformers.
+SiLU), not monotone, and close to ReLU for large $\abs z$. Many transformers use them: GELU in BERT and in the GPT models,
+SiLU in the gated layers of several later language models.
 Since $\Phi$ has no closed form, $\mathrm{GELU}(z)\approx\frac z2\bigl(1 + \tanh\bigl(\sqrt{2/\pi}(z + 0.044715z^3)\bigr)\bigr)$ is
 often used. \Cref{activation-functions:fig:catalogue} shows four of these
 functions with their derivatives, and
@@ -115,7 +119,7 @@ functions with their derivatives, and
 \end{axis}
 \end{tikzpicture}
 \caption{Four activations and their derivatives. The sigmoid's derivative never exceeds $\frac14$;
-tanh's reaches $1$ at $0$ only; both vanish for large $\abs z$. ReLU's
+tanh's reaches $1$ at $0$ only; both tend to $0$ as $\abs z\to\infty$. ReLU's
 derivative is $0$ for
 $z<0$ and $1$ for $z>0$ (a step at $0$). SiLU's
 derivative exceeds $1$ for $z>1.28$ (by at most $0.10$, at $z\approx2.4$) and is negative for $z<-1.28$,
@@ -139,14 +143,15 @@ GELU & $z\Phi(z)$ & $\Phi(z) + z\varphi(z)$ & $[-0.17,\infty)$ & $\approx1.13$ \
 SiLU & $z\sigma(z)$ & $\sigma(z)\bigl(1 + z(1 - \sigma(z))\bigr)$ & $[-0.28,\infty)$ & $\approx1.10$ \\
 \bottomrule
 \end{tabular}
-\caption{Usual activations; $\varphi$ is the standard normal density.}
+\caption{Usual activations; $\varphi$ is the standard normal density, $0<\alpha<1$ for the leaky ReLU
+and $\alpha>0$ for ELU. The derivative of ReLU at $0$ is the convention of software, not a derivative.}
 \label{activation-functions:tab:catalogue}
 \end{table}
 
 \section{Saturation, vanishing and exploding gradients}\label{activation-functions:sec:vanishing}
 
 \paragraph{The product structure.} Backpropagation
-(\cref{backpropagation:thm:backprop}) computes the error signals $\delta^{(l)} = \partial\ell/\partial z^{(l)}$ by
+(\cref{backpropagation:thm:backprop}) computes, for one example, the error signals $\delta^{(l)} = \nabla_{z^{(l)}}\ell$ by
 \[
   \delta^{(l)} = D^{(l)}W^{(l+1)\top}\delta^{(l+1)},\qquad D^{(l)} = \diag\bigl(\phi'(z^{(l)})\bigr),
 \]
@@ -167,19 +172,24 @@ slowly, or much more erratically, than the last ones.
 \[
   \norm{\delta^{(l)}}\leq4^{-(L-l)}\prod_{k=l}^{L-1}\norm{W^{(k+1)}}\,\norm{\delta^{(L)}} :
 \]
-ten layers contribute a factor $4^{-10}\approx10^{-6}$, which the weights would have to compensate. This bound holds even when no unit is saturated.
+ten layers contribute a factor of at most $4^{-10}\approx10^{-6}$, which the weights would have to compensate. This bound holds even when no unit is saturated.
 
 \paragraph{Saturation.} A unit is \emph{saturated} when its pre-activation lies where $\phi$ is flat:
-$\abs z$ large for sigmoid and tanh, $z<0$ for ReLU. Its derivative is then nearly $0$, and it
+$\abs z$ large for sigmoid and tanh, $z<0$ for ReLU. Its derivative is then nearly $0$ (exactly $0$ for ReLU), and it
 transmits almost no gradient, either to its incoming weights or to earlier layers. Saturation
 is a property of individual units and inputs; vanishing gradients are a property of the
-product along the depth. Saturation makes vanishing worse, and large weights or a poor
-initialization cause saturation.
+product along the depth. Saturation makes vanishing worse, and large weights, for instance after a poor
+initialization, can cause saturation.
 
 \paragraph{Remedies.} Non-saturating activations (ReLU family), an initialization that
 keeps the factors near $1$ on average (\cref{activation-functions:sec:init}), normalization
-layers (\cref{ch:normalization}), and residual connections $a^{(l)} = a^{(l-1)} + F(a^{(l-1)})$, whose Jacobian
-$I + J_F$ does not shrink the signal, address vanishing gradients. \emph{Gradient clipping},
+layers (\cref{ch:normalization}), and residual connections $a^{(l)} = a^{(l-1)} + F(a^{(l-1)})$
+help against vanishing gradients. The Jacobian of a residual connection is $I + J_F$, and
+\[
+  \norm{(I + J_F)^\top\delta}\geq\norm\delta - \norm{J_F^\top\delta}\geq(1 - \norm{J_F})\,\norm\delta :
+\]
+it transmits the signal almost unchanged as long as $\norm{J_F}$ is small, whereas a plain layer with a
+small Jacobian transmits almost nothing. \emph{Gradient clipping},
 which rescales the gradient when its norm exceeds a threshold (Pascanu, Mikolov and Bengio,
 \emph{On the Difficulty of Training Recurrent Neural Networks}, ICML, 2013), addresses
 exploding gradients only: it bounds the size of a step and does nothing for gradients that
@@ -213,7 +223,7 @@ $\delta_j>0$.
 
 The update of $w_j$ is confined to the positive or the negative orthant. If the weights must
 move in a direction with mixed signs, say $(+1,-1)$, gradient descent on single examples can
-only approximate it by alternating steps in the two allowed orthants, a zig-zag
+only follow it by combining steps in the two allowed orthants, a zig-zag
 (\cref{activation-functions:fig:orthant}). This is the argument of LeCun, Bottou, Orr and
 Müller (\emph{Efficient BackProp}, in \emph{Neural Networks: Tricks of the
 Trade}, Springer, 1998) for zero-mean inputs and activations, such as tanh.
@@ -244,11 +254,18 @@ zig-zag of steps of both kinds.}
 \begin{pitfall}[What the argument does not say]
 The constraint holds per example. A mini-batch gradient $\frac1B\sum_i\delta_j^{(i)}a^{(i)}$ sums vectors with
 different signs of $\delta_j^{(i)}$ and different directions $a^{(i)}$, and is not confined to an orthant.
-The effect that survives averaging is a matter of conditioning: inputs with a large common
-mean make the Hessian of the unit badly conditioned (LeCun et al.\ 1998), which slows
+The effect that survives averaging is a matter of conditioning. For a linear unit $w^\top a$ with the squared
+error $\frac12(w^\top a - y)^2$, the Hessian in $w$ of the mean loss is
+\[
+  \frac1n\sum_{i=1}^na^{(i)}a^{(i)\top} = C + mm^\top,
+\]
+with $m$ the mean and $C$ the covariance matrix of the vectors $a^{(i)}$. Its largest eigenvalue is at least
+$\norm m^2$ (value of the quadratic form at $m/\norm m$), however small $C$ is: inputs whose mean is large compared with
+their spread make the Hessian badly conditioned (LeCun et al.\ 1998), which slows
 gradient descent as in the zig-zag of \cref{gradient-tangent-space:sec:zigzag}. Centring
-the inputs of every layer, which batch normalization does (\cref{ch:normalization}),
-removes the problem whatever the activation. ReLU networks train well despite non-centred
+the inputs of a layer removes the term $mm^\top$, whatever the activation. (Batch
+normalization, placed before the activation as usual, centres the pre-activations $z$, not the outputs of a ReLU:
+\cref{ch:normalization}.) ReLU networks train well despite non-centred
 activations.
 \end{pitfall}
 
@@ -256,7 +273,9 @@ activations.
 
 A ReLU unit is \emph{dead} if its pre-activation $w_j^\top a + b_j$ is negative for every training input. Its
 output and its derivative are then $0$ on all the data, so the gradients for $w_j$ and $b_j$ vanish
-on every mini-batch, and gradient descent never changes them. If its inputs do not change either
+on every mini-batch, and gradient descent never changes them. (An optimizer with a memory, such as
+momentum, continues to move them for some steps with the gradients of the past, \cref{optimizers:sec:momentum}.)
+If its inputs do not change either
 (in the first layer), the unit stays dead; deeper, the training of earlier layers can move its
 inputs and revive it. (Weight decay with coefficient $\lambda$ and learning rate
 $\eta$, with
@@ -268,16 +287,20 @@ steps, and revives the unit only if $b_j>0$.) A unit
 switched off for a single example is not dead; that is the normal sparsity of ReLU, and
 the pitfall of \cref{backpropagation:sec:pitfalls} shows its effect on one gradient.
 
-Units die after a large step pushes $b_j$ very negative, or $w_j$ in a direction where all inputs
-give negative values; high learning rates make this frequent. Leaky ReLU and ELU
-have non-zero derivatives for $z<0$; the derivatives of GELU and SiLU vanish only at their minimum
-and as $z\to-\infty$. None of them can die in this sense.
+Units can die when a large step pushes $b_j$ very negative, or $w_j$ in a direction where all inputs
+give negative values; high learning rates make this more likely. Leaky ReLU and ELU
+have non-zero derivatives for $z<0$; the derivatives of GELU and SiLU are $0$ only at the point where the function is minimal.
+None of them can die in this sense. But the derivatives of ELU, GELU and SiLU tend to $0$ as
+$z\to-\infty$: a unit whose pre-activations are all very negative still learns extremely slowly.
 
 \section{Initialization}\label{activation-functions:sec:init}
 
-Weights are initialized at random, since with equal weights all units of a layer would
-compute the same function and receive the same gradient forever (the \emph{symmetry} is
-never broken). The scale of the random weights decides whether the signal shrinks or grows
+Weights are initialized at random. If all the weights of each layer were equal (and all its biases too), the
+units of a hidden layer would compute the same function, and would receive the same gradient, since the loss does not change
+when two of them are exchanged; so they would stay equal forever (the \emph{symmetry} is
+never broken), and the layer would be worth a single unit. With all parameters equal to $0$ and $\phi(0) = 0$ (ReLU, tanh), it is even
+worse: all hidden activations and all error signals of the hidden layers are $0$, and only the biases of the output layer
+ever change. The scale of the random weights decides whether the signal shrinks or grows
 with depth.
 
 \paragraph{Variance propagation.} Consider
@@ -307,8 +330,8 @@ layer.
         centred Gaussian or uniform weights). Then
         $z^{(l-1)} = W^{(l-1)}a^{(l-2)}$ and $-z^{(l-1)}$ have the same law:
         each $z = z^{(l-1)}_k$ is symmetric about $0$, so
-        $\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2] = \frac12\Var(z)$
-        (\cref{activation-functions:exr:4}) and $m_{l-1} = \frac12v_{l-1}$.
+                $\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2] = \frac12\Var(z)$
+        (\cref{activation-functions:exr:4}), and $m_{l-1} = \frac12v_{l-1}$.
         Hence $v_l = \frac12n_{l-1}s^2\,v_{l-1}$ for $l\geq2$, and the
         variance is preserved if $s^2 = 2/n_{l-1}$: the
         initialization of He, Zhang, Ren and Sun (\emph{Delving Deep into Rectifiers},
@@ -316,11 +339,23 @@ layer.
   \item \textbf{tanh.} Near $0$, $\tanh z\approx z$, so
         $m_{l-1}\approx v_{l-1}$ as long as the pre-activations are small, and
         $s^2 = 1/n_{l-1}$ approximately preserves the variance (LeCun et al.,
-        \emph{Efficient BackProp}, 1998).
-  \item \textbf{Backward pass.} The same computation for $\delta^{(l)} = D^{(l)}W^{(l+1)\top}\delta^{(l+1)}$ involves $n_{l+1}$ instead of
-        $n_l$. Glorot and Bengio (\emph{Understanding the Difficulty of Training Deep Feedforward
+        \emph{Efficient BackProp}, 1998, who combine it with a rescaled tanh).
+  \item \textbf{Backward pass.} The coordinate $j$ of $\delta^{(l)} = D^{(l)}W^{(l+1)\top}\delta^{(l+1)}$ is
+        $\phi'(z^{(l)}_j)\sum_kW^{(l+1)}_{kj}\delta^{(l+1)}_k$, a sum over the $n_{l+1}$ units of the next layer. Assume that
+        the weights $W^{(l+1)}$ are independent of $\delta^{(l+1)}$ and of $z^{(l)}$. For $z^{(l)}$ this is true; for
+        $\delta^{(l+1)}$ it is an approximation, since $\delta^{(l+1)}$ is computed from
+        $z^{(l+1)}$, which contains $W^{(l+1)}$. With $s^2$ the variance of the weights $W^{(l+1)}_{kj}$, and treating the factor
+        $\phi'(z^{(l)}_j)^2$ as independent of the sum too, the cross terms vanish as before and
+        \[
+          \E\bigl[(\delta^{(l)}_j)^2\bigr] = \E\bigl[\phi'(z^{(l)}_j)^2\bigr]\,s^2\sum_{k=1}^{n_{l+1}}\E\bigl[(\delta^{(l+1)}_k)^2\bigr] .
+        \]
+        For ReLU, $\E[\phi'(z)^2] = \Prob(z>0) = \frac12$, and for tanh near $0$ it is about $1$. So the backward signal keeps its scale if $s^2 = 2/n_{l+1}$
+        (ReLU) or $1/n_{l+1}$ (tanh), where the forward pass asks for $2/n_l$ or $1/n_l$ for the same matrix
+        $W^{(l+1)}$: the number of outputs of the layer in place of its number of inputs. Both hold only if $n_l = n_{l+1}$, but either choice is enough (He et al.): with $s^2 = 2/n_l$ for every layer,
+the mean square of the error signal is multiplied by $n_{l+1}/n_l$ from layer $l + 1$ to layer $l$, and the product of these factors from layer $L$ to layer $l$ is $n_L/n_l$, which
+does not grow or shrink geometrically with the depth. For a weight matrix $W^{(l)}$, Glorot and Bengio (\emph{Understanding the Difficulty of Training Deep Feedforward
         Neural Networks}, AISTATS, 2010) compromise between the two passes with
-        $s^2 = 2/(n_{l-1} + n_l)$, often with a uniform distribution on $[-\sqrt{3}s,\sqrt3s]$.
+        $s^2 = 2/(n_{l-1} + n_l)$ (for activations close to the identity near $0$, such as tanh), often with a uniform distribution on $[-\sqrt{3}s,\sqrt3s]$, whose variance is $s^2$.
 \end{itemize}
 
 \begin{example}[Fifty layers]\label{activation-functions:ex:init}
@@ -363,13 +398,12 @@ $\abs{\tanh z}<\abs z$ shrinks every layer a little.
         multiplies the backward signal at every layer.
   \item Sigmoid ($\sigma'\leq\frac14$) and tanh saturate; ReLU has derivative $0$ or $1$; leaky ReLU, ELU and softplus
         keep a non-zero derivative for $z<0$, and that of GELU and SiLU vanishes at a single point.
-  \item $\delta^{(l)}$ is a product of $L - l$ factors $D^{(k)}W^{(k+1)\top}$: it vanishes or explodes geometrically unless the
+  \item $\delta^{(l)}$ is a product of $L - l$ factors $D^{(k)}W^{(k+1)\top}$: it typically vanishes or explodes geometrically unless the
         factors are near $1$. Clipping treats explosion only.
   \item Positive activations restrict single-example updates of a unit's weights to an orthant;
-        the averaged effect is a conditioning problem, cured by centring.
-  \item A ReLU unit negative on all the data gets zero gradient and stays dead.
-  \item Initialize with variance $2/n_{\mathrm{in}}$ for ReLU (He), $1/n_{\mathrm{in}}$ for tanh (LeCun), or $2/(n_{\mathrm{in}} + n_{\mathrm{out}})$
-        (Glorot).
+        the averaged effect is a conditioning problem, reduced by centring.
+  \item A ReLU unit negative on all the data gets zero gradient: it is dead, unless its inputs change.
+  \item Initial variance: $2/n_{\mathrm{in}}$ for ReLU (He), $1/n_{\mathrm{in}}$ for tanh (LeCun), $2/(n_{\mathrm{in}} + n_{\mathrm{out}})$ (Glorot).
 \end{itemize}
 \end{chaptersummary}
 
@@ -393,8 +427,8 @@ Show that $\mathrm{softplus}' = \sigma$ and that $0<\mathrm{softplus}(z) - \math
 \end{exercise}
 
 \begin{exercise}\label{activation-functions:exr:4}
-Let $z$ have a density symmetric about $0$. Show that $\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2]$, and that
-$\E[\mathrm{ReLU}(z)] = \E[\abs z]/2$, which is not $0$.
+Let $z$ be a random variable with $\E[z^2]<\infty$ whose law is symmetric about $0$ ($z$ and $-z$ have the same law). Show that $\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2]$, and that
+$\E[\mathrm{ReLU}(z)] = \E[\abs z]/2$, which is not $0$ unless $z = 0$ almost surely.
 \solutionlink{activation-functions:exr:4}
 \end{exercise}
 

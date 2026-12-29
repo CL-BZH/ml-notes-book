@@ -26,7 +26,7 @@ output units (\cref{ch:sigmoid-softmax}).}
 
 \section{Jacobians and the chain rule}\label{backpropagation:sec:chain}
 
-\paragraph{Convention.} Vectors are columns. For $f:\R^n\to\R^m$, the \emph{Jacobian} at $x$ is the
+\paragraph{Convention.} In a matrix product, a letter that denotes a vector stands for its column. For $f:\R^n\to\R^m$, the \emph{Jacobian} at $x$ is the
 $m\times n$ matrix
 \[
   J_f(x) = \frac{\partial f}{\partial x} = \begin{bmatrix}
@@ -36,8 +36,9 @@ $m\times n$ matrix
   \end{bmatrix},
 \]
 one row per output, one column per input. It is the matrix of the differential:
-$f(x + v) = f(x) + J_f(x)v + o(\norm v)$. For a scalar function $\ell:\R^n\to\R$, the Jacobian is a $1\times n$
-row (the differential, a linear form) and the gradient is its transpose, the column
+$f(x + v) = f(x) + J_f(x)v + o(\norm v)$. Three objects must be kept apart for a scalar function $\ell:\R^n\to\R$. The differential at $x$ is
+a linear form, $v\mapsto\sum_k\frac{\partial\ell}{\partial x_k}v_k$; the Jacobian $J_\ell(x)$ is its matrix, a $1\times n$ row; the gradient
+$\nabla\ell(x)$ is the vector of $\R^n$ whose dot product with $v$ gives the differential, so its column is the transpose,
 $\nabla\ell(x) = J_\ell(x)^\top$ (\cref{gradient-tangent-space:sec:differential}).
 
 \begin{theorem}[Chain rule]\label{backpropagation:thm:chain}
@@ -79,7 +80,9 @@ transpose.
 \section{Three local rules}\label{backpropagation:sec:local}
 
 Write $\bar u = \nabla_u\ell$ for the gradient of the (scalar) loss with respect to an intermediate quantity
-$u$, with the shape of $u$. Backpropagation is built from three rules.
+$u$, with the shape of $u$. For a matrix $W$, $\bar W$ is the matrix of the partial derivatives
+$\partial\ell/\partial W_{jk}$; it is the gradient for the inner product $\sum_{jk}G_{jk}E_{jk} = \tr(G^\top E)$ of matrices. In each rule,
+the loss is a differentiable function of the output of the map, and depends on the inputs of the map only through this output. Backpropagation is built from three rules.
 
 \subsection{Through an affine map}\label{backpropagation:sec:affine}
 
@@ -153,7 +156,7 @@ blocks it at the others; for the sigmoid, $\phi'(z) = a\odot(1 - a)$ is computed
 \subsection{At the output}\label{backpropagation:sec:output}
 
 The backward pass starts from the gradient of the loss with respect to the output
-pre-activation, $\delta^{(L)} = \nabla_{z^{(L)}}\ell$. For the output units and losses of \cref{ch:output-distributions}
+pre-activation, $\delta^{(L)} = \nabla_{z^{(L)}}\ell$. For the three most usual pairs of output unit and loss of \cref{ch:output-distributions}
 it takes the same form, prediction minus target:
 \begin{itemize}
   \item \textbf{identity output, squared error} $\ell = \frac12\norm{\hat y - y}^2$, $\hat y = z^{(L)}$: $\delta^{(L)} = \hat y - y$;
@@ -191,9 +194,12 @@ and for $l = 1,\dots,L$,
 \end{theorem}
 
 \begin{proof}
+The loss is differentiable at $z^{(L)}$, as the composition of $\ell(\cdot,y)$ and $\psi$. Let $l<L$, and suppose that the loss is a
+differentiable function of $z^{(l+1)}$.
 The loss depends on $z^{(l)}$ only through $a^{(l)} = \phi(z^{(l)})$, and on $a^{(l)}$ only through
 $z^{(l+1)} = W^{(l+1)}a^{(l)} + b^{(l+1)}$. By \cref{backpropagation:sec:affine}, $\nabla_{a^{(l)}}\ell = W^{(l+1)\top}\delta^{(l+1)}$; by
-\cref{backpropagation:sec:activation}, $\delta^{(l)} = \nabla_{a^{(l)}}\ell\odot\phi'(z^{(l)})$. The parameters $W^{(l)}, b^{(l)}$ influence the loss
+\cref{backpropagation:sec:activation}, $\delta^{(l)} = \nabla_{a^{(l)}}\ell\odot\phi'(z^{(l)})$, and the loss is a differentiable function of $z^{(l)}$, so that
+the argument can be repeated for $l - 1$, down to $l = 1$. The parameters $W^{(l)}, b^{(l)}$ influence the loss
 only through $z^{(l)} = W^{(l)}a^{(l-1)} + b^{(l)}$, with $a^{(l-1)}$ fixed; \cref{backpropagation:sec:affine} gives the last two
 formulas.
 \end{proof}
@@ -202,7 +208,9 @@ The proof uses only the fact that each quantity influences the loss through a si
 quantity; \cref{ch:computational-graphs} treats graphs where a value feeds several others.
 ReLU is not differentiable at $0$: when a coordinate of $z^{(l)}$ is exactly
 $0$ the theorem does not apply, and software uses the convention
-$\phi'(0) = 0$ (the $\bbone[z>0]$ of \cref{backpropagation:sec:activation}).
+$\phi'(0) = 0$ (the $\bbone[z>0]$ of \cref{backpropagation:sec:activation}). What it returns is then not always
+a derivative, even where the loss has one: the function $\mathrm{ReLU}(z) - \mathrm{ReLU}(-z)$ is equal to $z$, with derivative $1$ everywhere,
+and the convention gives $\phi'(0) + \phi'(0) = 0$ at $z = 0$.
 
 \begin{algorithm}[ht]
 \caption{Backpropagation for one example}\label{backpropagation:alg:backprop}
@@ -221,7 +229,7 @@ $\phi'(0) = 0$ (the $\bbone[z>0]$ of \cref{backpropagation:sec:activation}).
 
 \paragraph{Cost.} The forward pass multiplies by each $W^{(l)}$ once, $\sum_ln_ln_{l-1}$ multiply-adds. The backward
 pass multiplies by each $W^{(l)\top}$ once and forms each outer product once: about twice the
-forward cost. Computing the same gradient by finite differences would need one forward
+forward cost. Computing the same gradient by finite differences would need at least one forward
 pass per parameter. The price is memory: all the $z^{(l)}$ and $a^{(l)}$ of the forward pass are
 stored for the backward pass.
 
@@ -268,7 +276,7 @@ Hidden layer:
 for $W^{(2)}$ says: increase the weights from the active hidden units ($-\eta$ times a negative
 number), and leave the weight from the inactive unit alone. Unit $2$ has a negative outgoing
 weight, so the loss decreases if its activation decreases: its error signal is positive, and
-the step decreases its incoming weights. The inactive unit $1$ receives no gradient at all.
+the step decreases its incoming weights (both inputs are positive). The inactive unit $1$ receives no gradient at all.
 
 \paragraph{Check and step.} Central finite differences
 $(\ell(\theta + h e_k) - \ell(\theta - he_k))/(2h)$ with $h = 10^{-6}$ reproduce every entry to $10^{-9}$. One gradient step with
@@ -276,16 +284,17 @@ $\eta = 0.5$ gives $\hat y = 0.8855$ and $\ell = 0.1216$.
 
 \section{Mini-batches and the row convention}\label{backpropagation:sec:batch}
 
-For a mini-batch of $B$ examples, software stores activations as rows,
-$A^{(l)}\in\R^{B\times n_l}$, and computes $Z^{(l)} = A^{(l-1)}W^{(l)\top} + \mathbf 1b^{(l)\top}$ (\cref{feedforward-networks:rem:rows}). The
+For a mini-batch of $B$ examples, software stores the activations of layer $l$ in a matrix
+$A^{(l)}\in\R^{B\times n_l}$, one example per row, and computes $Z^{(l)} = A^{(l-1)}W^{(l)\top} + \mathbf 1b^{(l)\top}$ (\cref{feedforward-networks:rem:rows}). The
 loss is the mean $\ell = \frac1B\sum_i\ell_i$. Let $\Delta^{(l)} = \partial\ell/\partial Z^{(l)}\in\R^{B\times n_l}$; its row $i$ is $\frac1B\delta^{(l)\top}_i$, the
-error signal of example $i$ scaled by $\frac1B$. Summing the single-example formulas over the
+error signal of example $i$ scaled by $\frac1B$, because row $i$ of $Z^{(l)}$ influences $\ell_i$ only (batch
+normalization, \cref{ch:normalization}, breaks this). Summing the single-example formulas over the
 batch:
 
 \begin{center}
 \begin{tabular}{lll}
 \toprule
-& one example (columns) & batch (rows) \\
+& one example & batch (one example per row) \\
 \midrule
 forward & $z = Wa + b$ & $Z = AW^\top + \mathbf 1b^\top$ \\
 input gradient & $\bar a = W^\top\delta$ & $\bar A = \Delta W$ \\
@@ -310,10 +319,11 @@ $\phi(z) = z$ for $z>0$ and $\phi(z) = 0.001\,z$ for $z\leq0$.
 \section{Checking gradients and common mistakes}\label{backpropagation:sec:pitfalls}
 
 \paragraph{Gradient checking.} Compare each computed partial derivative with
-$(\ell(\theta + he_k) - \ell(\theta - he_k))/(2h)$. By Taylor expansion the central difference has error $O(h^2)$, against
-$O(h)$ for the one-sided difference. Report the relative error
-$\abs{g - g_{\mathrm{num}}}/\max(\abs g, \abs{g_{\mathrm{num}}})$; in double precision, with $h\approx10^{-5}$, values above $10^{-6}$ usually signal a
-bug. The test is unreliable when an input of a ReLU is within $h$ of $0$, and in single
+$(\ell(\theta + he_k) - \ell(\theta - he_k))/(2h)$. Where the loss is smooth, by Taylor expansion the central difference has error $O(h^2)$, against
+$O(h)$ for the one-sided difference; rounding adds an error of order $10^{-16}\abs\ell/h$ in double precision, so $h$ must not be too small. Report the relative error
+$\abs{g - g_{\mathrm{num}}}/\max(\abs g, \abs{g_{\mathrm{num}}})$ (and $0$ when both are $0$); in double precision, with $h\approx10^{-5}$, values above $10^{-6}$ usually signal a
+bug. The test is unreliable when the perturbation changes the sign of the input of a ReLU, when both numbers are
+so small that rounding dominates, and in single
 precision.
 
 \begin{pitfall}[A ReLU on the output]
@@ -321,8 +331,8 @@ Take $x = (1,2,3)$, $W^{(1)} = \begin{bmatrix}1&0&-1\\0&1&1\end{bmatrix}$, $W^{(
 layers, squared error with target $5$. Then $z^{(1)} = (-2, 5)$, $a^{(1)} = (0,5)$, $z^{(2)} = -5$ and $\hat y = 0$. Since
 the output ReLU is off, $\delta^{(2)} = (\hat y - y)\cdot\bbone[z^{(2)}>0] = 0$, and \emph{all} gradients vanish, including the one
 for $W^{(2)}$: $\nabla_{W^{(2)}}\ell = \delta^{(2)}a^{(1)\top} = 0$. A frequent mistake is to use $\nabla_{\hat y}\ell = -5$ in place of $\delta^{(2)}$ in the
-weight gradient, which gives the wrong value $(0,-25)$. The formula needs the gradient with
-respect to the \emph{pre}-activation. Nothing here can be learned from this example; a ReLU
+weight gradient, which gives the wrong value $\begin{bmatrix}0&-25\end{bmatrix}$. The formula needs the gradient with
+respect to the \emph{pre}-activation. With these weights, nothing can be learned from this example; a ReLU
 (or any activation that can be flat) on a regression output is a poor choice
 (\cref{backpropagation:exr:4} redoes the example with a linear output).
 \end{pitfall}
@@ -331,7 +341,7 @@ respect to the \emph{pre}-activation. Nothing here can be learned from this exam
   \item \textbf{Shapes.} An outer product $\delta a^\top$ written as $a\delta^\top$ has the transposed shape; in the
         row convention, $A^\top\Delta$ instead of $\Delta^\top A$.
   \item \textbf{Mean or sum.} With a mean loss every gradient carries $\frac1B$; mixing sum and mean
-        changes the effective learning rate by a factor $B$.
+        changes the effective learning rate of gradient descent by a factor $B$.
   \item \textbf{Accumulation.} Frameworks add new gradients to the stored ones; they must be
         reset at every step (\texttt{opt.zero\_grad()}).
 \end{itemize}
