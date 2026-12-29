@@ -23,18 +23,40 @@ estimation (\cref{bayesian-reasoning:sec:map}).}
 \section{The model}\label{matrix-factorization:sec:model}
 
 Let $R\in\R^{m\times n}$ hold the ratings of $m$ users on $n$ items (or term counts of $m$
-documents on $n$ words). Only the entries in a set $\Omega = \{(i,j) : r_{ij}\text{ observed}\}$ are known, often about one percent of them or
-less. We look for an approximation of rank at most $k$
-\[
-  R\approx PQ^\top,\qquad P\in\R^{m\times k}\ \text{(user factors)},\quad Q\in\R^{n\times k}\ \text{(item factors)},
-\]
-so that the predicted rating of user $i$ for item $j$ is the inner product of their factor
-vectors, $\hat r_{ij} = \mathbf p_i^\top\mathbf q_j$, where the coordinates of $\mathbf p_i\in\R^k$ are in
-the $i$-th row $\mathbf p_i^\top$ of $P$, and those of $\mathbf q_j\in\R^k$ in the $j$-th row
-$\mathbf q_j^\top$ of $Q$ (\cref{matrix-factorization:fig:model}). With $k$
-small (say $10$--$200$), each user and each item is
-described by $k$ latent ``tastes'' and ``properties''.
+documents on $n$ words). Only the entries in a set
+$\Omega = \{(i,j) : r_{ij}\text{ observed}\}$ are known, often about one percent of them or
+less. What do they say about the other entries? Nothing, if the matrix is arbitrary. The
+assumption that makes prediction possible is that $R$ is close to a matrix of low rank: the
+tastes of the users follow a few patterns.
 
+\begin{example}[Filling a hole with rank one]\label{matrix-factorization:ex:hole}
+Two users rated three items, except for one missing rating:
+\[
+  R = \begin{bmatrix}4&2&?\\2&1&3\end{bmatrix} .
+\]
+Any number could stand in place of the question mark. But if $R$ has rank one, its rows are
+proportional; the first two columns say that the first row is twice the second one, so the missing
+rating is $6$. In factors, $R = \begin{bsmallmatrix}2\\1\end{bsmallmatrix}
+\begin{bsmallmatrix}2&1&3\end{bsmallmatrix}$: one number per user, one number per item.
+\end{example}
+
+Real ratings follow such a pattern only approximately, and one number per user is not enough. We look
+for an approximation of rank at most $k$
+\[
+  R\approx PQ^\top,\qquad P\in\R^{m\times k}\ \text{(user factors)},\quad Q\in\R^{n\times k}\ \text{(item factors)}.
+\]
+Let $\mathbf p_i\in\R^k$ be the vector whose coordinates are in the $i$-th row $\mathbf p_i^\top$ of $P$, and
+$\mathbf q_j\in\R^k$ the vector whose coordinates are in the $j$-th row $\mathbf q_j^\top$ of $Q$. The predicted
+rating of user $i$ for item $j$ is their inner product,
+\[
+  \hat r_{ij} = \mathbf p_i^\top\mathbf q_j
+\]
+(\cref{matrix-factorization:fig:model}). With $k$ small (say $10$--$200$), each user and each item is
+described by $k$ latent ``tastes'' and ``properties''. The model has $k(m+n)$ parameters instead of $mn$
+entries. The Netflix data set, for example, has $480\,189$ users, $17\,770$ films and $100\,480\,507$ ratings, that is $1.2\%$
+of the entries (K.~Murphy, \emph{Probabilistic Machine Learning: An Introduction}, MIT Press, 2022,
+Section~22.1.1). With $k = 50$ the model describes the $8.5$ billion entries of the matrix by about $25$ million
+parameters, learned from $100$ million ratings.
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[font=\small]
@@ -98,38 +120,44 @@ $Q^\top$, that of the vector $\mathbf q_j$.}
 \begin{intuition}[Latent factors]
 If the first factor measured, say, how much a film is an action film, then $q_{j1}$ would be
 large for action films, $p_{i1}$ large for users who like them, and their product would add to
-the predicted rating. The factors are learned, not specified, and need not have a clean
-meaning; but this is the mechanism.
+the predicted rating. For $k = 2$, $\mathbf p_i = (1.2,\,0.3)$ and $\mathbf q_j = (2,\,-1)$, the first factor
+contributes $2.4$ and the second one $-0.3$: the predicted rating is $2.1$. The factors are learned, not
+specified, and need not have a clean meaning; but this is the mechanism.
 \end{intuition}
 
 Ratings also have systematic offsets: some users rate everything high, some items are liked
-by everyone. Adding the mean $\mu$ of the observed ratings and
-biases $b_i^{\text{user}},b_j^{\text{item}}\in\R$ gives
+by everyone. The factors need not spend their effort on these offsets if we add the mean $\mu$ of the observed
+ratings and \emph{biases} $b_i^{\text{user}},b_j^{\text{item}}\in\R$:
 \[
   \hat r_{ij} = \mu + b_i^{\text{user}} + b_j^{\text{item}} + \mathbf p_i^\top\mathbf q_j .
 \]
+For example, with the mean $\mu = 3.5$, a generous user ($b_i^{\text{user}} = 0.5$), an item liked a little less than average
+($b_j^{\text{item}} = -0.2$) and $\mathbf p_i^\top\mathbf q_j = 0.4$, the predicted rating is $3.5 + 0.5 - 0.2 + 0.4 = 4.2$.
 
 \subsection{The regularized loss}
 
-Only observed entries enter the data term, and all the parameters that are learned (the
-factors and the biases; $\mu$ is computed beforehand) are penalized, with a strength
-$\lambda>0$:
-\[
+We know the ratings $r_{ij}$, $(i,j)\in\Omega$, and compute $\mu$ from them; we look for the factors $P$, $Q$ and the vectors
+of the biases $\mathbf b^{\text{user}}\in\R^m$, $\mathbf b^{\text{item}}\in\R^n$. They minimize, for a strength
+$\lambda>0$,
+\begin{equation}\label{matrix-factorization:eq:loss}
   \mathcal L = \frac12\sum_{(i,j)\in\Omega}(r_{ij} - \hat r_{ij})^2
-  + \frac\lambda2\Bigl(\norm P_F^2 + \norm Q_F^2 + \norm{\mathbf b^{\text{user}}}^2 + \norm{\mathbf b^{\text{item}}}^2\Bigr),
-\]
-where $\mathbf b^{\text{user}}\in\R^m$ and $\mathbf b^{\text{item}}\in\R^n$ are the vectors of
-the biases. Without regularization, and with $k>3$, the three ratings of a user who rated only three
-items (with linearly independent vectors $\mathbf q_j$) are fitted exactly by infinitely many
-vectors $\mathbf p_i$, some of them arbitrarily large; the penalty selects a small one, which
+  + \frac\lambda2\Bigl(\norm P_F^2 + \norm Q_F^2 + \norm{\mathbf b^{\text{user}}}^2 + \norm{\mathbf b^{\text{item}}}^2\Bigr).
+\end{equation}
+Only observed entries enter the first sum; all the parameters that are learned are penalized.
+
+Why a penalty? Consider a user who rated only three items, and let $k>3$. The three equations
+$\mathbf p_i^\top\mathbf q_j = r_{ij}$ (without biases) for the $k$ coordinates of $\mathbf p_i$ have infinitely many
+solutions when the three vectors $\mathbf q_j$ are linearly independent, some of them arbitrarily large: the three ratings are
+fitted exactly, and the predictions for the other items can be anything. The penalty selects a small vector $\mathbf p_i$, which
 usually generalizes better.
 
 \section{Stochastic gradient descent}\label{matrix-factorization:sec:sgd}
 
 Let $\mathcal J_i = \{j : (i,j)\in\Omega\}$ be the set of items rated by user
 $i$ and $\mathcal I_j = \{i : (i,j)\in\Omega\}$ the set of users who rated
-item $j$, and let $e_{ij} = r_{ij} - \hat r_{ij}$. The gradient of the loss
-with respect to one user vector is
+item $j$, and let $e_{ij} = r_{ij} - \hat r_{ij}$ be the prediction errors. In the loss, $\mathbf p_i$ appears in the errors
+$e_{ij}$, $j\in\mathcal J_i$, and in the penalty. The gradient of $\frac12e_{ij}^2$ with respect to $\mathbf p_i$ is
+$-e_{ij}\mathbf q_j$, so
 \[
   \frac{\partial\mathcal L}{\partial\mathbf p_i}
   = -\sum_{j\in\mathcal J_i}e_{ij}\mathbf q_j + \lambda\mathbf p_i .
@@ -153,9 +181,24 @@ the gradients are
   \frac{\partial\ell_{ij}}{\partial b_j^{\text{item}}} = -e_{ij} + \lambda
   b_j^{\text{item}},
 \]
-and SGD visits the observed pairs in random order and updates, e.g.
-$\mathbf p_i\leftarrow\mathbf p_i + \eta(e_{ij}\mathbf q_j - \lambda\mathbf
-  p_i)$.
+and SGD visits the observed pairs in random order and moves the four blocks by $-\eta$ times these gradients:
+\begin{align*}
+  \mathbf p_i&\leftarrow\mathbf p_i + \eta(e_{ij}\mathbf q_j - \lambda\mathbf p_i), &
+  b_i^{\text{user}}&\leftarrow b_i^{\text{user}} + \eta(e_{ij} - \lambda b_i^{\text{user}}),\\
+  \mathbf q_j&\leftarrow\mathbf q_j + \eta(e_{ij}\mathbf p_i - \lambda\mathbf q_j), &
+  b_j^{\text{item}}&\leftarrow b_j^{\text{item}} + \eta(e_{ij} - \lambda b_j^{\text{item}}),
+\end{align*}
+where the right-hand sides use the values before the visit.
+
+\begin{example}[One SGD step by hand]\label{matrix-factorization:ex:sgd}
+Take $k = 1$, no biases, $\lambda = 0.1$, $\eta = 0.1$, a user with $p = 2$, an item with $q = 1$ and the rating $r = 3$. The error is
+$e = 3 - 2\cdot1 = 1$, and
+\[
+  p\leftarrow2 + 0.1\,(1\cdot1 - 0.1\cdot2) = 2.08,\qquad
+  q\leftarrow1 + 0.1\,(1\cdot2 - 0.1\cdot1) = 1.19 .
+\]
+The new prediction is $2.08\cdot1.19\approx2.48$ instead of $2$: closer to $3$.
+\end{example}
 
 \begin{pitfall}[This SGD is not that of $\mathcal L$]
 Summed over the pairs of user $i$, the gradients of the $\ell_{ij}$ give
@@ -186,63 +229,275 @@ $\lambda$ does not mean the same thing in the two.
 
 \section{Alternating least squares}\label{matrix-factorization:sec:als}
 
-The loss is not convex in $(P,Q)$ jointly, but, the biases being fixed, it is a convex
-quadratic function of $P$ for fixed $Q$, and of $Q$ for fixed $P$. (Not convex: take one observed
-pair $(i,j)$, put $\tilde r = r_{ij} - \mu - b_i^{\text{user}} - b_j^{\text{item}}$, fix a number $t$, and
-move along the line $p_{i1} = t + s$, $q_{j1} = t - s$, $s\in\R$, all the other entries of $P$ and $Q$ being
-zero. The loss is $\frac12(\tilde r - t^2 + s^2)^2 + \lambda s^2 + \text{const}$, and its second derivative
-at $s = 0$, $2(\tilde r - t^2 + \lambda)$, is negative as soon as $t^2>\tilde r + \lambda$.) ALS exploits this.
+The product $\mathbf p_i^\top\mathbf q_j$ of two unknowns makes the loss difficult: it is not convex. But when one of the
+two factors is fixed, the other one enters linearly, and the problem becomes ordinary regularized least squares.
 
-\subsection{The user update}
+\begin{proposition}[Convex in each factor, not in both]\label{matrix-factorization:prop:nonconvex}
+Let the biases be fixed, $\lambda>0$ and $\Omega\neq\emptyset$. The loss $\mathcal L$ is a convex quadratic function of $P$ for fixed
+$Q$, and of $Q$ for fixed $P$. It is not a convex function of $(P,Q)$.
+\end{proposition}
 
-Fix $Q$ and the biases, and write
-$\tilde r_{ij} = r_{ij} - \mu - b_i^{\text{user}} - b_j^{\text{item}}$ for the
-residual rating ($\tilde r_{ij} = r_{ij}$ in the model without biases). The
-terms involving $\mathbf p_i$ are
+\begin{proof}
+For fixed $Q$, each error $e_{ij}$ is an affine function of $P$; $\mathcal L$ is a sum of squares of affine functions of $P$ and a constant,
+so it is a convex quadratic function. The same holds with $P$ and $Q$ exchanged.
+
+For $(P,Q)$ together, we find a line on which $\mathcal L$ is not convex. Take one observed pair $(i,j)$, put
+$\tilde r = r_{ij} - \mu - b_i^{\text{user}} - b_j^{\text{item}}$ and fix a number $t$. Let all entries of $P$ and $Q$ be zero, except
+$p_{i1} = t + s$ and $q_{j1} = t - s$, with $s\in\R$. Then $\mathbf p_i^\top\mathbf q_j = t^2 - s^2$ and
+$\norm P_F^2 + \norm Q_F^2 = 2t^2 + 2s^2$, so on this line the loss is
 \[
-  \sum_{j\in\mathcal J_i}\bigl(\tilde r_{ij} - \mathbf p_i^\top\mathbf
-  q_j\bigr)^2 + \lambda\norm{\mathbf p_i}^2
+  g(s) = \tfrac12(\tilde r - t^2 + s^2)^2 + \lambda s^2 + \text{const},
+  \qquad g''(0) = 2(\tilde r - t^2 + \lambda) .
 \]
-(with the factor $\frac12$ dropped). Setting the gradient to zero,
-\begin{align*}
-  2\sum_{j\in\mathcal J_i}\mathbf q_j(\mathbf q_j^\top\mathbf p_i - \tilde
-  r_{ij}) + 2\lambda\mathbf p_i &= 0\\
-  \Bigl(\sum_{j\in\mathcal J_i}\mathbf q_j\mathbf q_j^\top + \lambda
-  I\Bigr)\mathbf p_i &= \sum_{j\in\mathcal J_i}\tilde r_{ij}\mathbf q_j,
-\end{align*}
-that is,
+For $t^2>\tilde r + \lambda$ this second derivative is negative; therefore $\mathcal L$ is not convex.
+\end{proof}
+
+\emph{Alternating least squares} (ALS) minimizes over $P$ with $Q$ fixed, then over $Q$ with $P$ fixed, and so on.
+\Cref{matrix-factorization:fig:als} shows the simplest case, one user, one item and $k = 1$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=8.2cm, height=8.2cm, axis equal image, axis lines=middle,
+  xmin=-2.5, xmax=2.7, ymin=-2.5, ymax=2.7, xlabel={$p$}, ylabel={$q$},
+  xtick={-2,-1,1,2}, ytick={-2,-1,1,2}, tick label style={font=\scriptsize},
+  legend style={at={(1.05,0.5)}, anchor=west, font=\footnotesize, draw=none},
+  legend cell align=left]
+    \addplot[semithick, bookaccent!65] coordinates {(-1.06,-1.66) (-1.08,-1.66) (-1.12,-1.64) (-1.14,-1.63)
+    (-1.16,-1.62) (-1.19,-1.60) (-1.22,-1.58) (-1.24,-1.57) (-1.26,-1.55) (-1.28,-1.54) (-1.30,-1.52)
+    (-1.32,-1.50) (-1.34,-1.48) (-1.37,-1.46) (-1.39,-1.44) (-1.41,-1.42) (-1.43,-1.40) (-1.45,-1.38)
+    (-1.47,-1.36) (-1.48,-1.34) (-1.50,-1.32) (-1.52,-1.30) (-1.54,-1.27) (-1.56,-1.25) (-1.58,-1.22)
+    (-1.60,-1.20) (-1.61,-1.18) (-1.62,-1.16) (-1.64,-1.12) (-1.65,-1.10) (-1.66,-1.07) (-1.67,-1.04)
+    (-1.67,-1.00) (-1.66,-0.97) (-1.64,-0.94) (-1.63,-0.92) (-1.60,-0.90) (-1.58,-0.89) (-1.56,-0.88)
+    (-1.52,-0.86) (-1.50,-0.86) (-1.46,-0.85) (-1.42,-0.85) (-1.38,-0.85) (-1.34,-0.85) (-1.30,-0.86)
+    (-1.27,-0.86) (-1.24,-0.87) (-1.20,-0.88) (-1.18,-0.89) (-1.15,-0.90) (-1.12,-0.91) (-1.10,-0.92)
+    (-1.07,-0.94) (-1.05,-0.96) (-1.02,-0.98) (-1.00,-1.00) (-0.98,-1.02) (-0.96,-1.04) (-0.95,-1.06)
+    (-0.94,-1.08) (-0.92,-1.11) (-0.90,-1.14) (-0.89,-1.16) (-0.88,-1.20) (-0.87,-1.22) (-0.86,-1.26)
+    (-0.86,-1.28) (-0.85,-1.32) (-0.85,-1.36) (-0.85,-1.40) (-0.85,-1.44) (-0.86,-1.48) (-0.86,-1.50)
+    (-0.87,-1.54) (-0.88,-1.57) (-0.90,-1.60) (-0.91,-1.62) (-0.93,-1.64) (-0.96,-1.66) (-0.98,-1.66)
+    (-1.02,-1.67) (-1.06,-1.66) (-1.06,-1.66)};
+    \addplot[semithick, bookaccent!65] coordinates {(1.28,0.86) (1.26,0.86) (1.22,0.87) (1.20,0.88) (1.16,0.89)
+    (1.14,0.90) (1.11,0.92) (1.08,0.94) (1.06,0.95) (1.04,0.96) (1.02,0.98) (1.00,1.00) (0.98,1.02)
+    (0.96,1.05) (0.94,1.07) (0.92,1.10) (0.91,1.12) (0.90,1.15) (0.89,1.18) (0.88,1.20) (0.87,1.24)
+    (0.86,1.27) (0.86,1.30) (0.85,1.34) (0.85,1.38) (0.85,1.42) (0.85,1.46) (0.86,1.50) (0.86,1.52)
+    (0.88,1.56) (0.89,1.58) (0.90,1.60) (0.92,1.63) (0.94,1.64) (0.97,1.66) (1.00,1.67) (1.04,1.67)
+    (1.07,1.66) (1.10,1.65) (1.12,1.64) (1.16,1.62) (1.18,1.61) (1.20,1.60) (1.22,1.58) (1.25,1.56)
+    (1.27,1.54) (1.30,1.52) (1.32,1.50) (1.34,1.48) (1.36,1.47) (1.38,1.45) (1.40,1.43) (1.42,1.41)
+    (1.44,1.39) (1.46,1.37) (1.48,1.34) (1.50,1.32) (1.52,1.30) (1.54,1.28) (1.55,1.26) (1.57,1.24)
+    (1.58,1.22) (1.60,1.19) (1.62,1.16) (1.63,1.14) (1.64,1.12) (1.66,1.08) (1.66,1.06) (1.67,1.02)
+    (1.66,0.98) (1.66,0.96) (1.64,0.93) (1.62,0.91) (1.60,0.90) (1.57,0.88) (1.54,0.87) (1.50,0.86)
+    (1.48,0.86) (1.44,0.85) (1.40,0.85) (1.36,0.85) (1.32,0.85) (1.28,0.86) (1.28,0.86)};
+    \addplot[semithick, bookaccent!65] coordinates {(-0.84,-2.20) (-0.92,-2.18) (-0.98,-2.15) (-1.04,-2.11)
+    (-1.10,-2.06) (-1.15,-2.02) (-1.20,-1.97) (-1.26,-1.92) (-1.30,-1.88) (-1.36,-1.82) (-1.40,-1.78)
+    (-1.46,-1.72) (-1.50,-1.68) (-1.56,-1.62) (-1.60,-1.58) (-1.66,-1.52) (-1.70,-1.48) (-1.76,-1.42)
+    (-1.80,-1.38) (-1.86,-1.32) (-1.90,-1.28) (-1.95,-1.22) (-2.00,-1.17) (-2.04,-1.12) (-2.09,-1.06)
+    (-2.14,-1.00) (-2.17,-0.94) (-2.20,-0.86) (-2.20,-0.79) (-2.17,-0.72) (-2.12,-0.67) (-2.06,-0.64)
+    (-1.98,-0.60) (-1.92,-0.58) (-1.84,-0.56) (-1.76,-0.54) (-1.66,-0.52) (-1.58,-0.51) (-1.48,-0.50)
+    (-1.40,-0.50) (-1.30,-0.50) (-1.22,-0.50) (-1.12,-0.51) (-1.04,-0.52) (-0.96,-0.54) (-0.88,-0.57)
+    (-0.81,-0.60) (-0.75,-0.64) (-0.70,-0.68) (-0.65,-0.74) (-0.61,-0.80) (-0.58,-0.86) (-0.55,-0.94)
+    (-0.53,-1.02) (-0.51,-1.10) (-0.50,-1.20) (-0.50,-1.28) (-0.50,-1.38) (-0.50,-1.46) (-0.51,-1.56)
+    (-0.52,-1.65) (-0.54,-1.74) (-0.55,-1.82) (-0.57,-1.90) (-0.60,-1.98) (-0.63,-2.04) (-0.66,-2.10)
+    (-0.71,-2.16) (-0.78,-2.20) (-0.84,-2.20)};
+    \addplot[semithick, bookaccent!65] coordinates {(1.24,0.50) (1.16,0.51) (1.06,0.52) (0.98,0.54) (0.90,0.56)
+    (0.84,0.58) (0.78,0.62) (0.72,0.66) (0.66,0.72) (0.62,0.78) (0.58,0.84) (0.56,0.90) (0.54,0.98)
+    (0.52,1.06) (0.51,1.16) (0.50,1.24) (0.50,1.34) (0.50,1.44) (0.51,1.52) (0.52,1.62) (0.53,1.70)
+    (0.54,1.78) (0.56,1.86) (0.59,1.94) (0.62,2.02) (0.65,2.08) (0.69,2.14) (0.74,2.18) (0.82,2.20)
+    (0.90,2.19) (0.96,2.16) (1.02,2.12) (1.08,2.08) (1.14,2.03) (1.19,1.98) (1.24,1.93) (1.30,1.88)
+    (1.34,1.84) (1.40,1.78) (1.44,1.74) (1.50,1.68) (1.54,1.64) (1.60,1.58) (1.64,1.54) (1.70,1.48)
+    (1.74,1.44) (1.80,1.38) (1.84,1.34) (1.90,1.28) (1.94,1.23) (1.99,1.18) (2.04,1.12) (2.08,1.08)
+    (2.12,1.02) (2.16,0.96) (2.19,0.88) (2.20,0.80) (2.18,0.74) (2.13,0.68) (2.07,0.64) (2.00,0.61)
+    (1.92,0.58) (1.85,0.56) (1.77,0.54) (1.68,0.52) (1.60,0.51) (1.50,0.50) (1.42,0.50) (1.32,0.50)
+    (1.24,0.50)};
+    \addplot[semithick, bookaccent!65] coordinates {(-1.12,-2.40) (-1.14,-2.38) (-1.16,-2.36) (-1.18,-2.34)
+    (-1.20,-2.31) (-1.22,-2.29) (-1.24,-2.27) (-1.26,-2.24) (-1.28,-2.22) (-1.30,-2.20) (-1.32,-2.18)
+    (-1.33,-2.16) (-1.35,-2.14) (-1.37,-2.12) (-1.39,-2.10) (-1.40,-2.08) (-1.42,-2.06) (-1.44,-2.04)
+    (-1.46,-2.02) (-1.48,-2.00) (-1.50,-1.97) (-1.52,-1.95) (-1.54,-1.93) (-1.56,-1.91) (-1.58,-1.89)
+    (-1.60,-1.87) (-1.62,-1.85) (-1.64,-1.83) (-1.66,-1.81) (-1.68,-1.78) (-1.70,-1.76) (-1.72,-1.74)
+    (-1.74,-1.72) (-1.76,-1.70) (-1.78,-1.68) (-1.80,-1.66) (-1.82,-1.65) (-1.84,-1.63) (-1.86,-1.61)
+    (-1.88,-1.59) (-1.90,-1.57) (-1.92,-1.55) (-1.94,-1.53) (-1.96,-1.51) (-1.98,-1.50) (-2.00,-1.48)
+    (-2.02,-1.46) (-2.04,-1.44) (-2.06,-1.42) (-2.09,-1.40) (-2.11,-1.38) (-2.13,-1.36) (-2.15,-1.34)
+    (-2.18,-1.32) (-2.20,-1.30) (-2.22,-1.28) (-2.24,-1.26) (-2.26,-1.25) (-2.28,-1.23) (-2.30,-1.21)
+    (-2.32,-1.19) (-2.34,-1.18) (-2.36,-1.16) (-2.38,-1.14) (-2.40,-1.12)};
+    \addplot[semithick, bookaccent!65] coordinates {(-2.40,-0.41) (-2.34,-0.39) (-2.28,-0.37) (-2.22,-0.35)
+    (-2.16,-0.34) (-2.08,-0.32) (-2.02,-0.31) (-1.96,-0.29) (-1.90,-0.28) (-1.82,-0.26) (-1.76,-0.25)
+    (-1.69,-0.24) (-1.62,-0.23) (-1.56,-0.22) (-1.48,-0.20) (-1.42,-0.19) (-1.34,-0.18) (-1.28,-0.17)
+    (-1.20,-0.16) (-1.14,-0.15) (-1.06,-0.14) (-1.00,-0.13) (-0.92,-0.12) (-0.86,-0.11) (-0.78,-0.10)
+    (-0.72,-0.09) (-0.64,-0.08) (-0.58,-0.07) (-0.50,-0.06) (-0.44,-0.06) (-0.36,-0.05) (-0.30,-0.04)
+    (-0.22,-0.03) (-0.16,-0.02) (-0.08,-0.01) (0.00,0.00) (0.01,0.06) (0.02,0.14) (0.03,0.20) (0.04,0.28)
+    (0.04,0.34) (0.05,0.42) (0.06,0.48) (0.07,0.56) (0.08,0.62) (0.09,0.70) (0.10,0.77) (0.11,0.84)
+    (0.12,0.92) (0.13,0.98) (0.14,1.06) (0.15,1.12) (0.16,1.20) (0.17,1.26) (0.18,1.33) (0.19,1.40)
+    (0.20,1.46) (0.21,1.54) (0.22,1.60) (0.24,1.68) (0.25,1.74) (0.26,1.80) (0.28,1.88) (0.29,1.94)
+    (0.30,2.00) (0.32,2.08) (0.33,2.14) (0.35,2.20) (0.37,2.26) (0.38,2.32) (0.40,2.38) (0.41,2.40)};
+    \addplot[semithick, bookaccent!65] coordinates {(2.40,0.41) (2.34,0.39) (2.28,0.37) (2.22,0.35) (2.16,0.34)
+    (2.08,0.32) (2.02,0.31) (1.96,0.29) (1.90,0.28) (1.82,0.26) (1.76,0.25) (1.69,0.24) (1.62,0.23)
+    (1.56,0.22) (1.48,0.20) (1.42,0.19) (1.34,0.18) (1.28,0.17) (1.20,0.16) (1.14,0.15) (1.06,0.14)
+    (1.00,0.13) (0.92,0.12) (0.86,0.11) (0.78,0.10) (0.72,0.09) (0.64,0.08) (0.58,0.07) (0.50,0.06)
+    (0.44,0.06) (0.36,0.05) (0.30,0.04) (0.22,0.03) (0.16,0.02) (0.08,0.01) (0.00,0.00) (-0.01,-0.06)
+    (-0.02,-0.14) (-0.03,-0.20) (-0.04,-0.28) (-0.04,-0.34) (-0.05,-0.42) (-0.06,-0.48) (-0.07,-0.56)
+    (-0.08,-0.62) (-0.09,-0.70) (-0.10,-0.77) (-0.11,-0.84) (-0.12,-0.92) (-0.13,-0.98) (-0.14,-1.06)
+    (-0.15,-1.12) (-0.16,-1.20) (-0.17,-1.26) (-0.18,-1.33) (-0.19,-1.40) (-0.20,-1.46) (-0.21,-1.54)
+    (-0.22,-1.60) (-0.24,-1.68) (-0.25,-1.74) (-0.26,-1.80) (-0.28,-1.88) (-0.29,-1.94) (-0.30,-2.00)
+    (-0.32,-2.08) (-0.33,-2.14) (-0.35,-2.20) (-0.37,-2.26) (-0.38,-2.32) (-0.40,-2.38) (-0.41,-2.40)};
+    \addplot[semithick, bookaccent!65] coordinates {(1.12,2.40) (1.14,2.38) (1.16,2.36) (1.18,2.34) (1.20,2.31)
+    (1.22,2.29) (1.24,2.27) (1.26,2.24) (1.28,2.22) (1.30,2.20) (1.32,2.18) (1.33,2.16) (1.35,2.14)
+    (1.37,2.12) (1.39,2.10) (1.40,2.08) (1.42,2.06) (1.44,2.04) (1.46,2.02) (1.48,2.00) (1.50,1.97)
+    (1.52,1.95) (1.54,1.93) (1.56,1.91) (1.58,1.89) (1.60,1.87) (1.62,1.85) (1.64,1.83) (1.66,1.81)
+    (1.68,1.78) (1.70,1.76) (1.72,1.74) (1.74,1.72) (1.76,1.70) (1.78,1.68) (1.80,1.66) (1.82,1.65)
+    (1.84,1.63) (1.86,1.61) (1.88,1.59) (1.90,1.57) (1.92,1.55) (1.94,1.53) (1.96,1.51) (1.98,1.50)
+    (2.00,1.48) (2.02,1.46) (2.04,1.44) (2.06,1.42) (2.09,1.40) (2.11,1.38) (2.13,1.36) (2.15,1.34)
+    (2.18,1.32) (2.20,1.30) (2.22,1.28) (2.24,1.26) (2.26,1.25) (2.28,1.23) (2.30,1.21) (2.32,1.19)
+    (2.34,1.18) (2.36,1.16) (2.38,1.14) (2.40,1.12)};
+    \addplot[semithick, bookaccent!65] coordinates {(-1.44,-2.40) (-1.44,-2.39) (-1.45,-2.38) (-1.46,-2.37)
+    (-1.47,-2.36) (-1.48,-2.34) (-1.48,-2.34) (-1.50,-2.32) (-1.50,-2.32) (-1.52,-2.30) (-1.52,-2.29)
+    (-1.53,-2.28) (-1.54,-2.27) (-1.55,-2.26) (-1.56,-2.25) (-1.56,-2.24) (-1.58,-2.22) (-1.58,-2.22)
+    (-1.60,-2.20) (-1.60,-2.20) (-1.62,-2.18) (-1.62,-2.18) (-1.63,-2.16) (-1.64,-2.15) (-1.65,-2.14)
+    (-1.66,-2.13) (-1.67,-2.12) (-1.68,-2.11) (-1.69,-2.10) (-1.70,-2.08) (-1.70,-2.08) (-1.72,-2.06)
+    (-1.72,-2.06) (-1.74,-2.04) (-1.74,-2.04) (-1.76,-2.02) (-1.76,-2.02) (-1.78,-2.00) (-1.78,-2.00)
+    (-1.80,-1.98) (-1.80,-1.98) (-1.82,-1.96) (-1.82,-1.96) (-1.84,-1.94) (-1.84,-1.93) (-1.85,-1.92)
+    (-1.86,-1.91) (-1.87,-1.90) (-1.88,-1.89) (-1.89,-1.88) (-1.90,-1.87) (-1.91,-1.86) (-1.92,-1.85)
+    (-1.93,-1.84) (-1.94,-1.84) (-1.96,-1.82) (-1.96,-1.82) (-1.98,-1.80) (-1.98,-1.80) (-2.00,-1.78)
+    (-2.00,-1.78) (-2.02,-1.76) (-2.02,-1.76) (-2.04,-1.74) (-2.04,-1.74) (-2.06,-1.72) (-2.06,-1.72)
+    (-2.08,-1.70) (-2.08,-1.70) (-2.10,-1.69) (-2.11,-1.68) (-2.12,-1.67) (-2.13,-1.66) (-2.14,-1.65)
+    (-2.15,-1.64) (-2.16,-1.63) (-2.18,-1.62) (-2.18,-1.62) (-2.20,-1.60) (-2.20,-1.60) (-2.22,-1.58)
+    (-2.22,-1.58) (-2.24,-1.56) (-2.25,-1.56) (-2.26,-1.55) (-2.27,-1.54) (-2.28,-1.53) (-2.29,-1.52)
+    (-2.30,-1.52) (-2.32,-1.50) (-2.32,-1.50) (-2.34,-1.48) (-2.34,-1.48) (-2.36,-1.47) (-2.37,-1.46)
+    (-2.38,-1.45) (-2.39,-1.44) (-2.40,-1.44) (-2.40,-1.44)};
+    \addplot[semithick, bookaccent!65] coordinates {(-2.40,-0.10) (-2.33,-0.08) (-2.26,-0.06) (-2.20,-0.05)
+    (-2.14,-0.03) (-2.08,-0.02) (-2.00,0.00) (-1.94,0.02) (-1.88,0.03) (-1.82,0.05) (-1.76,0.06) (-1.69,0.08)
+    (-1.62,0.10) (-1.56,0.12) (-1.50,0.14) (-1.44,0.16) (-1.38,0.18) (-1.32,0.20) (-1.26,0.22) (-1.21,0.24)
+    (-1.16,0.26) (-1.10,0.29) (-1.04,0.31) (-0.99,0.34) (-0.94,0.37) (-0.88,0.40) (-0.84,0.43) (-0.79,0.46)
+    (-0.74,0.50) (-0.70,0.53) (-0.66,0.56) (-0.62,0.60) (-0.58,0.64) (-0.54,0.69) (-0.50,0.73) (-0.47,0.78)
+    (-0.44,0.82) (-0.40,0.88) (-0.38,0.92) (-0.34,0.98) (-0.32,1.03) (-0.29,1.08) (-0.27,1.14) (-0.24,1.20)
+    (-0.22,1.26) (-0.20,1.31) (-0.18,1.37) (-0.16,1.43) (-0.14,1.49) (-0.12,1.56) (-0.10,1.62) (-0.08,1.68)
+    (-0.07,1.74) (-0.05,1.80) (-0.04,1.86) (-0.02,1.92) (0.00,2.00) (0.01,2.06) (0.03,2.12) (0.04,2.18)
+    (0.06,2.24) (0.08,2.32) (0.09,2.38) (0.10,2.40)};
+    \addplot[semithick, bookaccent!65] coordinates {(2.40,0.10) (2.33,0.08) (2.26,0.06) (2.20,0.05) (2.14,0.03)
+    (2.08,0.02) (2.00,0.00) (1.94,-0.02) (1.88,-0.03) (1.82,-0.05) (1.76,-0.06) (1.69,-0.08) (1.62,-0.10)
+    (1.56,-0.12) (1.50,-0.14) (1.44,-0.16) (1.38,-0.18) (1.32,-0.20) (1.26,-0.22) (1.21,-0.24) (1.16,-0.26)
+    (1.10,-0.29) (1.04,-0.31) (0.99,-0.34) (0.94,-0.37) (0.88,-0.40) (0.84,-0.43) (0.79,-0.46) (0.74,-0.50)
+    (0.70,-0.53) (0.66,-0.56) (0.62,-0.60) (0.58,-0.64) (0.54,-0.69) (0.50,-0.73) (0.47,-0.78) (0.44,-0.82)
+    (0.40,-0.88) (0.38,-0.92) (0.34,-0.98) (0.32,-1.03) (0.29,-1.08) (0.27,-1.14) (0.24,-1.20) (0.22,-1.26)
+    (0.20,-1.31) (0.18,-1.37) (0.16,-1.43) (0.14,-1.49) (0.12,-1.56) (0.10,-1.62) (0.08,-1.68) (0.07,-1.74)
+    (0.05,-1.80) (0.04,-1.86) (0.02,-1.92) (0.00,-2.00) (-0.01,-2.06) (-0.03,-2.12) (-0.04,-2.18)
+    (-0.06,-2.24) (-0.08,-2.32) (-0.09,-2.38) (-0.10,-2.40)};
+    \addplot[semithick, bookaccent!65] coordinates {(1.44,2.40) (1.44,2.39) (1.45,2.38) (1.46,2.37) (1.47,2.36)
+    (1.48,2.34) (1.48,2.34) (1.50,2.32) (1.50,2.32) (1.52,2.30) (1.52,2.29) (1.53,2.28) (1.54,2.27)
+    (1.55,2.26) (1.56,2.25) (1.56,2.24) (1.58,2.22) (1.58,2.22) (1.60,2.20) (1.60,2.20) (1.62,2.18)
+    (1.62,2.18) (1.63,2.16) (1.64,2.15) (1.65,2.14) (1.66,2.13) (1.67,2.12) (1.68,2.11) (1.69,2.10)
+    (1.70,2.08) (1.70,2.08) (1.72,2.06) (1.72,2.06) (1.74,2.04) (1.74,2.04) (1.76,2.02) (1.76,2.02)
+    (1.78,2.00) (1.78,2.00) (1.80,1.98) (1.80,1.98) (1.82,1.96) (1.82,1.96) (1.84,1.94) (1.84,1.93)
+    (1.85,1.92) (1.86,1.91) (1.87,1.90) (1.88,1.89) (1.89,1.88) (1.90,1.87) (1.91,1.86) (1.92,1.85)
+    (1.93,1.84) (1.94,1.84) (1.96,1.82) (1.96,1.82) (1.98,1.80) (1.98,1.80) (2.00,1.78) (2.00,1.78)
+    (2.02,1.76) (2.02,1.76) (2.04,1.74) (2.04,1.74) (2.06,1.72) (2.06,1.72) (2.08,1.70) (2.08,1.70)
+    (2.10,1.69) (2.11,1.68) (2.12,1.67) (2.13,1.66) (2.14,1.65) (2.15,1.64) (2.16,1.63) (2.18,1.62)
+    (2.18,1.62) (2.20,1.60) (2.20,1.60) (2.22,1.58) (2.22,1.58) (2.24,1.56) (2.25,1.56) (2.26,1.55)
+    (2.27,1.54) (2.28,1.53) (2.29,1.52) (2.30,1.52) (2.32,1.50) (2.32,1.50) (2.34,1.48) (2.34,1.48)
+    (2.36,1.47) (2.37,1.46) (2.38,1.45) (2.39,1.44) (2.40,1.44) (2.40,1.44)};
+    \addplot[semithick, bookaccent!65] coordinates {(-1.73,-2.40) (-1.74,-2.39) (-1.75,-2.38) (-1.76,-2.36)
+    (-1.76,-2.36) (-1.78,-2.34) (-1.78,-2.34) (-1.80,-2.32) (-1.80,-2.32) (-1.81,-2.30) (-1.82,-2.29)
+    (-1.83,-2.28) (-1.84,-2.27) (-1.85,-2.26) (-1.86,-2.25) (-1.87,-2.24) (-1.88,-2.22) (-1.88,-2.22)
+    (-1.90,-2.20) (-1.90,-2.20) (-1.92,-2.18) (-1.92,-2.18) (-1.94,-2.16) (-1.94,-2.16) (-1.96,-2.14)
+    (-1.96,-2.14) (-1.98,-2.12) (-1.98,-2.12) (-2.00,-2.10) (-2.00,-2.10) (-2.02,-2.08) (-2.02,-2.08)
+    (-2.04,-2.06) (-2.04,-2.06) (-2.06,-2.04) (-2.06,-2.04) (-2.08,-2.02) (-2.08,-2.02) (-2.10,-2.00)
+    (-2.10,-2.00) (-2.12,-1.98) (-2.12,-1.98) (-2.14,-1.96) (-2.14,-1.96) (-2.16,-1.94) (-2.16,-1.94)
+    (-2.18,-1.92) (-2.18,-1.92) (-2.20,-1.90) (-2.20,-1.90) (-2.22,-1.88) (-2.22,-1.88) (-2.24,-1.87)
+    (-2.25,-1.86) (-2.26,-1.85) (-2.27,-1.84) (-2.28,-1.83) (-2.29,-1.82) (-2.30,-1.81) (-2.32,-1.80)
+    (-2.32,-1.80) (-2.34,-1.78) (-2.34,-1.78) (-2.36,-1.76) (-2.36,-1.76) (-2.38,-1.75) (-2.39,-1.74)
+    (-2.40,-1.73) (-2.40,-1.73)};
+    \addplot[semithick, bookaccent!65] coordinates {(2.40,-0.20) (2.36,-0.21) (2.31,-0.22) (2.26,-0.24)
+    (2.22,-0.25) (2.18,-0.26) (2.12,-0.28) (2.08,-0.29) (2.04,-0.30) (1.99,-0.32) (1.94,-0.34) (1.90,-0.35)
+    (1.86,-0.37) (1.82,-0.38) (1.78,-0.40) (1.73,-0.42) (1.68,-0.44) (1.64,-0.46) (1.60,-0.47) (1.56,-0.49)
+    (1.52,-0.51) (1.48,-0.53) (1.44,-0.55) (1.40,-0.57) (1.36,-0.60) (1.32,-0.62) (1.29,-0.64) (1.25,-0.66)
+    (1.22,-0.68) (1.18,-0.71) (1.14,-0.74) (1.11,-0.76) (1.08,-0.78) (1.04,-0.82) (1.01,-0.84) (0.98,-0.87)
+    (0.95,-0.90) (0.92,-0.93) (0.89,-0.96) (0.86,-0.99) (0.83,-1.02) (0.80,-1.06) (0.78,-1.09) (0.75,-1.12)
+    (0.72,-1.16) (0.70,-1.19) (0.68,-1.22) (0.66,-1.26) (0.63,-1.30) (0.61,-1.34) (0.58,-1.38) (0.56,-1.42)
+    (0.54,-1.46) (0.52,-1.50) (0.50,-1.54) (0.48,-1.58) (0.46,-1.62) (0.45,-1.66) (0.43,-1.70) (0.41,-1.74)
+    (0.40,-1.78) (0.38,-1.83) (0.36,-1.88) (0.35,-1.92) (0.33,-1.96) (0.32,-2.00) (0.30,-2.05) (0.29,-2.10)
+    (0.27,-2.14) (0.26,-2.18) (0.24,-2.24) (0.23,-2.28) (0.22,-2.32) (0.20,-2.38) (0.20,-2.40)};
+    \addplot[semithick, bookaccent!65] coordinates {(-2.40,0.20) (-2.36,0.21) (-2.31,0.22) (-2.26,0.24)
+    (-2.22,0.25) (-2.18,0.26) (-2.12,0.28) (-2.08,0.29) (-2.04,0.30) (-1.99,0.32) (-1.94,0.34) (-1.90,0.35)
+    (-1.86,0.37) (-1.82,0.38) (-1.78,0.40) (-1.73,0.42) (-1.68,0.44) (-1.64,0.46) (-1.60,0.47) (-1.56,0.49)
+    (-1.52,0.51) (-1.48,0.53) (-1.44,0.55) (-1.40,0.57) (-1.36,0.60) (-1.32,0.62) (-1.29,0.64) (-1.25,0.66)
+    (-1.22,0.68) (-1.18,0.71) (-1.14,0.74) (-1.11,0.76) (-1.08,0.78) (-1.04,0.82) (-1.01,0.84) (-0.98,0.87)
+    (-0.95,0.90) (-0.92,0.93) (-0.89,0.96) (-0.86,0.99) (-0.83,1.02) (-0.80,1.06) (-0.78,1.09) (-0.75,1.12)
+    (-0.72,1.16) (-0.70,1.19) (-0.68,1.22) (-0.66,1.26) (-0.63,1.30) (-0.61,1.34) (-0.58,1.38) (-0.56,1.42)
+    (-0.54,1.46) (-0.52,1.50) (-0.50,1.54) (-0.48,1.58) (-0.46,1.62) (-0.45,1.66) (-0.43,1.70) (-0.41,1.74)
+    (-0.40,1.78) (-0.38,1.83) (-0.36,1.88) (-0.35,1.92) (-0.33,1.96) (-0.32,2.00) (-0.30,2.05) (-0.29,2.10)
+    (-0.27,2.14) (-0.26,2.18) (-0.24,2.24) (-0.23,2.28) (-0.22,2.32) (-0.20,2.38) (-0.20,2.40)};
+    \addplot[semithick, bookaccent!65] coordinates {(1.73,2.40) (1.74,2.39) (1.75,2.38) (1.76,2.36) (1.76,2.36)
+    (1.78,2.34) (1.78,2.34) (1.80,2.32) (1.80,2.32) (1.81,2.30) (1.82,2.29) (1.83,2.28) (1.84,2.27)
+    (1.85,2.26) (1.86,2.25) (1.87,2.24) (1.88,2.22) (1.88,2.22) (1.90,2.20) (1.90,2.20) (1.92,2.18)
+    (1.92,2.18) (1.94,2.16) (1.94,2.16) (1.96,2.14) (1.96,2.14) (1.98,2.12) (1.98,2.12) (2.00,2.10)
+    (2.00,2.10) (2.02,2.08) (2.02,2.08) (2.04,2.06) (2.04,2.06) (2.06,2.04) (2.06,2.04) (2.08,2.02)
+    (2.08,2.02) (2.10,2.00) (2.10,2.00) (2.12,1.98) (2.12,1.98) (2.14,1.96) (2.14,1.96) (2.16,1.94)
+    (2.16,1.94) (2.18,1.92) (2.18,1.92) (2.20,1.90) (2.20,1.90) (2.22,1.88) (2.22,1.88) (2.24,1.87)
+    (2.25,1.86) (2.26,1.85) (2.27,1.84) (2.28,1.83) (2.29,1.82) (2.30,1.81) (2.32,1.80) (2.32,1.80)
+    (2.34,1.78) (2.34,1.78) (2.36,1.76) (2.36,1.76) (2.38,1.75) (2.39,1.74) (2.40,1.73) (2.40,1.73)};
+  \addplot[very thick, bookpitfall, mark=*, mark size=1.3pt] coordinates
+    {(0.3,0.3) (1.017,0.3) (1.017,1.326) (1.174,1.326) (1.174,1.250) (1.212,1.250) (1.212,1.231)};
+  \addplot[only marks, mark=square*, mark size=2.2pt, bookdef] coordinates {(1.2247,1.2247) (-1.2247,-1.2247)};
+  \addplot[only marks, mark=x, mark size=3.5pt, very thick, black] coordinates {(0,0)};
+\end{axis}
+\end{tikzpicture}
+\caption{Level curves (blue) of $\frac12(2 - pq)^2 + \frac{0.5}2(p^2 + q^2)$, the loss for one user, one item, the rating $2$ and
+$\lambda = 0.5$. There are two minimizers (green squares), $(1.22,1.22)$ and $(-1.22,-1.22)$, with the value $0.875$. A convex function would
+be at most $0.875$ at their midpoint, the origin (black cross); here its value is $2$. ALS started from $(0.3,0.3)$ (red) moves parallel to
+the axes: each segment ends at the lowest point of its line.}
+\label{matrix-factorization:fig:als}
+\end{figure}
+
+\subsection{The user and the item update}
+
+Write $\tilde r_{ij} = r_{ij} - \mu - b_i^{\text{user}} - b_j^{\text{item}}$ for the residual rating
+($\tilde r_{ij} = r_{ij}$ in the model without biases). For a user $i$, collect what is known about this user:
+\begin{itemize}[nosep]
+  \item $\tilde{\mathbf r}_{i\cdot} = (\tilde r_{ij})_{j\in\mathcal J_i}$, the vector of the residual ratings;
+  \item $Q_{\mathcal J_i}$, the matrix with $\abs{\mathcal J_i}$ rows and $k$ columns whose rows are the $\mathbf q_j^\top$,
+        $j\in\mathcal J_i$.
+\end{itemize}
+In the same way, $\tilde{\mathbf r}_{\cdot j} = (\tilde r_{ij})_{i\in\mathcal I_j}$ and $P_{\mathcal I_j}$, with the rows $\mathbf p_i^\top$,
+$i\in\mathcal I_j$, collect what is known about the item $j$.
+
+\begin{proposition}[The updates are ridge regressions]\label{matrix-factorization:prop:updates}
+Let $\lambda>0$ and let the biases be fixed. For fixed $Q$, the loss has a unique minimizer $P$, given by
 \[
   \mathbf p_i = \bigl(Q_{\mathcal J_i}^\top Q_{\mathcal J_i} + \lambda
-  I\bigr)^{-1}Q_{\mathcal J_i}^\top\tilde{\mathbf r}_{i\cdot},
+  I\bigr)^{-1}Q_{\mathcal J_i}^\top\tilde{\mathbf r}_{i\cdot},\qquad i = 1,\dots,m .
 \]
-where $Q_{\mathcal J_i}$ stacks the rows $\mathbf q_j^\top$, $j\in\mathcal J_i$,
-  and
-$\tilde{\mathbf r}_{i\cdot} = (\tilde r_{ij})_{j\in\mathcal J_i}$ holds the
-corresponding residual ratings of user $i$. (The matrix is invertible: it is
-positive definite for $\lambda>0$. It is also half the Hessian of the function above, which
-is therefore strictly convex: its only stationary point is its minimizer. A user without ratings
-gets $\mathbf p_i = 0$.)
-This is ridge regression (\cref{erm:sec:bias-variance}) of the user's ratings on the
-item factors; the criterion used there has the factor $\frac1{\abs{\mathcal J_i}}$ in front of
-the sum of squares, so its $\lambda$ is ours divided by $\abs{\mathcal J_i}$. Each user is a small regression problem with $\abs{\mathcal J_i}$ observations and $k$
-unknowns.
-
-\subsection{The item update}
-
-The same computation with the roles of users and items exchanged ---
-$P\leftrightarrow Q$, $\mathcal J_i\leftrightarrow\mathcal I_j$,
-  $m\leftrightarrow n$ --- gives
+For fixed $P$, it has a unique minimizer $Q$, given by
 \[
-  \Bigl(\sum_{i\in\mathcal I_j}\mathbf p_i\mathbf p_i^\top + \lambda
-  I\Bigr)\mathbf q_j = \sum_{i\in\mathcal I_j}\tilde r_{ij}\mathbf p_i,
-  \qquad
   \mathbf q_j = \bigl(P_{\mathcal I_j}^\top P_{\mathcal I_j} + \lambda
-  I\bigr)^{-1}P_{\mathcal I_j}^\top\tilde{\mathbf r}_{\cdot j},
+  I\bigr)^{-1}P_{\mathcal I_j}^\top\tilde{\mathbf r}_{\cdot j},\qquad j = 1,\dots,n .
 \]
-where $P_{\mathcal I_j}$ stacks the rows $\mathbf p_i^\top$, $i\in\mathcal I_j$,
-  and
-$\tilde{\mathbf r}_{\cdot j} = (\tilde r_{ij})_{i\in\mathcal I_j}$ holds the
-residual ratings of item $j$.
+\end{proposition}
+
+\begin{proof}
+Let $Q$ be fixed. Each term of the loss contains one $\mathbf p_i$ at most, so we can minimize over each user apart. The terms with
+$\mathbf p_i$ are $\frac12f(\mathbf p_i)$ with
+\[
+  f(\mathbf p) = \sum_{j\in\mathcal J_i}\bigl(\tilde r_{ij} - \mathbf q_j^\top\mathbf p\bigr)^2 + \lambda\norm{\mathbf p}^2 .
+\]
+Set the gradient to zero:
+\begin{align*}
+  2\sum_{j\in\mathcal J_i}\mathbf q_j(\mathbf q_j^\top\mathbf p - \tilde r_{ij}) + 2\lambda\mathbf p &= 0,\\
+  \text{that is}\qquad
+  \Bigl(\sum_{j\in\mathcal J_i}\mathbf q_j\mathbf q_j^\top + \lambda I\Bigr)\mathbf p
+  &= \sum_{j\in\mathcal J_i}\tilde r_{ij}\mathbf q_j .
+\end{align*}
+The columns of $Q_{\mathcal J_i}^\top$ are those of the vectors $\mathbf q_j$, so
+$\sum_{j\in\mathcal J_i}\mathbf q_j\mathbf q_j^\top = Q_{\mathcal J_i}^\top Q_{\mathcal J_i}$ and
+$\sum_{j\in\mathcal J_i}\tilde r_{ij}\mathbf q_j = Q_{\mathcal J_i}^\top\tilde{\mathbf r}_{i\cdot}$. The matrix
+$Q_{\mathcal J_i}^\top Q_{\mathcal J_i} + \lambda I$ is positive definite, because
+$\mathbf x^\top(Q_{\mathcal J_i}^\top Q_{\mathcal J_i} + \lambda I)\mathbf x = \norm{Q_{\mathcal J_i}\mathbf x}^2 + \lambda\norm{\mathbf x}^2>0$
+for $\mathbf x\neq0$. So it is invertible, and the equation has exactly one solution, the $\mathbf p_i$ of the statement. The Hessian of $f$ is twice this
+matrix, so $f$ is strictly convex; therefore its only stationary point is its unique minimizer.
+
+For fixed $P$, exchange the roles of users and items: $P\leftrightarrow Q$, $\mathcal J_i\leftrightarrow\mathcal I_j$, $m\leftrightarrow n$.
+\end{proof}
+
+So each user is a small regression problem, with $\abs{\mathcal J_i}$ observations (the ratings), $k$ unknowns, and the item factors in the role
+of the inputs. It is ridge regression (\cref{erm:sec:bias-variance}); the criterion used there has the factor $\frac1{\abs{\mathcal J_i}}$ in front
+of the sum of squares, so its $\lambda$ is ours divided by $\abs{\mathcal J_i}$. A user without ratings gets $\mathbf p_i = 0$.
 
 \begin{center}
 \begin{minipage}{0.85\linewidth}
@@ -263,69 +518,115 @@ residual ratings of item $j$.
 \end{minipage}
 \end{center}
 
-Here the biases are fixed; in a model where they are learned, each pass of the outer loop also updates
-them, one at a time (\cref{matrix-factorization:exr:2}).
-Each step solves its subproblem exactly, so the loss never increases --- the same
-mechanism, one block of variables at a time, as EM (\cref{em-algorithm:sec:monotone}). This
-does not say that the limit is a global minimum: the loss is not convex. For fixed $Q$ the
-subproblems of the users are independent of one another, and for fixed $P$ those of the items, so the
-iterations of each inner loop can run in parallel.
+What does this procedure guarantee?
+\begin{itemize}
+  \item \emph{The loss never increases}: each step replaces a block of variables by the exact minimizer of the loss over this block. It is the same
+        mechanism as in EM (\cref{em-algorithm:sec:monotone}). Being non-negative, the loss converges.
+  \item \emph{The limit need not be a global minimum}, because the loss is not convex. In \cref{matrix-factorization:fig:als}, started from
+        $q = 0$, ALS sets $p = 0$, then $q = 0$, and stays at the origin, which is not a minimizer. This is why the initial values are random and not
+        zero.
+  \item \emph{The inner loops can run in parallel}: for fixed $Q$ the problems of the users are independent of one another, and for fixed $P$ those of the
+        items.
+\end{itemize}
+In the algorithm the biases are fixed. In a model where they are learned, each pass of the outer loop also updates them, one at a time
+(\cref{matrix-factorization:exr:2}).
 
-\begin{example}[One ALS step by hand]
+\begin{example}[One ALS step by hand]\label{matrix-factorization:ex:als}
 Take $k = 1$, $\lambda = 0.1$, item factors $q_1 = 1$, $q_2 = 2$, $q_3 = 0.5$, and a user who rated item~1
 with $3$ and item~2 with $5$ (item~3 unrated), in the model without biases
 ($\tilde r_{ij} = r_{ij}$). The update is a scalar ridge regression:
 \[
   p = \frac{\sum_{j\in\{1,2\}}q_jr_{ij}}{\sum_{j\in\{1,2\}}q_j^2 + \lambda} = \frac{1\cdot3 + 2\cdot5}{1 + 4 + 0.1} = \frac{13}{5.1}\approx2.55 .
 \]
-The fitted ratings are $2.55$ and $5.10$, and the prediction for the unrated item is
+The fitted ratings are $pq_1\approx2.55$ and $pq_2\approx5.10$, and the prediction for the unrated item is
 $pq_3\approx1.27$: the user's single factor, learned from two ratings, transfers to an item the user
 has never seen.
 \end{example}
 
 \begin{pitfall}[Missing is not zero]
-If every entry were observed, all items could be updated at once:
-$Q = R^\top P(P^\top P + \lambda I)^{-1}$. Applying this formula to a matrix whose missing entries are
-filled with zeros treats them as observed ratings of $0$, which pulls the predictions towards
-$0$. In the ALS example above, counting the unrated item~3 as a rating of
+If every entry were observed, all users would have the same matrix $Q^\top Q + \lambda I$, and all items could be updated at once:
+$Q = R^\top P(P^\top P + \lambda I)^{-1}$, whose $j$-th row is the $\mathbf q_j^\top$ of \cref{matrix-factorization:prop:updates}. It is tempting to
+apply this formula to a matrix whose missing entries are filled with zeros. But zeros are then treated as observed ratings of $0$, which pulls the
+predictions towards $0$. In \cref{matrix-factorization:ex:als}, counting the unrated item~3 as a rating of
 $0$ adds $q_3^2 = 0.25$ to the denominator and nothing to the numerator:
 \[
   p = \frac{1\cdot3 + 2\cdot5 + 0.5\cdot0}{1 + 4 + 0.25 + 0.1} = \frac{13}{5.35}\approx2.43
 \]
-instead of $2.55$. Zeros make sense for \emph{implicit feedback}, where a zero
-genuinely means ``no interaction'' (and then usually with confidence weights). With explicit
-ratings, each user has its own matrix $Q_{\mathcal J_i}^\top Q_{\mathcal J_i} +
-  \lambda I$
-and each item its own $P_{\mathcal I_j}^\top P_{\mathcal I_j} + \lambda I$.
+instead of $2.55$ (\cref{matrix-factorization:fig:zero}). Zeros make sense for \emph{implicit feedback} (clicks, purchases), where a zero
+genuinely means ``no interaction'' (and then usually with confidence weights).
 \end{pitfall}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=8.6cm, height=5.2cm, axis lines=left, xmin=1.9,
+  xmax=3.2, ymin=0, ymax=3.6, xlabel={user factor $p$},
+  ylabel={objective}, xtick={2,2.43,2.55,3},
+  xticklabels={$2$,$2.43$,$2.55$,$3$},
+  tick label style={font=\scriptsize}, label style={font=\small},
+  samples=80, legend style={at={(1.03,0.5)}, anchor=west,
+  font=\footnotesize, draw=none}, legend cell align=left]
+  \addplot[very thick, bookaccent, domain=1.9:3.2]
+    {(3-x)^2+(5-2*x)^2+0.1*x^2};
+  \addlegendentry{observed ratings only}
+  \addplot[thick, dashed, bookpitfall, domain=1.9:3.2]
+    {(3-x)^2+(5-2*x)^2+(0.5*x)^2+0.1*x^2};
+  \addlegendentry{missing rating filled with $0$}
+  \draw[dotted, bookaccent] (axis cs:2.549,0) -- (axis cs:2.549,0.863);
+  \draw[dotted, bookpitfall] (axis cs:2.430,0) -- (axis cs:2.430,2.411);
+  \fill[bookaccent] (axis cs:2.549,0.863) circle (1.8pt);
+  \fill[bookpitfall] (axis cs:2.430,2.411) circle (1.8pt);
+\end{axis}
+\end{tikzpicture}
+\caption{The objective of the user of \cref{matrix-factorization:ex:als} as a function of the factor $p$. Blue:
+$(3-p)^2 + (5-2p)^2 + 0.1p^2$, with the two observed ratings. Dashed red: the same with the unrated item~3 counted as a rating of
+$0$, which adds $(0.5p)^2$. The dots mark the two minima.}
+\label{matrix-factorization:fig:zero}
+\end{figure}
 
 \section{Probabilistic matrix factorization}\label{matrix-factorization:sec:pmf}
 
-The regularized loss has a probabilistic reading. Assume
+The regularized loss was chosen for practical reasons. It also has a probabilistic reading, which tells what $\lambda$ means. In this section the
+model has no biases. Assume
 \[
   r_{ij}\mid P,Q\sim\mathcal N(\mathbf p_i^\top\mathbf q_j,\ \sigma^2)\ \text{independently for }(i,j)\in\Omega,
 \]
 with independent priors $\mathbf p_i\sim\mathcal N(0,\sigma_P^2I)$ and
-$\mathbf q_j\sim\mathcal N(0,\sigma_Q^2I)$. The set $\Omega$ is treated as given: the model
-assumes that which ratings are missing tells nothing about their values.
-The log-posterior is
+$\mathbf q_j\sim\mathcal N(0,\sigma_Q^2I)$. The observed ratings are given; $P$ and $Q$ are the unknown, random quantities. The set
+$\Omega$ is treated as given too: the model assumes that which ratings are missing tells nothing about their values.
+
+\begin{proposition}[The penalty is a Gaussian prior]\label{matrix-factorization:prop:map}
+In this model the maximum a posteriori estimates of $(P,Q)$ are the minimizers of
+\[
+  \frac12\sum_{(i,j)\in\Omega}(r_{ij} - \mathbf p_i^\top\mathbf q_j)^2
+  + \frac{\lambda_P}2\norm P_F^2 + \frac{\lambda_Q}2\norm Q_F^2,
+  \qquad \lambda_P = \frac{\sigma^2}{\sigma_P^2},\quad \lambda_Q = \frac{\sigma^2}{\sigma_Q^2} .
+\]
+\end{proposition}
+
+\begin{proof}
+By Bayes' theorem, $p(P,Q\mid R)$ is proportional to
+$\prod_{(i,j)\in\Omega}p(r_{ij}\mid P,Q)\cdot\prod_ip(\mathbf p_i)\cdot\prod_jp(\mathbf q_j)$. Every factor is a Gaussian density; since
+$\sum_i\norm{\mathbf p_i}^2 = \norm P_F^2$ and $\sum_j\norm{\mathbf q_j}^2 = \norm Q_F^2$, the logarithm is
 \[
   \log p(P,Q\mid R) = -\frac1{2\sigma^2}\sum_{(i,j)\in\Omega}(r_{ij} - \mathbf p_i^\top\mathbf q_j)^2
   - \frac1{2\sigma_P^2}\norm P_F^2 - \frac1{2\sigma_Q^2}\norm Q_F^2 + \text{const}.
 \]
-Multiplying by $-\sigma^2$, maximizing the posterior (MAP) is minimizing the regularized loss with
-$\lambda_P = \sigma^2/\sigma_P^2$ and $\lambda_Q = \sigma^2/\sigma_Q^2$ --- a single $\lambda$ when $\sigma_P = \sigma_Q$.
-This is the matrix version of ``a Gaussian prior is ridge regularization''
-(\cref{bayesian-reasoning:sec:map}). The model is that of R.~Salakhutdinov
+Multiplying by $-\sigma^2<0$ turns the maximization into the minimization of the statement.
+\end{proof}
+
+When $\sigma_P = \sigma_Q$ there is a single $\lambda$, and this is the loss \eqref{matrix-factorization:eq:loss} without biases: the matrix version of
+``a Gaussian prior is ridge regularization'' (\cref{bayesian-reasoning:sec:map}). The value $\lambda = 0.1$ of the example above says that the
+variance of the noise is one tenth of the prior variance of the factors. The model is that of R.~Salakhutdinov
 and A.~Mnih, \emph{Probabilistic matrix factorization}, Advances in Neural
 Information Processing Systems 20, 2007.
 
 \subsection{Bayesian matrix factorization}
 
-Instead of a point estimate, Bayesian matrix factorization describes the
-whole posterior of the model of this section (without biases), including the
-precisions $\tau = 1/\sigma^2$, $\tau_P = 1/\sigma_P^2$, $\tau_Q =
-  1/\sigma_Q^2$,
+ALS returns one matrix $P$ and one matrix $Q$. It does not say how sure we can be of a predicted rating, although a user with two ratings
+is known much less well than a user with two hundred. Bayesian matrix factorization describes the
+whole posterior of the model of this section. The variances are unknown too; it is convenient to describe them by the
+\emph{precisions} $\tau = 1/\sigma^2$, $\tau_P = 1/\sigma_P^2$, $\tau_Q = 1/\sigma_Q^2$,
 which receive independent priors $\mathrm{Gamma}(\alpha,\beta)$ with shape
 $\alpha>0$ and rate $\beta>0$, of density proportional to
 $\tau^{\alpha-1}e^{-\beta\tau}$. (R.~Salakhutdinov and A.~Mnih, \emph{Bayesian
@@ -334,71 +635,83 @@ International Conference on Machine Learning, 2008, use Gaussian--Wishart
 priors on the means and precision matrices of the factors; we keep scalar
 precisions, which is enough to show the mechanism.)
 
-The posterior has no closed form, but the conditional distribution of each
+The posterior of all these unknowns together has no closed form, but the conditional distribution of each
 block of unknowns given all the others does. \emph{Gibbs sampling} exploits
 this: starting from any values, it redraws each block in turn from its
-conditional distribution given the current values of the others. Each such
-step leaves the joint posterior invariant, so the posterior is a stationary
-distribution of the resulting Markov chain, and after a warm-up period the
-successive states are used as (dependent) samples of it (Bishop,
-\emph{Pattern Recognition and Machine Learning}, Section~11.3). The notebook
+conditional distribution given the current values of the others.
+
+Why does this lead to the posterior? Let $(u,v)$ be two blocks with the joint distribution $\pi(u,v)$. If $(u,v)$ is
+distributed as $\pi$, and $u$ is replaced by a draw from $\pi(u\mid v)$, the new pair has the density $\pi(v)\,\pi(u\mid v) = \pi(u,v)$. So each
+step leaves the joint posterior invariant: the posterior is a stationary
+distribution of the resulting Markov chain. After a warm-up period the
+successive states are used as (dependent) samples of it (C.~Bishop,
+\emph{Pattern Recognition and Machine Learning}, Springer, 2006, Section~11.3). The notebook
 \texttt{notebooks/gibbs\_sampling.ipynb} of the repository works the method
 out in detail on a smaller model, a change point in a sequence of coin
 tosses.
 
-\paragraph{The conditional of a user vector.} The terms of the log-posterior
-that contain $\mathbf p_i$ are, with
-$\mathbf r_{i\cdot} = (r_{ij})_{j\in\mathcal J_i}$ the ratings of user $i$,
-\begin{align*}
-  -\frac\tau2\sum_{j\in\mathcal J_i}(r_{ij} - \mathbf p_i^\top\mathbf q_j)^2 -
-  \frac{\tau_P}2\norm{\mathbf p_i}^2
-  &= -\frac12\mathbf p_i^\top\Lambda_i\mathbf p_i
-     + \tau\,\mathbf p_i^\top Q_{\mathcal J_i}^\top\mathbf r_{i\cdot} +
-     \text{const}\\
-  &= -\frac12(\mathbf p_i - \mathbf m_i)^\top\Lambda_i(\mathbf p_i - \mathbf
-  m_i) + \text{const},
-\end{align*}
-where
+\begin{proposition}[The conditional distributions]\label{matrix-factorization:prop:conditionals}
+Let $\mathbf r_{i\cdot} = (r_{ij})_{j\in\mathcal J_i}$ and $\mathbf r_{\cdot j} = (r_{ij})_{i\in\mathcal I_j}$ be the vectors of the ratings of the user $i$
+and of the item $j$. Given all the other unknowns and the ratings, the vectors $\mathbf p_i$ are independent with
 \[
+  \mathbf p_i\sim\mathcal N\bigl(\mathbf m_i,\ \Lambda_i^{-1}\bigr),
+  \qquad
   \Lambda_i = \tau Q_{\mathcal J_i}^\top Q_{\mathcal J_i} + \tau_PI,
   \qquad
-  \mathbf m_i = \tau\Lambda_i^{-1}Q_{\mathcal J_i}^\top\mathbf r_{i\cdot}
+  \mathbf m_i = \tau\Lambda_i^{-1}Q_{\mathcal J_i}^\top\mathbf r_{i\cdot} ;
 \]
-(expand the squares for the first line; complete the square for the second).
-This is the logarithm of a Gaussian density:
-\[
-  \mathbf p_i\mid\text{all the rest}\ \sim\ \mathcal N\bigl(\mathbf m_i,\
-  \Lambda_i^{-1}\bigr).
-\]
-Its mean
-$\mathbf m_i = \bigl(Q_{\mathcal J_i}^\top Q_{\mathcal J_i} + \frac{\tau_P}\tau
-  I\bigr)^{-1}Q_{\mathcal J_i}^\top\mathbf r_{i\cdot}$
-is the ALS solution with $\lambda = \tau_P/\tau$: ALS computes the \emph{mode}
-of this conditional, Gibbs sampling \emph{draws} from it. The conditional of
-an item vector is the same with the roles exchanged:
-$\mathbf q_j\mid\text{all the rest}\sim\mathcal
-  N\bigl(\tau\Lambda_j'^{-1}P_{\mathcal I_j}^\top\mathbf r_{\cdot j},\
-  \Lambda_j'^{-1}\bigr)$
-with $\Lambda'_j = \tau P_{\mathcal I_j}^\top P_{\mathcal I_j} + \tau_QI$.
-
-\paragraph{The conditionals of the precisions.} As a function of $\tau$, the
-likelihood of the $\abs\Omega$ observed ratings is proportional to
-$\tau^{\abs\Omega/2}\exp\bigl(-\frac\tau2\sum_\Omega(r_{ij} - \mathbf
-  p_i^\top\mathbf q_j)^2\bigr)$;
-multiplied by the prior $\tau^{\alpha-1}e^{-\beta\tau}$ it gives a Gamma density
-again. In the same way the prior density of the $m$ vectors
-$\mathbf p_i\in\R^k$ is proportional to
-$\tau_P^{mk/2}\exp\bigl(-\frac{\tau_P}2\norm P_F^2\bigr)$. Hence
+the vectors $\mathbf q_j$ have the same conditional distributions with the roles exchanged ($P_{\mathcal I_j}$, $\mathbf r_{\cdot j}$ and $\tau_Q$ in place of
+$Q_{\mathcal J_i}$, $\mathbf r_{i\cdot}$ and $\tau_P$); and
 \begin{gather*}
-  \tau\mid\text{all the rest}\sim\mathrm{Gamma}\Bigl(\alpha +
+  \tau\sim\mathrm{Gamma}\Bigl(\alpha +
   \frac{\abs\Omega}2,\
   \beta + \frac12\sum_{(i,j)\in\Omega}(r_{ij} - \mathbf p_i^\top\mathbf
   q_j)^2\Bigr),\\
-  \tau_P\mid\text{all the rest}\sim\mathrm{Gamma}\Bigl(\alpha + \frac{mk}2,\
-  \beta + \frac12\norm P_F^2\Bigr),\\
-  \tau_Q\mid\text{all the rest}\sim\mathrm{Gamma}\Bigl(\alpha + \frac{nk}2,\
+  \tau_P\sim\mathrm{Gamma}\Bigl(\alpha + \frac{mk}2,\
+  \beta + \frac12\norm P_F^2\Bigr),\qquad
+  \tau_Q\sim\mathrm{Gamma}\Bigl(\alpha + \frac{nk}2,\
   \beta + \frac12\norm Q_F^2\Bigr).
 \end{gather*}
+\end{proposition}
+
+\begin{proof}
+A conditional density is proportional to the joint density, seen as a function of the block concerned. So we keep the factors that contain this block.
+
+\emph{A user vector.} The terms of the log-posterior that contain $\mathbf p_i$ contain no other user vector, which gives the independence. They are
+\begin{align*}
+  -\frac\tau2\sum_{j\in\mathcal J_i}(r_{ij} - \mathbf p_i^\top\mathbf q_j)^2 -
+  \frac{\tau_P}2\norm{\mathbf p_i}^2
+  &= -\frac\tau2\norm{\mathbf r_{i\cdot} - Q_{\mathcal J_i}\mathbf p_i}^2 - \frac{\tau_P}2\norm{\mathbf p_i}^2\\
+  &= -\frac12\mathbf p_i^\top\Lambda_i\mathbf p_i
+     + \tau\,\mathbf p_i^\top Q_{\mathcal J_i}^\top\mathbf r_{i\cdot} +
+     \text{const} .
+\end{align*}
+By the definition of $\mathbf m_i$, $\tau Q_{\mathcal J_i}^\top\mathbf r_{i\cdot} = \Lambda_i\mathbf m_i$, and completing the square,
+\[
+  -\frac12\mathbf p_i^\top\Lambda_i\mathbf p_i + \mathbf p_i^\top\Lambda_i\mathbf m_i
+  = -\frac12(\mathbf p_i - \mathbf m_i)^\top\Lambda_i(\mathbf p_i - \mathbf m_i) + \frac12\mathbf m_i^\top\Lambda_i\mathbf m_i ,
+\]
+where the last term does not depend on $\mathbf p_i$. This is the logarithm of the density of $\mathcal N(\mathbf m_i,\Lambda_i^{-1})$, up to a constant.
+
+\emph{The precision $\tau$.} A Gaussian density of precision $\tau$ contains the factor $\tau^{1/2}$, so the likelihood of the $\abs\Omega$ ratings is, as a
+function of $\tau$, proportional to
+$\tau^{\abs\Omega/2}\exp\bigl(-\frac\tau2\sum_\Omega(r_{ij} - \mathbf p_i^\top\mathbf q_j)^2\bigr)$. Multiplied by the prior
+$\tau^{\alpha-1}e^{-\beta\tau}$, it is the Gamma density of the statement.
+
+\emph{The precisions $\tau_P$ and $\tau_Q$.} The prior density of the $m$ vectors $\mathbf p_i\in\R^k$, that is of $mk$ independent coordinates, is
+proportional to $\tau_P^{mk/2}\exp\bigl(-\frac{\tau_P}2\norm P_F^2\bigr)$. Multiply it by the prior of $\tau_P$; for $\tau_Q$, replace $m$ by $n$ and $P$ by $Q$.
+\end{proof}
+
+The mean $\mathbf m_i = \bigl(Q_{\mathcal J_i}^\top Q_{\mathcal J_i} + \frac{\tau_P}\tau I\bigr)^{-1}Q_{\mathcal J_i}^\top\mathbf r_{i\cdot}$
+is the ALS solution with $\lambda = \tau_P/\tau$: ALS computes the \emph{mode}
+of this conditional, Gibbs sampling \emph{draws} from it.
+
+\begin{example}[One Gibbs step by hand]\label{matrix-factorization:ex:gibbs}
+Take the user and the items of \cref{matrix-factorization:ex:als}, with the current values $\tau = 1$ and $\tau_P = 0.1$. Then
+$\Lambda = 1^2 + 2^2 + 0.1 = 5.1$ and $m = 13/5.1\approx2.55$: the factor $p$ is drawn from the Gaussian distribution of mean $2.55$ and standard deviation
+$1/\sqrt{5.1}\approx0.44$. For the unrated item, with $q_3 = 0.5$, the values $0.5\,p$ have the mean $1.27$ and the standard deviation $0.22$. With two
+hundred ratings of items with similar factors instead of two, $\Lambda$ would be about a hundred times larger, and the standard deviation ten times smaller.
+\end{example}
 
 \begin{center}
 \begin{minipage}{0.85\linewidth}
@@ -425,17 +738,20 @@ estimates, at a higher computational cost.
 
 \section{Relation with the SVD, and practice}\label{matrix-factorization:sec:practice}
 
-If $R$ were fully observed and the loss had neither regularization nor biases, a best
-approximation of rank at most $k$ (with $k<\operatorname{rank}(R)$) would be the
-truncated SVD (\cref{svd:thm:eckart-young}), which factors as
+If $R$ were fully observed and the loss had neither regularization nor biases, we would look for the matrix $PQ^\top$ of rank at
+most $k$ that is closest to $R$ in the Frobenius norm. For $k<\operatorname{rank}(R)$, the truncated SVD is a solution
+(\cref{svd:thm:eckart-young}), and it has the required form:
 \[
   R_k = U_k\Sigma_kV_k^\top = \bigl(U_k\Sigma_k^{1/2}\bigr)\bigl(V_k\Sigma_k^{1/2}\bigr)^\top = PQ^\top .
 \]
 Matrix factorization generalizes it in three ways: it fits only observed entries, it includes
 biases, and it is regularized. With missing entries no closed form is known in general, hence the iterative
-algorithms.
+algorithms. \Cref{matrix-factorization:tab:cost} compares the cost of one pass over the data. For SGD, each observed pair costs a few operations on vectors of
+$\R^k$. For ALS, the user $i$ needs the sum of $\abs{\mathcal J_i}$ matrices $\mathbf q_j\mathbf q_j^\top$, which costs
+$\abs{\mathcal J_i}k^2$, and the solution of a $k\times k$ linear system, which costs $k^3$; since $\sum_i\abs{\mathcal J_i} = \abs\Omega$, all users
+cost $\abs\Omega k^2 + mk^3$, and the items $\abs\Omega k^2 + nk^3$, up to constant factors.
 
-\begin{table}[ht]
+\begin{table}[H]
 \centering
 \caption{Cost of one pass over the data ($\abs\Omega$ observed entries, rank $k$).}
 \label{matrix-factorization:tab:cost}
@@ -445,16 +761,21 @@ method & time per pass & parallelism \\
 \midrule
 SGD & $O(\abs\Omega\,k)$ & limited (asynchronous variants) \\
 ALS & $O(\abs\Omega\,k^2 + (m+n)k^3)$ & high: users (items) independent \\
-Gibbs (BMF) & $O(\abs\Omega\,k^2 + (m+n)k^3)$ & high, as ALS \\
+Gibbs sampling & $O(\abs\Omega\,k^2 + (m+n)k^3)$ & high, as ALS \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-In practice: initialize factors with small random values (or a truncated SVD of the filled
-matrix), and the biases with the mean deviations from $\mu$ of the ratings of each user and of each
-item; choose $k$ and $\lambda$ on a validation set; monitor the
-validation RMSE. Extensions include time-dependent factors, e.g.\
-$\mathbf p_i(t) = \mathbf p_i^{(0)} + t\,\mathbf v_i$ for users whose tastes drift.
+In practice:
+\begin{itemize}[nosep]
+  \item initialize the factors with small random values (or a truncated SVD of the filled
+        matrix), and the biases with the mean deviations from $\mu$ of the ratings of each user and of each
+        item;
+  \item choose $k$ and $\lambda$ on a validation set of ratings that are left out of $\Omega$, by the root mean squared error (RMSE), the square root of
+        the mean of the $(r_{ij} - \hat r_{ij})^2$ over this set; watch it also during the training.
+\end{itemize}
+Extensions include time-dependent factors, for example
+$\mathbf p_i(t) = \mathbf p_i^{(0)} + t\,\mathbf v_i$ for users whose tastes drift with the velocity $\mathbf v_i\in\R^k$.
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
@@ -476,18 +797,21 @@ $\mathbf p_i(t) = \mathbf p_i^{(0)} + t\,\mathbf v_i$ for users whose tastes dri
 
 \begin{exercise}\label{matrix-factorization:exr:1}
 Show that the factorization $R\approx PQ^\top$ is not unique: for any invertible $k\times k$ matrix $T$,
-$(PT)(QT^{-\top})^\top = PQ^\top$. Which choices of $T$ leave the penalty $\norm P_F^2 + \norm Q_F^2$ unchanged?
+$(PT)(QT^{-\top})^\top = PQ^\top$, where $T^{-\top} = (T^{-1})^\top$. Which choices of $T$ leave the penalty $\norm P_F^2 + \norm Q_F^2$ unchanged for all $P$ and $Q$?
+\hint{for the second question, try $Q = 0$ and a matrix $P$ with a single non-zero row.}
 \solutionlink{matrix-factorization:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{matrix-factorization:exr:2}
 Derive the ALS update for the user bias $b_i^{\text{user}}$ with everything else fixed.
+\hint{keep the terms of the loss that contain $b_i^{\text{user}}$: a function of one real variable.}
 \solutionlink{matrix-factorization:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{matrix-factorization:exr:3}
-In the worked ALS step, update the factor of item~3 using two users with factors $p = 2.55$
-(rating $2$) and $p' = 1$ (rating $1$), with $\lambda = 0.1$.
+In \cref{matrix-factorization:ex:als}, update the factor of item~3 using two users with factors $p_1 = 2.55$
+(rating $2$) and $p_2 = 1$ (rating $1$), with $\lambda = 0.1$. What does the model now predict for these two ratings?
+\hint{this is the update of \cref{matrix-factorization:prop:updates} with the roles exchanged, for $k = 1$.}
 \solutionlink{matrix-factorization:exr:3}
 \end{exercise}
 \end{notechapter}
