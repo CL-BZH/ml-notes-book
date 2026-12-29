@@ -67,30 +67,37 @@ $\log P(y,z\mid\theta) = z\log(\pi p^y(1-p)^{1-y}) + (1-z)\log((1-\pi)q^y(1-q)^{
 splits into separate terms for $\pi$, $p$ and $q$, each maximized by counting. The
 observed-data log-likelihood has the sum \emph{inside} the logarithm, which ties
 all parameters together: in general its gradient equations have no closed-form solution.
-EM works with the complete-data form, replacing the unknown $z_j$ by its
-expectation.
+EM works with the complete-data form, averaged over the posterior distribution of
+the unknown $z_j$; since the form above is linear in $z$, this replaces $z_j$ by its
+conditional expectation given $y_j$.
 \end{intuition}
 
 \section{A lower bound on the log-likelihood}\label{em-algorithm:sec:elbo}
 
-Consider one observation $y$, and let $Q$ be \emph{any} distribution on the hidden
-variable $z$ with $Q(z)>0$. Multiplying and dividing by $Q(z)$,
+Consider one observation $y$ with $P(y\mid\theta)>0$, and let $Q$ be \emph{any}
+distribution on the hidden variable $z$. Keeping only the values $z$ with $Q(z)>0$,
+and multiplying and dividing by $Q(z)$,
 \[
-  P(y\mid\theta) = \sum_zQ(z)\,\frac{P(y,z\mid\theta)}{Q(z)} = \E_{z\sim Q}\Bigl[\frac{P(y,z\mid\theta)}{Q(z)}\Bigr].
+  P(y\mid\theta)\;\geq\sum_{z:\,Q(z)>0}Q(z)\,\frac{P(y,z\mid\theta)}{Q(z)} = \E_{z\sim Q}\Bigl[\frac{P(y,z\mid\theta)}{Q(z)}\Bigr],
 \]
-Since $\log$ is concave, Jensen's inequality gives $\log\E[W]\geq\E[\log W]$, hence
+with equality when $Q(z)>0$ wherever $P(y,z\mid\theta)>0$.
+Since $\log$ is increasing and concave, Jensen's inequality $\log\E[W]\geq\E[\log W]$
+gives
 \begin{equation}\label{em-algorithm:eq:elbo}
   \log P(y\mid\theta)\;\geq\;\mathrm{ELBO}(\theta, Q) = \E_Q\bigl[\log P(y,z\mid\theta)\bigr] + H(Q),
 \end{equation}
 where $H(Q) = -\E_Q[\log Q(z)]$ is the entropy of $Q$. The right-hand side is the
 \emph{evidence lower bound}: $\log P(y\mid\theta)$ is the log-\emph{evidence}, and
-the bound holds for every $Q$.
+the bound holds for every $Q$. (It is $-\infty$, and says nothing, if $Q(z)>0$ for
+some $z$ with $P(y,z\mid\theta) = 0$.)
 
 \begin{proposition}[The gap is a KL divergence]\label{em-algorithm:prop:gap}
-For every $Q$,
+Let $P(y\mid\theta)>0$. For every $Q$ with $Q(z) = 0$ wherever
+$P(z\mid y,\theta) = 0$,
 \[
   \log P(y\mid\theta) = \mathrm{ELBO}(\theta,Q) + \mathrm{KL}\bigl(Q\,\Vert\,P(\cdot\mid y,\theta)\bigr).
 \]
+For the other $Q$ the ELBO is $-\infty$ and the divergence $+\infty$.
 Hence the bound is tight if and only if $Q$ is the posterior $P(z\mid y,\theta)$.
 \end{proposition}
 
@@ -122,8 +129,8 @@ maximizing it.
           \mathcal Q(\theta\mid\theta^{(t)}) = \sum_{j=1}^n\E_{z_j\sim
           P(\cdot\mid y_j,\theta^{(t)})}\bigl[\log P(y_j,z_j\mid\theta)\bigr];
         \]
-  \item[M-step:] $\theta^{(t+1)} = \argmax_\theta\mathcal
-  Q(\theta\mid\theta^{(t)})$.
+  \item[M-step:] $\theta^{(t+1)}\in\argmax_\theta\mathcal
+  Q(\theta\mid\theta^{(t)})$: a maximizer, assumed to exist.
 \end{description}
 \end{minipage}
 \end{center}
@@ -154,7 +161,8 @@ replaces $z_j$ by $\gamma_j^{(t)}$:
 
 \subsection{M-step for the three coins}
 
-$\mathcal Q$ separates into a term in $\pi$, a term in $p$ and a term in $q$.
+Let $\pi^{(t)}$, $p^{(t)}$ and $q^{(t)}$ be in $(0,1)$, so that $0<\gamma_j^{(t)}<1$ for
+every $j$. $\mathcal Q$ separates into a term in $\pi$, a term in $p$ and a term in $q$.
 Setting each derivative to zero (and writing $\gamma_j$ for $\gamma_j^{(t)}$),
 \begin{align*}
   \frac{\partial\mathcal Q}{\partial\pi} &= \sum_j\Bigl[\frac{\gamma_j}{\pi} -
@@ -170,16 +178,21 @@ Setting each derivative to zero (and writing $\gamma_j$ for $\gamma_j^{(t)}$),
 Each update is a count with \emph{soft} assignments: $\pi$ is the average
 responsibility of coin~B, and $p$ (resp.\ $q$) is the proportion of heads among the
 results attributed to coin~B (resp.\ C), each result weighted by its
-responsibility. Each objective is concave, so these stationary points are maxima.
+responsibility. Each objective is concave, so these stationary points are maxima. (If all the
+results are heads, the term in $p$, $\log p\,\sum_j\gamma_j$, is increasing and has its
+maximum at the endpoint $p = 1$, which the formula also gives; likewise $p = 0$ if all
+are tails, and the same for $q$.)
 
 \section{Why EM never decreases the likelihood}\label{em-algorithm:sec:monotone}
 
 \begin{theorem}[Monotonicity of EM]\label{em-algorithm:thm:monotone}
+If $\mathcal L(\theta^{(0)})>-\infty$, then
 $\mathcal L(\theta^{(t+1)})\geq\mathcal L(\theta^{(t)})$ for every $t$.
 \end{theorem}
 
 \begin{proof}
-Let $Q^{(t)}$ denote the posteriors at $\theta^{(t)}$. By
+Let $Q^{(t)}$ denote the posteriors at $\theta^{(t)}$, and
+$\mathrm{ELBO}(\theta,Q^{(t)})$ the sum over $j$ of the bounds for the $y_j$. By
 \cref{em-algorithm:prop:gap} the bound is tight there:
 $\mathcal L(\theta^{(t)}) = \mathrm{ELBO}(\theta^{(t)}, Q^{(t)})$. The M-step maximizes
 $\mathrm{ELBO}(\cdot, Q^{(t)})$, and the ELBO is a lower bound for every $\theta$, so
@@ -233,7 +246,7 @@ dot).}
 \end{figure}
 
 The same argument, written with $\log P(y\mid\theta) = \log P(y,z\mid\theta) - \log P(z\mid y,\theta)$
-averaged over $Q^{(t)}$, shows that the gain in log-likelihood equals the gain in
+averaged over $Q^{(t)}$ and summed over the observations, shows that the gain in log-likelihood equals the gain in
 $\mathcal Q(\cdot\mid\theta^{(t)})$ \emph{plus}
 $\mathrm{KL}(Q^{(t)}\Vert P(\cdot\mid y,\theta^{(t+1)}))\geq0$:
 the likelihood improves at least as much as $\mathcal Q$ does. It is therefore
@@ -246,10 +259,11 @@ enough to \emph{increase} $\mathcal Q$ in the M-step rather than maximize it
         \cref{em-algorithm:prop:gap} the maximizer is the posterior.
   \item M-step: maximize $\mathrm{ELBO}(\theta, Q^{(t)})$ over $\theta$.
 \end{itemize}
-Each step can only increase the ELBO, and after each E-step the ELBO equals the
+No step decreases the ELBO, and after each E-step the ELBO equals the
 log-likelihood. When the exact posterior is intractable, restricting $Q$ to a
-simpler family gives \emph{variational} EM; amortizing $Q$ with a neural network
-gives the variational autoencoder. The ELBO then has no closed form and is
+simpler family gives \emph{variational} EM (the ELBO still never decreases, but the likelihood
+may); computing $Q$ from $y$ with a neural network is the principle of the variational
+autoencoder. The ELBO then has in general no closed form and is
 estimated by sampling (\cref{em-algorithm:sec:mc-elbo}). Mixtures of Gaussians and hidden Markov models
 (the Baum--Welch algorithm) are classical exact instances.
 \end{keyidea}
@@ -292,6 +306,11 @@ depends on the three parameters only through $s(\theta)$. It is maximized by
 \emph{every} $\theta$ with $s(\theta) = n_1/n = 0.6$: a two-dimensional surface of
 maximum-likelihood estimates. Moreover one M-step always lands on it, because
 $\pi^{(1)}p^{(1)} + (1-\pi^{(1)})q^{(1)} = \frac1n\sum_j\gamma_jy_j + \frac1n\sum_j(1-\gamma_j)y_j = \bar y$.
+The iteration then stops: for a head, the new responsibility of coin~B is
+$\pi^{(1)}p^{(1)}/s(\theta^{(1)}) = \frac1n\sum_j\gamma_jy_j/\bar y$, the old one, because
+$\gamma_j = \gamma(1)$ for each of the $n\bar y$ heads; the same computation with
+$\pi^{(1)}(1-p^{(1)})/(1-\bar y)$ gives back $\gamma(0)$ for a tail (here $0<\bar y<1$).
+With the same responsibilities, the M-step gives the same parameters.
 
 \Cref{em-algorithm:fig:surface} shows the two runs and the set of maximizers.
 
@@ -329,18 +348,21 @@ there, at a point that depends on where it started.}
 The parameters of the three-coin model cannot be recovered from these data,
 however many experiments are performed: only $s$ is identifiable. Swapping the
 roles of B and C ($(\pi,p,q)\mapsto(1-\pi,q,p)$) is a further symmetry that remains
-even in identifiable models (``label switching''). Identifiability would require
-more information per experiment, for instance several tosses of the selected
-coin.
+even in models where nothing else is lost (``label switching''). To identify the
+parameters up to this swap, more information per experiment is needed, for instance at
+least three tosses of the selected coin (\cref{em-algorithm:exr:3}).
 \end{pitfall}
 
-\paragraph{Local maxima and restarts.} In identifiable models such as Gaussian
-mixtures, the limit points of EM are, under regularity conditions,
+\paragraph{Local maxima and restarts.} In models such as Gaussian
+mixtures, which are identifiable up to a permutation of the components, the limit points of EM are, under regularity conditions,
 \emph{stationary points} of the likelihood --- usually local maxima, sometimes
 saddle points --- that depend on the initialization (C.~F.~J.~Wu, \emph{On the
 convergence properties of the EM algorithm}, The Annals of Statistics 11,
 1983). Running EM from several random starting points and keeping
-the solution with the highest likelihood is standard practice.
+the solution with the highest likelihood is standard practice. (With free variances,
+the likelihood of a mixture of at least two Gaussians is unbounded: it tends to infinity
+when one component is centred at a data point and its variance tends to $0$. Such
+degenerate solutions must be discarded.)
 
 \subsection{Implementation}
 
@@ -351,6 +373,8 @@ experiments. It shows the pitfall above at work: for every sample size, all
 the restarts reach the same likelihood and the same $s$, with different
 $(\pi, p, q)$.
 
+% the listing starts on a new page if fewer than 8 lines of it would fit here
+\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<3.5cm\relax\newpage\fi
 \begin{lstlisting}[language=Python, caption={EM for the three-coin model.}]
 import numpy as np
 
@@ -376,7 +400,7 @@ def em_three_coins(y, pi, p, q, n_iter=100, tol=1e-10):
             break
     # log-likelihood at the returned parameters
     b, c = joint(pi, p, q)
-    return (pi, p, q), np.log(b + c).sum()
+    return (float(pi), float(p), float(q)), float(np.log(b + c).sum())
 
 print(em_three_coins([1, 1, 0, 1, 0, 0, 1, 0, 1, 1], 0.4, 0.6, 0.7))
 # ((0.4064..., 0.5368..., 0.6432...), -6.7301...)
@@ -385,7 +409,7 @@ print(em_three_coins([1, 1, 0, 1, 0, 0, 1, 0, 1, 1], 0.4, 0.6, 0.7))
 \section{When the ELBO has no closed form: Monte Carlo estimation}\label{em-algorithm:sec:mc-elbo}
 
 For the three coins, $Q$ lives on two points and every expectation is a sum of
-two terms. In variational inference the latent variable $z$ is continuous and
+two terms. In variational inference the latent variable $z$ is often continuous and
 high-dimensional, $Q$ is restricted to a parametric family (often produced by a
 neural network, the \emph{inference network}), and the ELBO is an integral with no
 closed form. Sums become integrals and $P$, $Q$ become densities $p$, $q$
@@ -395,7 +419,8 @@ the bound \eqref{em-algorithm:eq:elbo} reads
   \mathrm{ELBO}(\theta, q) = \E_{z\sim q}\bigl[\log w(z)\bigr],\qquad
   w(z) = \frac{p(y,z\mid\theta)}{q(z)}\quad\text{(the \emph{importance weight})},
 \]
-while the log-evidence is $\log p(y\mid\theta) = \log\E_{z\sim q}[w(z)]$. Both are
+while the log-evidence is $\log p(y\mid\theta) = \log\E_{z\sim q}[w(z)]$, if $q(z)>0$
+wherever $p(y,z\mid\theta)>0$. Both are
 estimated from samples of $q$, and the place of the logarithm decides everything.
 
 \begin{keyidea}[Where the logarithm sits]
@@ -407,18 +432,19 @@ estimated from samples of $q$, and the place of the logarithm decides everything
   \item The log-evidence has the logarithm \emph{outside}. Its natural estimator
         $\log\bigl(\frac1K\sum_kw(z_k)\bigr)$ is a nested estimator with $f = \log$
         (\cref{monte-carlo:sec:nested}), biased downward for every finite $K$
-        (\cref{monte-carlo:exr:2}). The number of samples $K$ plays the role
+        (\cref{monte-carlo:exr:2}), unless $w$ is constant, that is, unless $q$ is the
+        exact posterior. The number of samples $K$ plays the role
         of the inner sample size $M$ of \cref{ch:monte-carlo}.
 \end{itemize}
-Optimizing the ELBO instead of the likelihood is what makes unbiased stochastic
-estimates, and hence stochastic gradient methods, available.
+Optimizing the ELBO instead of the likelihood makes unbiased stochastic
+estimates, and hence stochastic gradient methods, directly available.
 \end{keyidea}
 
 \subsection{A Markov chain of latent states}
 
 Unbiasedness of the plain estimator requires samples of $q$. When the latent
 variable is a sequence, as in state-space models, $q$ is itself given as a chain of
-conditionals and the ELBO involves its \emph{marginals}, which have no closed form.
+conditionals and the ELBO involves its \emph{marginals}, which have in general no closed form.
 Ancestral sampling (\cref{monte-carlo:def:ancestral}) solves the problem. Consider
 \[
   p(y_{1:T}, z_{1:T}\mid\theta) = \prod_{t=1}^Tp(z_t\mid z_{t-1})\,p(y_t\mid z_t),\qquad
@@ -446,7 +472,9 @@ and by linearity of expectation
 \paragraph{Step 2: integrate out the states a term does not depend on.}
 
 \begin{proposition}\label{em-algorithm:prop:marginalize}
-Let $q_t$ denote the marginal of $z_t$ under $q$. For all functions $f$ and $g$,
+Let $q_t$ denote the marginal of $z_t$ under $q$ ($q_0$ is the point mass at the fixed
+state $z_0$). For all functions $f$ and $g$ for which the left-hand sides exist and are
+finite,
 \[
   \E_{q(z_{1:T})}\bigl[f(z_t)\bigr] = \E_{q_t}\bigl[f(z_t)\bigr],\qquad
   \E_{q(z_{1:T})}\bigl[g(z_{t-1},z_t)\bigr] = \E_{z_{t-1}\sim q_{t-1}}\Bigl[\E_{z_t\sim q(\cdot\mid z_{t-1})}\bigl[g(z_{t-1},z_t)\bigr]\Bigr].
@@ -499,6 +527,7 @@ each KL being computed in closed form (between two Gaussians, typically) at the
 sampled previous state.
 
 \begin{proposition}[One trajectory gives an unbiased ELBO]\label{em-algorithm:prop:unbiased}
+If every expectation in \cref{em-algorithm:eq:seq-elbo} is finite, then
 $\E\bigl[\widehat{\mathrm{ELBO}}\bigr] = \mathrm{ELBO}$.
 \end{proposition}
 
@@ -517,14 +546,14 @@ the two-stage situation of \cref{monte-carlo:sec:hierarchical} with $T$ levels, 
 one sample per level ($M = 1$) is unbiased (\cref{monte-carlo:prop:two-stage}).
 Computing each KL in closed form replaces the sampled
 $r_t(\dot z_{t-1},\dot z_t)$ by its conditional mean given $\dot z_{t-1}$, so
-the expectation of the estimator is unchanged. Its variance is usually
+the expectation of the estimator is unchanged. Its variance is often
 smaller, but not always, because the other terms of the sum also depend on
 $\dot z_t$: this is not the Rao--Blackwellization of
 \cref{monte-carlo:sec:hierarchical}, where the \emph{whole} estimator is
 replaced by a conditional mean. For instance, if $q$ is the exact posterior
 $p(z_{1:T}\mid y_{1:T})$, the fully sampled log-weight is the constant
 $\log p(y_{1:T})$, of variance zero, whereas
-\cref{em-algorithm:eq:elbo-estimator} still varies with the trajectory.
+\cref{em-algorithm:eq:elbo-estimator} in general still varies with the trajectory.
 \end{intuition}
 
 This is the estimator of the deep Kalman filter (Krishnan, Shalit and Sontag,
@@ -538,7 +567,7 @@ sequences.
 
 Training maximizes the ELBO over $\theta$ and over the parameters $\phi$ of $q$. The
 difficulty is that the samples themselves depend on $\phi$. For Gaussian
-conditionals, write each draw as a deterministic function of $\phi$ and of a noise
+conditionals with diagonal covariance matrices, write each draw as a deterministic function of $\phi$ and of a noise
 that does not depend on $\phi$:
 \[
   \dot z_t = \mu_\phi(\dot z_{t-1}) + \sigma_\phi(\dot z_{t-1})\odot\varepsilon_t,\qquad
@@ -571,10 +600,11 @@ translate directly:
   \item $\mathrm{ELBO}_K$ is non-decreasing in $K$
         (\cref{monte-carlo:prop:monotone});
   \item $\log p(y) - \mathrm{ELBO}_K\approx\Var_q(w)/(2K\,p(y)^2)$ for large
-        $K$ (\cref{monte-carlo:exr:2}).
+        $K$, by the heuristic expansion of \cref{monte-carlo:exr:2}, if
+        $\Var_q(w)<\infty$.
 \end{itemize}
 In variational inference the bias of the nested estimator is not a nuisance but the
-object of interest: a family of lower bounds that tighten as $K$ grows.
+object of interest: a family of lower bounds that never get worse as $K$ grows.
 
 \begin{example}[Three lower bounds in the running model]\label{em-algorithm:ex:running}
 Return to the model of \cref{monte-carlo:ex:running}: $(z_1,z_2)$ correlated
@@ -592,7 +622,8 @@ gives an ELBO.
         and $\mathrm{ELBO} = \E[\log p(x\mid z_1)] = J\approx-2.2087$.
   \item $q = p(z_1,z_2\mid x)$, the exact posterior: $\mathrm{ELBO} = \log p(x)\approx-1.4183$.
 \end{itemize}
-The gaps between consecutive bounds are KL divergences. By Bayes' rule,
+The gaps between consecutive bounds are a mean of KL divergences and a KL
+divergence. By Bayes' rule,
 $p(z_2\mid z_1,x) = p(x\mid z_1,z_2)\,p(z_2\mid z_1)/p(x\mid z_1)$ and
 $p(z_1\mid x) = p(x\mid z_1)\,p(z_1)/p(x)$, so
 \begin{align*}
@@ -633,9 +664,9 @@ $K$ grows.
         Monte Carlo estimates it without bias, even from one sample;
         $\log\frac1K\sum_kw_k$ is a nested estimator of $\log p(y)$, biased low, and its
         expectation is the importance-weighted bound $\mathrm{ELBO}_K$, which
-        tightens with $K$.
+        never decreases when $K$ grows.
   \item For a Markov chain of latent states, the ELBO is a sum of reconstruction
-        and KL terms under intractable marginals of $q$; one trajectory drawn by
+        and KL terms under the marginals of $q$, in general intractable; one trajectory drawn by
         ancestral sampling samples all of them and gives an unbiased estimate,
         differentiable through the reparametrization trick.
 \end{itemize}
