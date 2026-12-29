@@ -9,7 +9,8 @@ information storage and organization in the brain}, Psychological Review 65,
 points one at a time and, whenever one is misclassified, add it to the weight
 vector (or subtract it). This chapter studies that rule from
 three sides. Geometrically, in the plane, an update rotates the decision boundary
-around a point that can be computed (or, in one special case, translates it). Algorithmically, the rule is stochastic
+around a point that can be computed (or, in one special case, translates it).
+Algorithmically, the rule is stochastic
 (sub)gradient descent on a particular loss. Theoretically, it stops after a number
 of mistakes bounded by the geometry of the data, when the data can be separated at
 all. You will learn
@@ -17,27 +18,45 @@ all. You will learn
   \item the update rule in augmented coordinates, and what it does to the score of
         the misclassified point;
   \item the pivot of the rotation, obtained as a cross product;
-  \item the perceptron as gradient descent on $\max(0, -yf(x))$;
-  \item Novikoff's theorem: at most $(R/\gamma)^2$ mistakes on separable data;
-  \item the dual (kernel) perceptron, and what happens on non-separable data.
+  \item the perceptron as gradient descent on a loss without a margin;
+  \item Novikoff's theorem: at most $(R/\gamma)^2$ mistakes on separable data, where $R$ is the
+        size of the data and $\gamma$ their margin;
+  \item what happens on non-separable data, and the dual form, which allows kernels.
 \end{itemize}
-\prerequisites{linear algebra in $\R^2$ and $\R^3$; \cref{ch:surrogate-losses} for the margin.}
+\prerequisites{linear algebra in $\R^2$ and $\R^3$ (dot product, cross product, Cauchy--Schwarz
+inequality); \cref{ch:surrogate-losses} for the margin.}
 \end{chapterintro}
 
 \section{The rule}\label{perceptron:sec:rule}
 
-Labels are $y\in\{-1, +1\}$ (replace $y\in\{0,1\}$ by $2y - 1$). A linear classifier predicts
-$\hat y = \sign(w^\top x + b)$, with $\sign(0) = +1$ by convention. It is convenient to absorb the
-bias into the weights with \emph{augmented} vectors
+The training set is $(x_1, y_1),\dots,(x_n, y_n)$, with $x_i\in\R^d$ and labels $y_i\in\{-1,
++1\}$ (replace labels
+$y\in\{0,1\}$ by $2y - 1$). A linear classifier computes the \emph{score} $w^\top x + b$ of
+an input $x$ and predicts its sign,
+$\hat y = \sign(w^\top x + b)$, with $\sign(0) = +1$ by convention. The vector $w\in\R^d$
+(the \emph{weights}) and the number $b$ (the
+\emph{bias}) are what we look for. It is convenient to put them into one vector, with
+\emph{augmented} vectors:
 \[
   \tilde x = (x,\,1)\in\R^{d+1},\qquad
   \theta = (w,\,b)\in\R^{d+1},\qquad
   w^\top x + b = \theta^\top\tilde x .
 \]
-A point is correctly classified when its \emph{functional margin} $y\,\theta^\top\tilde x$ is positive.
+For $x = (2, 1)$, $w = (-1, 1)$ and $b = -1$, $\tilde x = (2, 1, 1)$, $\theta = (-1, 1,
+-1)$, and the score is
+$\theta^\top\tilde x = -2 + 1 - 1 = -2$.
+
+A point is correctly classified when its margin $y\,\theta^\top\tilde x$
+(\cref{surrogate-losses:def:margin}) is positive. We call
+this number the \emph{functional margin}, because the next section compares it with a distance.
 A point of score $0$ is on the boundary; in this chapter it counts as misclassified, whatever its
 label. (The convention $\sign(0) = +1$ would accept a positive point there, by a
 convention and not by the position of the boundary.)
+
+If a positive point has a score $\leq0$, we want to increase its score $\theta^\top\tilde
+x$. The simplest way is to add to
+$\theta$ a positive multiple of $\tilde x$, since $\tilde x^\top\tilde x>0$. For a negative
+point, subtract it.
 
 \begin{definition}[Perceptron]\label{perceptron:def:rule}
 Start from $\theta_0$ (usually $0$). Visit all the training points in some order, pass after pass.
@@ -50,87 +69,277 @@ with a learning rate $\alpha>0$. Otherwise leave $\theta$ unchanged. Stop after 
 mistakes.
 \end{definition}
 
-In two dimensions, with $x = (p, q)$, a misclassified positive point is added,
-$(w_1, w_2, b)\leftarrow(w_1 + \alpha p, w_2 + \alpha q, b + \alpha)$, and a misclassified negative point is
-subtracted. The effect on the point itself is immediate:
+\begin{example}[One update]\label{perceptron:ex:one}
+Let $x = (2, 1)$ be a positive point and $\theta = (-1, 1, -1)$, as above. The functional
+margin is $y\,\theta^\top\tilde x = -2\leq0$: a
+mistake. With $\alpha = 1$ the new vector is
 \[
-  y\,(\theta + \alpha y\tilde x)^\top\tilde x = y\,\theta^\top\tilde x + \alpha\,y^2\norm{\tilde x}^2 = y\,\theta^\top\tilde x + \alpha\bigl(\norm x^2 + 1\bigr):
+  \theta + \tilde x = (-1, 1, -1) + (2, 1, 1) = (1, 2, 0),
 \]
-its functional margin increases by $\alpha(\norm x^2 + 1)>0$. One update may not suffice to
-classify it correctly, and it may spoil other points; the theorem of
-\cref{perceptron:sec:convergence} shows that this does not go on forever.
+that is $w = (1, 2)$ and $b = 0$. The new functional margin is $1\cdot2 + 2\cdot1 + 0 = 4$:
+the point is now correctly
+classified, and its margin has increased by $6 = \norm{\tilde x}^2$.
+\end{example}
 
-\paragraph{From $\theta_0 = 0$ the learning rate does not matter.} If $\theta_0 = 0$, every $\theta$ produced by the
-algorithm is $\alpha$ times the one produced with $\alpha = 1$, and $\sign(\alpha\theta^\top\tilde x) = \sign(\theta^\top\tilde x)$:
-the sequence of mistakes and the final classifier are the same for every $\alpha$. (From
-$\theta_0\neq0$ they depend on the ratio $\theta_0/\alpha$.) We
+\begin{proposition}[Effect of an update, role of the learning rate]\label{perceptron:prop:effect}
+\begin{enumerate}[nosep]
+  \item An update on $(x, y)$ increases the functional margin of this point by $\alpha(\norm
+  x^2 + 1)>0$.
+  \item If $\theta_0 = 0$, the points on which mistakes are made and the final classifier do
+  not depend on $\alpha$:
+        every $\theta$ obtained with the rate $\alpha$ is $\alpha$ times the one obtained
+        with the rate $1$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\emph{First part.} Since $y^2 = 1$ and $\norm{\tilde x}^2 = \norm x^2 + 1$,
+\[
+  y\,(\theta + \alpha y\tilde x)^\top\tilde x = y\,\theta^\top\tilde x + \alpha\,y^2\,\tilde
+  x^\top\tilde x = y\,\theta^\top\tilde x + \alpha\bigl(\norm x^2 + 1\bigr).
+\]
+
+\emph{Second part.} Run the algorithm twice from $0$, with the rate $1$ (vectors $\theta$)
+and with the rate $\alpha$ (vectors
+$\theta'$), visiting the points in the same order. At the start $\theta' = \alpha\theta =
+0$. Suppose that $\theta' = \alpha\theta$ before a visit to
+$(x, y)$. Then $y\,\theta'^\top\tilde x = \alpha\,y\,\theta^\top\tilde x$ has the same sign
+as $y\,\theta^\top\tilde x$: both runs make a mistake, or neither does. If
+they do, $\theta' + \alpha y\tilde x = \alpha(\theta + y\tilde x)$. So $\theta' =
+\alpha\theta$ also after the visit, and by induction at every moment. The two
+classifiers are the same, since $\alpha\theta^\top\tilde x$ and $\theta^\top\tilde x$ have
+the same sign.
+\end{proof}
+
+From $\theta_0\neq0$ the mistakes do depend on $\alpha$, through the ratio $\theta_0/\alpha$. We
 take $\alpha = 1$ from now on, unless $\alpha$ is written.
+
+One update may not suffice to classify the point correctly, and it may spoil other points.
+That this does not
+go on forever for separable data is the theorem of \cref{perceptron:sec:convergence}.
 
 \section{The geometry of one update}\label{perceptron:sec:geometry}
 
-Suppose $w\neq0$. The decision boundary is the line (hyperplane, for $d>2$) $\{x : w^\top x + b = 0\}$. Its
-normal vector is $w$: for two points $x, x'$ on it, $w^\top(x - x') = 0$. The \emph{signed distance}
-of a point to the boundary is
-\[
-  \delta(x) = \frac{w^\top x + b}{\norm w},
-\]
-positive on the side $w$ points to. The functional margin $y(w^\top x + b)$ is $\norm w$ times the
-signed distance of $x$ to the boundary, counted positively on the correct side.
+Suppose $w\neq0$. The decision boundary is the set of the points $z\in\R^d$ with $w^\top z +
+b = 0$: a line for $d = 2$,
+a hyperplane in general. In this section $z$ is the current point of the space, and $x$
+remains the visited training point.
+The vector $w$ is normal to the boundary: for two points $z, z'$ on it, $w^\top(z - z') = -b
+- (-b) = 0$. How far is a point
+from the boundary?
 
-\paragraph{Rotation around a pivot.} After an update on $x = (p, q)\neq(0, 0)$, the new boundary is
+\begin{proposition}[Signed distance]\label{perceptron:prop:distance}
+Let $w\neq0$ and
 \[
-  (w_1 + yp)x_1 + (w_2 + yq)x_2 + (b + y) = 0
-  \iff \underbrace{w_1x_1 + w_2x_2 + b}_{\text{old boundary}} + y\,\underbrace{(px_1 + qx_2 + 1)}_{\text{line }L_x} = 0 .
+  \delta(x) = \frac{w^\top x + b}{\norm w} .
 \]
-Every point on both the old boundary and the line $L_x : px_1 + qx_2 + 1 = 0$ satisfies the new
-equation. If the two lines meet in a single point $x_0$, the new boundary passes through
-$x_0$: the update \emph{rotates the boundary around $x_0$}. The line $L_x$ depends only on the
-misclassified point: its normal vector is $(p, q) = x$, so it is perpendicular to the
-direction of $x$. The signed distance of the origin to $L_x$ (the formula
-above with $w = x$, $b = 1$) is $\delta(0) = +1/\norm x$: the origin is on the
-side of $L_x$ that $x$ points to. The line passes through $-x/\norm x^2$ (indeed
-$x^\top(-x/\norm x^2) + 1 = 0$), its point closest to the origin: $L_x$ lies on
-the other side of the origin from $x$, at distance $1/\norm x$.
+The distance of the point $x$ to the hyperplane $w^\top z + b = 0$ is $\abs{\delta(x)}$, and
+the point of the hyperplane closest to $x$ is
+$x - \delta(x)\,w/\norm w$.
+\end{proposition}
 
-\paragraph{The pivot as a cross product.} Augmented coordinates make the
-computation transparent. A point $x$ of the plane corresponds to the vector $\tilde x = (x_1, x_2, 1)$,
-and the boundary $\{x : \theta^\top\tilde x = 0\}$ is the trace, on the plane $\{u_3 = 1\}$ of $\R^3$, of the plane
-through the origin with normal $\theta$. Likewise, $L_x$ is the trace of the plane with normal $\tilde x$.
-Two planes through the origin meet along the line spanned by the cross product of
-their normals, so the pivot is that line's point with third coordinate $1$:
+\begin{proof}
+The point $x - \delta(x)w/\norm w$ is on the hyperplane, because
+$w^\top x - \delta(x)\norm w^2/\norm w + b = w^\top x + b - \delta(x)\norm w = 0$, and its
+distance to $x$ is $\abs{\delta(x)}$. No point is closer: if $z$ is on the
+hyperplane, then $w^\top z = -b$, so by the Cauchy--Schwarz inequality
 \[
-  \begin{gathered}
+  \norm w\norm{x - z}\geq\abs{w^\top(x - z)} = \abs{w^\top x + b} = \abs{\delta(x)}\norm w .
+  \qedhere
+\]
+\end{proof}
+
+The number $\delta(x)$ is the \emph{signed distance} of $x$ to the boundary: positive on the
+side $w$ points to, negative on the
+other side. The functional margin $y(w^\top x + b) = \norm w\cdot y\delta(x)$ is therefore
+$\norm w$ times the
+distance of $x$ to the boundary, counted positively on the correct side. In
+\cref{perceptron:ex:one}, before the update,
+$\delta(x) = -2/\sqrt2 = -\sqrt2$; after it, $\delta(x) = 4/\sqrt5\approx1.79$.
+
+\paragraph{Rotation around a pivot.} From here to the end of the section, $d = 2$. What does
+an update on a point $x = (p, q)\neq(0, 0)$ do to the boundary?
+The new boundary is the set of the points $z = (z_1, z_2)$ with
+\[
+  (w_1 + yp)z_1 + (w_2 + yq)z_2 + (b + y) = 0
+  \iff (\underbrace{w_1z_1 + w_2z_2 + b}_{=\,0\text{: old boundary}}) + y\,(\underbrace{pz_1
+  + qz_2 + 1}_{=\,0\text{: line }L_x}) = 0 .
+\]
+A point for which both brackets are $0$ satisfies the new equation. So a point that is both
+on the old boundary and on the line
+\[
+  L_x : pz_1 + qz_2 + 1 = 0
+\]
+is also on the new boundary: if the two lines meet in a single point $z_0$, the update
+\emph{rotates the boundary around} $z_0$.
+
+The line $L_x$ depends only on the misclassified point. Its normal vector is $(p, q) = x$,
+so $L_x$ is perpendicular to the
+direction of $x$. By \cref{perceptron:prop:distance} with $w = x$ and $b = 1$, the signed
+distance of the origin to $L_x$ is
+$1/\norm x$, and the point of $L_x$ closest to the origin is $0 - \frac1{\norm x}\frac
+x{\norm x} = -x/\norm x^2$. So $L_x$ lies on
+the other side of the origin from $x$, at distance $1/\norm x$. \Cref{perceptron:fig:pivot}
+(left) shows this for
+\cref{perceptron:ex:one}: $L_x$ is the line $2z_1 + z_2 + 1 = 0$, at distance
+$1/\sqrt5\approx0.45$ from the origin.
+
+\begin{figure}[ht]
+\noindent
+\begin{tikzpicture}
+\begin{axis}[width=0.54\textwidth, axis equal image, xmin=-2.4, xmax=2.7, ymin=-2, ymax=2.4,
+  xlabel={$z_1$}, ylabel={$z_2$}, axis lines=middle, xtick={-2,-1,1,2}, ytick={-1,1,2},
+  tick label style={font=\tiny}, label style={font=\scriptsize}, clip=true]
+  \addplot[thick, bookexample, dashed, domain=-2.4:2.7, samples=2] {x+1};
+  \addplot[thick, gray, densely dotted, domain=-2.4:2.7, samples=2] {-2*x-1};
+  \addplot[very thick, bookaccent, domain=-2.4:2.7, samples=2] {-x/2};
+  \draw[-{Stealth[length=1.6mm]}, bookdef] (axis cs:0,0) -- (axis cs:2,1);
+  \draw[thin, black] (axis cs:0,0) -- (axis cs:-0.4,-0.2);
+  \addplot[only marks, mark=*, mark size=2.2pt, bookdef] coordinates {(2,1)};
+  \addplot[only marks, mark=*, mark size=1.3pt, black] coordinates {(-0.4,-0.2)};
+  \addplot[only marks, mark=o, mark size=3pt, black, thick] coordinates {(-0.6667,0.3333)};
+  \node[font=\scriptsize, bookdef, anchor=north] at (axis cs:2.1,0.88) {$x$};
+  \node[font=\scriptsize, inner sep=1pt] at (axis cs:-0.8,-0.62) {$-\frac x{\norm x^2}$};
+  \node[font=\scriptsize, anchor=south, inner sep=1pt] at (axis cs:-0.57,0.62) {$z_0$};
+  \node[font=\scriptsize, gray, anchor=west] at (axis cs:0.35,-1.6) {$L_x$};
+  \node[font=\scriptsize, bookexample, anchor=west] at (axis cs:1.05,1.85) {old};
+  \node[font=\scriptsize, bookaccent, anchor=south] at (axis cs:-2.05,1.1) {new};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.54\textwidth, axis equal image, xmin=-2.4, xmax=2.7, ymin=-2, ymax=2.4,
+  xlabel={$z_1$}, ylabel={$z_2$}, axis lines=middle, xtick={-2,-1,1,2}, ytick={-1,1,2},
+  tick label style={font=\tiny}, label style={font=\scriptsize}, clip=true]
+  \addplot[thick, bookexample, dashed, domain=-2.4:2.7, samples=2] {x+1};
+  \addplot[thick, gray, densely dotted, domain=-2.4:2.7, samples=2] {-2*x-1};
+  \addplot[very thick, bookaccent, domain=-2.4:2.7, samples=2] {-x/2};
+  \addplot[thin, bookaccent, domain=-2.4:2.7, samples=2] {1/3};
+  \addplot[thin, bookaccent, domain=-2.4:2.7, samples=2] {(-3-7*x)/5};
+  \addplot[only marks, mark=*, mark size=2.2pt, bookdef] coordinates {(2,1)};
+  \addplot[only marks, mark=o, mark size=3pt, black, thick] coordinates {(-0.6667,0.3333)};
+  \node[font=\scriptsize, bookdef, anchor=south] at (axis cs:2.1,1.05) {$x$};
+  \node[font=\scriptsize, bookexample, anchor=west] at (axis cs:1.05,1.85) {$\alpha = 0$};
+  \node[font=\scriptsize, bookaccent, anchor=south] at (axis cs:2.1,0.3) {$\alpha = \frac12$};
+  \node[font=\scriptsize, bookaccent, anchor=south west, inner sep=1pt] at (axis cs:1.65,-0.8) {$\alpha = 1$};
+  \node[font=\scriptsize, bookaccent, anchor=west] at (axis cs:0.95,-1.75) {$\alpha = 4$};
+  \node[font=\scriptsize, gray, anchor=east] at (axis cs:-0.05,-1.6) {$L_x$};
+\end{axis}
+\end{tikzpicture}
+\caption{The update of \cref{perceptron:ex:one} on the positive point $x = (2, 1)$ (green disc). Left: the old boundary
+$-z_1 + z_2 - 1 = 0$ (orange, dashed), the line $L_x$ (grey, dotted), perpendicular to $x$,
+whose point closest to the origin is
+$-x/\norm x^2$, and the new boundary $z_1 + 2z_2 = 0$ (blue). All three lines pass through the pivot
+$z_0 = (-\frac23, \frac13)$ (black circle). Right: the boundaries after an update with the
+rates $\alpha = \frac12$, $1$ and $4$ (blue)
+turn from the old boundary ($\alpha = 0$) towards $L_x$, and never reach it.}
+\label{perceptron:fig:pivot}
+\end{figure}
+
+\paragraph{The pivot as a cross product.} Augmented coordinates turn the search for the
+intersection $z_0$ into one operation. A
+point $z$ of the plane corresponds to the vector $\tilde z = (z_1, z_2, 1)$. The boundary,
+the set of the $z$ with
+$\theta^\top\tilde z = 0$, corresponds to the vectors of third coordinate $1$ in the plane
+of $\R^3$ that passes through the origin and has the normal
+$\theta$. The line $L_x$ corresponds in the same way to the plane with normal $\tilde x$,
+since $pz_1 + qz_2 + 1 = \tilde x^\top\tilde z$. Two such planes
+meet along the line spanned by the cross product of their normals. The pivot is therefore the
+point of this line with the third coordinate $1$.
+
+\Needspace{8\baselineskip}
+\begin{proposition}[Pivot of an update]\label{perceptron:prop:pivot}
+Let $d = 2$, $\theta = (w_1, w_2, b)$ with $w\neq0$, $x = (p, q)\neq(0, 0)$ and $D = w_1q - w_2p$.
+\begin{enumerate}[nosep]
+  \item If $D\neq0$, the old boundary and $L_x$ meet in the single point
+        \[
+          z_0 = \frac1D\,(w_2 - bq,\ bp - w_1),
+        \]
+        and the new boundary is a line through $z_0$, different from the old one.
+  \item If $D = 0$, that is, if $w$ is parallel to $x$, the new boundary is parallel to the
+  old one (or equal to it),
+        unless $w + yx = 0$, in which case no line is left.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\emph{First part.} A vector $v\in\R^3$ corresponds to a point of both lines when
+$\theta^\top v = 0$, $\tilde x^\top v = 0$ and $v_3 = 1$. As
+$D\neq0$, $\theta$ and $\tilde x$ are not parallel, so the vectors orthogonal to both are
+the multiples of
+\[
   \theta\times\tilde x = (w_1,\,w_2,\,b)\times(p,\,q,\,1)
-  = (w_2 - bq,\,bp - w_1,\,w_1q - w_2p),\\
-  x_0 = \frac1{w_1q - w_2p}\,(w_2 - bq,\,bp - w_1).
-  \end{gathered}
+  = (w_2 - bq,\ bp - w_1,\ w_1q - w_2p),
 \]
-The new normal $\theta + y\tilde x$ is also orthogonal to $\theta\times\tilde x$, so the new boundary contains
-$x_0$, as found above. When $w_1q - w_2p = 0$, that is, when $w$ is parallel to $x$, the two
-lines are parallel (or equal) and there is no pivot. The new normal $w + yx$ is then parallel to
-$w$ too: unless $w + yx = 0$, in which case no line is left, the update translates the boundary
-without rotating it (the pivot ``is at infinity''). A misclassified point $x = (0, 0)$ also
-translates the boundary, since it changes only $b$.
+whose third coordinate is $D$. The only multiple with the third coordinate $1$ is
+$\frac1D\,\theta\times\tilde x$: it gives $z_0$. On the
+new boundary, $(\theta + y\tilde x)^\top\tilde z_0 = 0 + y\cdot0 = 0$. The new normal $w +
+yx$ satisfies $w_1(w_2 + yq) - w_2(w_1 + yp) = yD\neq0$: it is not zero and
+not parallel to $w$. Hence the new boundary is a line, and not the old one.
+
+\emph{Second part.} If $D = 0$, there is $\lambda\in\R$ with $x = \lambda w$, and the new
+normal is $w + yx = (1 + y\lambda)w$: parallel to $w$, or zero.
+\end{proof}
+
+In \cref{perceptron:ex:one}, $\theta\times\tilde x = (-1, 1, -1)\times(2, 1, 1) = (1 + 1,\
+-2 + 1,\ -1 - 2) = (2, -1, -3)$, so
+$z_0 = \bigl(-\frac23, \frac13\bigr)$, as in \cref{perceptron:fig:pivot}. In the second case
+of the proposition the update translates the
+boundary without rotating it: the pivot is ``at infinity''. A misclassified point $x = (0,
+0)$ also translates the boundary, since it
+changes only $b$.
+
+\paragraph{The size of the update.} With a rate $\alpha$, the new boundary is the set of the
+$z$ with $\theta^\top\tilde z + \alpha y\,\tilde x^\top\tilde z = 0$. It
+passes through $z_0$ for every $\alpha$. \Cref{perceptron:fig:pivot} (right) suggests that
+it turns towards $L_x$ when $\alpha$ grows, without
+reaching it. This is general.
+
+\begin{proposition}[The boundaries that one update can reach]\label{perceptron:prop:pencil}
+In the first case of \cref{perceptron:prop:pivot}, let $n(\alpha) = w + \alpha yx$ be the
+normal vector after an update with the rate $\alpha$.
+\begin{enumerate}[nosep]
+  \item When $\alpha$ increases from $0$ to $\infty$, $n(\alpha)$ turns always in the same
+  direction, from the direction of $w$ towards
+        that of $yx$, which it never reaches.
+  \item When $\alpha\to\infty$, the boundary tends to $L_x$.
+  \item The lines through $z_0$ are $L_x$ and the lines $\theta^\top\tilde z + t\,\tilde
+  x^\top\tilde z = 0$, $t\in\R$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\emph{First part.} Let $\psi(\alpha)$ be the angle of $n(\alpha) = (w_1 + \alpha yp,\ w_2 +
+\alpha yq)$ with the first axis. The derivative of the
+angle of a moving vector $n = (n_1, n_2)$ is $(n_1n_2' - n_2n_1')/\norm n^2$, where the
+prime is the derivative with respect to $\alpha$, so
+\[
+  \psi'(\alpha) = \frac{(w_1 + \alpha yp)\,yq - (w_2 + \alpha yq)\,yp}{\norm{n(\alpha)}^2}
+  = \frac{y\,(w_1q - w_2p)}{\norm{n(\alpha)}^2} = \frac{yD}{\norm{n(\alpha)}^2} .
+\]
+Its sign does not depend on $\alpha$. Moreover $n(\alpha)/\alpha = w/\alpha + yx\to yx$ when
+$\alpha\to\infty$. The direction of $yx$ is not
+reached, since $n(\alpha)$ is parallel to $x$ only if $w$ is, that is, if $D = 0$.
+
+\emph{Second part.} Dividing the equation of the boundary by $\alpha y$ gives $\frac1{\alpha
+y}\theta^\top\tilde z + \tilde x^\top\tilde z = 0$, whose coefficients tend to those of
+$\tilde x^\top\tilde z = 0$, the equation of $L_x$.
+
+\emph{Third part.} A line $c^\top\tilde z = 0$, $c\in\R^3$, passes through $z_0$ when
+$c^\top\tilde z_0 = 0$, that is, when $c$ is orthogonal to
+$\theta\times\tilde x$. The vectors orthogonal to $\theta\times\tilde x$ are the
+combinations $c = s\,\theta + t\,\tilde x$. If $s = 0$ the line is
+$L_x$; if $s\neq0$, dividing the equation by $s$ gives the form stated.
+\end{proof}
 
 \begin{keyidea}[A pencil of lines]
-Suppose that there is a pivot $x_0$. Write $\tilde x_{\mathrm{mis}}$ for the augmented
-vector of the misclassified point and
-$\tilde x = (x_1, x_2, 1)$ for that of the current point of the plane. The lines through
-$x_0$ other than $L_x$ are the lines with equations
-$\theta^\top\tilde x + t\,\tilde x_{\mathrm{mis}}^\top\tilde x = 0$, $t\in\R$.
-Indeed, a line through $x_0$ is the trace of a plane through the origin that
-contains $\theta\times\tilde x_{\mathrm{mis}}$; its normal is orthogonal to that
-vector, hence lies in the plane spanned by $\theta$ and
-$\tilde x_{\mathrm{mis}}$ (the orthogonal complement of their cross product): it
-is a combination
-$s\,\theta + t\,\tilde x_{\mathrm{mis}}$. If $s\neq0$ one may divide by $s$,
-and $s = 0$ gives $L_x$. This family, together with $L_x$, is the \emph{pencil}
-of lines through $x_0$. An update moves the boundary from $t = 0$ to
-$t = \alpha y$ along this pencil. When $\alpha$ grows, the normal $w + \alpha yx$ turns, always in
-the same direction, from that of $w$ towards that of $yx$, which it never reaches; and as
-$\alpha\to\infty$ the boundary tends to $L_x$ (divide the equation by $t$). A single update
-can therefore never carry the boundary to $L_x$ or past it.
+All the lines through a point form a \emph{pencil}. An update on $x$ moves the boundary
+inside the pencil of the lines through $z_0$, from
+the old boundary ($t = 0$) to the line with the parameter $t = \alpha y$. The larger the
+rate, the farther the boundary turns
+towards $L_x$, but a single update never carries it to $L_x$ or past it.
 \end{keyidea}
+
+A complete run of the algorithm consists of a few such rotations.
 
 \begin{example}[Three updates]\label{perceptron:ex:three}
 Take the six points of \cref{perceptron:fig:example},
@@ -144,25 +353,35 @@ $y_i$ & $+1$ & $-1$ & $+1$ & $-1$ & $+1$ & $-1$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-visited in this order from $\theta_0 = 0$, with $\alpha = 1$.
+visited in this order from $\theta_0 = 0$, with $\alpha = 1$. We write $\theta_k$ for the
+vector after $k$ mistakes.
 \begin{itemize}[nosep]
-  \item Point 1: $\theta_0^\top\tilde x_1 = 0$, a mistake. $\theta_1 = (2, 1, 1)$: boundary $2x_1 + x_2 + 1 = 0$.
-  \item Point 2: $y_2\theta_1^\top\tilde x_2 = -(0 - 1 + 1) = 0$, a mistake. $\theta_2 = \theta_1 - (0, -1, 1) = (2, 2, 0)$: boundary
-        $x_1 + x_2 = 0$. The pivot is $\theta_1\times\tilde x_2 = (2, -2, -2)$, i.e.\ $x_0 = (-1, 1)$, which is indeed on both
+  \item Point 1: $y_1\theta_0^\top\tilde x_1 = 0$, a mistake. $\theta_1 = \theta_0 + (2, 1,
+  1) = (2, 1, 1)$: boundary $2z_1 + z_2 + 1 = 0$. (As $\theta_0 = 0$ has no
+        boundary, there is no pivot.)
+  \item Point 2: $y_2\theta_1^\top\tilde x_2 = -(0 - 1 + 1) = 0$, a mistake. $\theta_2 =
+  \theta_1 - (0, -1, 1) = (2, 2, 0)$: boundary
+        $z_1 + z_2 = 0$. Here $\theta_1\times\tilde x_2 = (2, 1, 1)\times(0, -1, 1) = (2,
+        -2, -2)$, so the pivot is $z_0 = (-1, 1)$, which is indeed on both
         boundaries.
-  \item Point 3: $\theta_2^\top\tilde x_3 = 7>0$, correct.
-  \item Point 4: $y_4\theta_2^\top\tilde x_4 = -(-2 + 2) = 0$, a mistake. $\theta_3 = (2, 2, 0) - (-1, 1, 1) = (3, 1, -1)$: boundary
-        $3x_1 + x_2 - 1 = 0$, pivot $\theta_2\times\tilde x_4 = (2, -2, 4)$, i.e.\ $x_0 = (0.5, -0.5)$.
-  \item Points 5 and 6 are correct; a second pass finds no mistake.
+  \item Point 3: $y_3\theta_2^\top\tilde x_3 = 2 + 5 + 0 = 7>0$, correct.
+  \item Point 4: $y_4\theta_2^\top\tilde x_4 = -(-2 + 2 + 0) = 0$, a mistake. $\theta_3 =
+  \theta_2 - (-1, 1, 1) = (3, 1, -1)$: boundary
+        $3z_1 + z_2 - 1 = 0$. Here $\theta_2\times\tilde x_4 = (2, 2, 0)\times(-1, 1, 1) =
+        (2, -2, 4)$, so the pivot is $z_0 = (0.5, -0.5)$.
+  \item Points 5 and 6: $y_5\theta_3^\top\tilde x_5 = 7.5 + 2.5 - 1 = 9$ and
+  $y_6\theta_3^\top\tilde x_6 = -(-6 - 1 - 1) = 8$, correct.
+  \item Second pass: the functional margins of the points $1,\dots,6$ with $\theta_3$ are
+  $6, 2, 4.5, 3, 9, 8$, all positive. The algorithm
+        stops after three mistakes, with $w = (3, 1)$, $b = -1$.
 \end{itemize}
-The algorithm stops after three mistakes with $w = (3, 1)$, $b = -1$.
 \end{example}
 
 \begin{figure}[ht]
 \centering
 \begin{tikzpicture}
 \begin{axis}[width=9.5cm, axis equal image, xmin=-3, xmax=3.5, ymin=-2.2, ymax=3.3,
-  xlabel={$x_1$}, ylabel={$x_2$}, axis lines=middle, xtick={-2,...,3}, ytick={-2,...,3},
+  xlabel={$z_1$}, ylabel={$z_2$}, axis lines=middle, xtick={-2,...,3}, ytick={-2,...,3},
   tick label style={font=\scriptsize}, clip=true]
   \addplot[thick, gray, densely dotted, domain=-3:3.5, samples=2] {-2*x-1};
   \addplot[thick, bookexample, dashed, domain=-3:3.5, samples=2] {-x};
@@ -180,7 +399,8 @@ The algorithm stops after three mistakes with $w = (3, 1)$, $b = -1$.
 \end{axis}
 \end{tikzpicture}
 \caption{\Cref{perceptron:ex:three}: positive points (green discs), negative points (red
-squares), and the boundaries after each update: $\theta_1$ (dotted), $\theta_2$ (dashed), $\theta_3$ (solid,
+squares), and the boundaries after each update: $\theta_1$ (dotted), $\theta_2$ (dashed),
+$\theta_3$ (solid,
 final). The second update rotates the boundary around $(-1, 1)$, the third around $(0.5, -0.5)$;
 each pivot (black circle) is the intersection of the old boundary with the line $L_x$ of the
 misclassified point.}
@@ -189,111 +409,435 @@ misclassified point.}
 
 \section{The perceptron as gradient descent}\label{perceptron:sec:sgd}
 
-With the margin $m = y\,\theta^\top\tilde x$ of \cref{ch:surrogate-losses}, consider the \emph{perceptron loss}
+Which quantity does the rule try to reduce? With the margin $m = y\,\theta^\top\tilde x$,
+consider the \emph{perceptron loss}
 \[
   \ell(\theta; x, y) = \max\bigl(0, -y\,\theta^\top\tilde x\bigr) = \max(0, -m).
 \]
-It is zero for correctly classified points and grows linearly with $\abs m$ for a
-misclassified one. Its gradient in $\theta$ is $0$ when $m>0$ and $-y\tilde x$ when $m<0$; at $m = 0$, $-y\tilde x$ is a
-subgradient ($0$ is another one). With this choice, a subgradient step of size $\alpha$ on one
-point leaves $\theta$ unchanged if $m>0$ and is
-\[
-  \theta\leftarrow\theta - \alpha\,(-y\tilde x) = \theta + \alpha\,y\tilde x\quad\text{if }m\leq0,
-\]
-exactly the perceptron. Compared with the hinge loss $\max(0, 1 - m)$ of the support vector
-machine (\cref{ch:svm}), the perceptron loss has its corner at $m = 0$ instead of $m = 1$: it is
-satisfied by any separating hyperplane, however close to the points. This is why the
-solution found depends on the order of the points and the initialization, and why it comes with
-no guarantee on the margin: the final boundary of \cref{perceptron:ex:three} passes at distance
-$2/\sqrt{10}\approx0.63$ from $(0, -1)$, whereas the best separating line keeps every point at distance at
-least $9/\sqrt{52}\approx1.248$ (\cref{svm:ex:hard}). The
-perceptron loss is not classification-calibrated in the sense of
-\cref{surrogate-losses:thm:bjm}: $\phi(m) = \max(0, -m)$ is convex but not
-differentiable at $0$ (its left derivative is $-1$, its right derivative $0$).
-Directly, with the conditional risk
-$C_\eta(a) = \eta\,\phi(a) + (1 - \eta)\,\phi(-a)\geq0$ of
-\cref{ch:surrogate-losses}: $C_\eta(0) = 0$, so $C^*_\eta = 0$ for every
-$\eta$, and the score $a = 0$, which satisfies $a(2\eta - 1)\leq0$, attains it.
-The infimum over wrong-sign scores is therefore not larger than $C^*_\eta$:
-the zero function minimizes the perceptron risk, whatever the distribution.
+It is zero for a correctly classified point and equal to $\abs m$ for a
+misclassified one (\cref{perceptron:fig:loss}).
+
+\begin{proposition}[The perceptron is a subgradient method]\label{perceptron:prop:sgd}
+The perceptron update on the visited point $(x, y)$ is a step of size $\alpha$ against a
+subgradient of
+$\theta\mapsto\ell(\theta; x, y)$.
+\end{proposition}
+
+\begin{proof}
+The loss is the composition of $m\mapsto\max(0, -m)$ with the linear function $\theta\mapsto
+m = y\,\theta^\top\tilde x$, whose gradient is
+$y\tilde x$.
+\begin{itemize}[nosep]
+  \item If $m>0$, the loss is $0$ around $\theta$ and its gradient is $0$: the step leaves
+  $\theta$ unchanged.
+  \item If $m<0$, the loss is $-y\,\theta^\top\tilde x$ around $\theta$ and its gradient is
+  $-y\tilde x$: the step is
+        $\theta\leftarrow\theta - \alpha\,(-y\tilde x) = \theta + \alpha\,y\tilde x$.
+  \item If $m = 0$, $-y\tilde x$ is a subgradient: for every $\theta'$,
+        $\ell(\theta'; x, y)\geq-y\,\theta'^\top\tilde x = 0 + (-y\tilde x)^\top(\theta' -
+        \theta)$, because $y\,\theta^\top\tilde x = 0$. With this choice the step is again
+        $\theta\leftarrow\theta + \alpha\,y\tilde x$. (The vector $0$ is a subgradient too;
+        choosing it would not move a point off
+        the boundary.)
+\end{itemize}
+These are the three cases of \cref{perceptron:def:rule}.
+\end{proof}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=8.5cm, height=4.6cm, xmin=-2, xmax=2.5, ymin=0, ymax=3.1,
+  xlabel={margin $m = y\,\theta^\top\tilde x$}, ylabel={loss}, grid=major, grid style={gray!15},
+  legend style={font=\small, draw=none, at={(0.98,0.96)}, anchor=north east}, legend cell align=left]
+  \addplot[very thick, bookaccent] coordinates {(-2,2) (0,0) (2.5,0)};
+  \addlegendentry{perceptron, $\max(0, -m)$}
+  \addplot[very thick, bookexample, dashed] coordinates {(-2,3) (1,0) (2.5,0)};
+  \addlegendentry{hinge, $\max(0, 1 - m)$}
+\end{axis}
+\end{tikzpicture}
+\caption{The perceptron loss (blue) has its corner at $m = 0$, the hinge loss (orange, dashed) at $m = 1$: a point with a margin
+between $0$ and $1$ costs nothing to the perceptron.}
+\label{perceptron:fig:loss}
+\end{figure}
+
+\paragraph{A loss without a margin.} The hinge loss $\max(0, 1 - m)$ of the support vector
+machine (\cref{ch:svm}) asks for a margin of at least $1$. The perceptron loss is
+zero for every separating hyperplane, however close to the points. This is why the
+solution found depends on the order of the points and on the initialization, and why it comes with
+no guarantee on the distance to the points: the final boundary of \cref{perceptron:ex:three}
+passes at distance
+$\abs{3\cdot0 - 1 - 1}/\sqrt{10} = 2/\sqrt{10}\approx0.63$ from $(0, -1)$, whereas the best
+separating line keeps every point at distance at
+least $9/\sqrt{52}\approx1.248$ (\cref{svm:ex:hard}).
+
+\paragraph{A loss that does not measure the error rate.} The perceptron loss is $\geq0$, and
+it is $0$ for the score that is identically
+zero, whatever the points and the labels: $\theta = 0$ is a minimizer of the average loss,
+on every training set and for every distribution. A
+small value of this loss therefore says nothing about the number of errors. In the words of
+\cref{ch:surrogate-losses}, the
+perceptron loss is not classification-calibrated; this agrees with
+\cref{surrogate-losses:thm:bjm}, since
+$\phi(m) = \max(0, -m)$ is convex but not differentiable at $0$. The perceptron owes its
+results on separable data not to its loss but to
+the theorem of the next section.
 
 \section{Convergence on separable data}\label{perceptron:sec:convergence}
 
-The following bound is due to Novikoff (\emph{On convergence proofs on
+\begin{definition}[Linearly separable data]\label{perceptron:def:separable}
+The training set is \emph{linearly separable} if there is $\theta\in\R^{d+1}$ with
+$y_i\,\theta^\top\tilde x_i>0$ for all $i$.
+\end{definition}
+
+Such a $\theta$ is not zero. Dividing it by its norm gives a unit vector $u$, and, as the
+training set is finite, the number
+$\gamma = \min_iy_i\,u^\top\tilde x_i$ is positive: $u$ separates the data \emph{with the
+margin} $\gamma$. The larger the best possible $\gamma$, the
+easier the task. The following bound is due to Novikoff (\emph{On convergence proofs on
 perceptrons}, Symposium on the Mathematical Theory of Automata, 1962).
 
 \begin{theorem}[Novikoff, 1962]\label{perceptron:thm:novikoff}
-Suppose $\norm{\tilde x_i}\leq R$ for all $i$, and that some unit vector $u\in\R^{d+1}$ separates the data with
-margin $\gamma>0$: $y_i\,u^\top\tilde x_i\geq\gamma$ for all $i$. Then the perceptron started at $\theta_0 = 0$ makes at most
+Suppose $\norm{\tilde x_i}\leq R$ for all $i$, and that some unit vector $u\in\R^{d+1}$
+separates the data with
+margin $\gamma>0$: $y_i\,u^\top\tilde x_i\geq\gamma$ for all $i$. Then the perceptron
+started at $\theta_0 = 0$ makes at most
 $(R/\gamma)^2$ mistakes, whatever the order of the points and the learning rate. In particular
 it stops, and the $\theta$ it returns separates the data.
 \end{theorem}
 
+The proof follows two numbers after each mistake: $u^\top\theta$, which must grow at least
+linearly with the number $k$ of mistakes, and
+$\norm\theta$, which cannot grow faster than $\sqrt k$. Since $u^\top\theta\leq\norm\theta$,
+this cannot last. The algorithm does not
+know $u$; only the proof uses it.
+
 \begin{proof}
-We may take $\alpha = 1$, since $\theta_0 = 0$ (\cref{perceptron:sec:rule}).
-Let $\theta_k$ be the weight vector after $k\geq1$ mistakes, the $k$-th on the point $(x, y)$.
-\begin{itemize}[nosep]
-  \item \emph{It moves towards $u$}: $u^\top\theta_k = u^\top\theta_{k-1} + y\,u^\top\tilde x\geq u^\top\theta_{k-1} + \gamma$, so $u^\top\theta_k\geq k\gamma$.
-  \item \emph{It grows slowly}: $\norm{\theta_k}^2 = \norm{\theta_{k-1}}^2 + 2y\,\theta_{k-1}^\top\tilde x + \norm{\tilde x}^2\leq\norm{\theta_{k-1}}^2 + R^2$, because the
-        middle term is $\leq0$ on a mistake. So $\norm{\theta_k}^2\leq kR^2$.
-\end{itemize}
-By the Cauchy--Schwarz inequality, $k\gamma\leq u^\top\theta_k\leq\norm{\theta_k}\leq\sqrt k\,R$, hence $k\leq R^2/\gamma^2$.
-The number of mistakes being finite, some pass has none; the algorithm stops after this pass, and
-$y_i\,\theta^\top\tilde x_i>0$ for all $i$.
+We may take $\alpha = 1$, since $\theta_0 = 0$ (\cref{perceptron:prop:effect}).
+Let $\theta_k$ be the weight vector after $k\geq1$ mistakes, the $k$-th on the point $(x,
+y)$, so that $\theta_k = \theta_{k-1} + y\tilde x$ and
+$y\,\theta_{k-1}^\top\tilde x\leq0$.
+
+\emph{Step 1: $u^\top\theta_k\geq k\gamma$.} By the hypothesis on $u$,
+\[
+  u^\top\theta_k = u^\top\theta_{k-1} + y\,u^\top\tilde x\geq u^\top\theta_{k-1} + \gamma .
+\]
+From $u^\top\theta_0 = 0$, $k$ such inequalities give $u^\top\theta_k\geq k\gamma$.
+
+\emph{Step 2: $\norm{\theta_k}\leq\sqrt k\,R$.} Since $y^2 = 1$,
+\[
+  \norm{\theta_k}^2 = \norm{\theta_{k-1}}^2 + 2\underbrace{y\,\theta_{k-1}^\top\tilde
+  x}_{\leq0\text{: a mistake}} + \norm{\tilde x}^2\leq\norm{\theta_{k-1}}^2 + R^2 .
+\]
+From $\norm{\theta_0}^2 = 0$, $k$ such inequalities give $\norm{\theta_k}^2\leq kR^2$.
+
+\emph{Step 3: the bound on $k$.} By the Cauchy--Schwarz inequality and $\norm u = 1$,
+\[
+  k\gamma\leq u^\top\theta_k\leq\norm u\norm{\theta_k}\leq\sqrt k\,R .
+\]
+Dividing by $\sqrt k\,\gamma$ gives $\sqrt k\leq R/\gamma$, that is, $k\leq(R/\gamma)^2$.
+
+\emph{Step 4: the algorithm stops.} The number of mistakes being finite, some pass has none.
+The algorithm stops after this pass, with a
+$\theta$ such that $y_i\,\theta^\top\tilde x_i>0$ for all $i$.
 \end{proof}
 
-The bound does not depend on the number of points or on the dimension, only on the
-ratio of the size of the data to the margin. It is a worst case: in
-\cref{perceptron:ex:three}, $R = \norm{(2.5, 2.5, 1)}\approx3.67$, and the best margin in augmented
-coordinates is $\gamma\approx0.97$ (\cref{perceptron:exr:2}), so the bound is $14.4$, against three
-actual mistakes. Note that $\gamma$ is measured in the augmented space $\R^{d+1}$, with the bias
-treated as a weight. For $u = (w, b)$ with $\norm w^2 + b^2 = 1$ and $w\neq0$, the smallest signed distance of the
-points to the hyperplane, counted positively on the correct side, is $\min_iy_iu^\top\tilde x_i/\norm w$, and
-$\norm w = 1/\sqrt{1 + \delta_0^2}$, where $\delta_0 = \abs b/\norm w$ is the distance of the hyperplane to the origin. So the
-margin in $\R^{d+1}$ is the margin in $\R^d$ divided by $\sqrt{1 + \delta_0^2}$: never larger, and much smaller when the
-hyperplane is far from the origin. If the data lie far from the origin, centring them therefore helps.
+\begin{example}[The bound on the six points]\label{perceptron:ex:bound}
+In \cref{perceptron:ex:three} the longest augmented vector is $(2.5, 2.5, 1)$, so $R =
+\sqrt{13.5}\approx3.67$. The best unit vector is
+$u = (8, 4, -7)/\sqrt{129}$, with the margin $\gamma = 11/\sqrt{129}\approx0.97$
+(\cref{perceptron:exr:2}). The three vectors
+$\theta_1 = (2, 1, 1)$, $\theta_2 = (2, 2, 0)$, $\theta_3 = (3, 1, -1)$ satisfy the
+inequalities of the proof:
+\begin{center}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$k$ & $k\gamma$ & $u^\top\theta_k$ & $\norm{\theta_k}$ & $\sqrt k\,R$ \\
+\midrule
+1 & $0.97$ & $13/\sqrt{129}\approx1.14$ & $\sqrt6\approx2.45$ & $3.67$ \\
+2 & $1.94$ & $24/\sqrt{129}\approx2.11$ & $\sqrt8\approx2.83$ & $5.20$ \\
+3 & $2.91$ & $35/\sqrt{129}\approx3.08$ & $\sqrt{11}\approx3.32$ & $6.36$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The two outer columns cross at $k = (R/\gamma)^2 = 13.5\cdot\frac{129}{121}\approx14.4$
+(\cref{perceptron:fig:novikoff}): there can be no fifteenth mistake,
+for any order of the points. The run made three.
+\end{example}
 
-\paragraph{Non-separable data.} If no $\theta$ satisfies $y_i\,\theta^\top\tilde x_i>0$ for all $i$, mistakes
-continue forever (after a pass without mistake, $\theta$ would satisfy these
-inequalities) and $\theta$, which moves by $\norm{\tilde x}\geq1$ at each mistake,
-does not converge, although it stays bounded when the training set is finite (the
-\emph{perceptron cycling theorem}; Block and Levin, \emph{On the boundedness
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=10cm, height=5.6cm, xmin=0, xmax=20, ymin=0, ymax=20,
+  xlabel={number $k$ of mistakes}, grid=major, grid style={gray!15}, clip=true,
+  legend style={font=\small, draw=none, at={(1.03,0.5)}, anchor=west}, legend cell align=left]
+  \addplot[very thick, bookexample, dashed, domain=0:20, samples=100] {3.674235*sqrt(x)};
+  \addlegendentry{$\sqrt k\,R$, above $\norm{\theta_k}$}
+  \addplot[very thick, bookaccent, domain=0:20, samples=2] {0.968496*x};
+  \addlegendentry{$k\gamma$, below $u^\top\theta_k$}
+  \addplot[only marks, mark=square*, mark size=1.7pt, bookexample] coordinates {(1,2.449) (2,2.828) (3,3.317)};
+  \addlegendentry{$\norm{\theta_k}$}
+  \addplot[only marks, mark=*, mark size=1.9pt, bookaccent] coordinates {(1,1.145) (2,2.113) (3,3.082)};
+  \addlegendentry{$u^\top\theta_k$}
+  \draw[thin, densely dotted] (axis cs:14.39,0) -- (axis cs:14.39,13.94);
+  \node[font=\scriptsize, anchor=west] at (axis cs:14.5,1.5) {$(R/\gamma)^2\approx14.4$};
+\end{axis}
+\end{tikzpicture}
+\caption{Why the perceptron stops, for the six points of \cref{perceptron:ex:three}. The numbers $u^\top\theta_k$ (blue discs) stay above
+the line $k\gamma$, the norms $\norm{\theta_k}$ (orange squares) below the curve $\sqrt
+k\,R$, and a square is never below the disc of the same
+$k$. Where the line has passed above the curve, all this is impossible.}
+\label{perceptron:fig:novikoff}
+\end{figure}
+
+The bound does not depend on the number of points or on the dimension, only on the
+ratio of the size of the data to the margin. It holds for the worst order of the points, and
+a run may make far fewer mistakes.
+
+\paragraph{Which margin?} The number $\gamma$ is measured in the augmented space $\R^{d+1}$,
+with the bias
+treated as a weight. It is not the distance from the points to the boundary in $\R^d$, which
+is the margin that one sees in a drawing.
+
+\Needspace{14\baselineskip}
+\begin{proposition}[Margin in $\R^{d+1}$ and margin in $\R^d$]\label{perceptron:prop:margins}
+Let $u = (w, b)$ be a unit vector of $\R^{d+1}$ with $w\neq0$. Let $\delta_0 = \abs b/\norm
+w$ be the distance from the origin of $\R^d$ to the hyperplane
+$w^\top z + b = 0$, and let
+\[
+  \Delta = \min_i\frac{y_i(w^\top x_i + b)}{\norm w}
+\]
+be the smallest distance of the $x_i$ to this hyperplane, counted positively on the correct
+side. Then
+\[
+  \gamma = \min_iy_i\,u^\top\tilde x_i = \frac\Delta{\sqrt{1 + \delta_0^2}} .
+\]
+\end{proposition}
+
+\begin{proof}
+Since $u^\top\tilde x_i = w^\top x_i + b$, $\gamma = \norm w\,\Delta$. The vector $u$ has
+norm $1$, so
+$1 = \norm w^2 + b^2 = \norm w^2(1 + \delta_0^2)$, and $\norm w = 1/\sqrt{1 + \delta_0^2}$.
+\end{proof}
+
+If $\Delta>0$, then $\gamma\leq\Delta$, and $\gamma$ is much smaller than $\Delta$ when the
+hyperplane is far from the origin. For the vector
+$u$ of \cref{perceptron:ex:bound}, $\norm w = \sqrt{80/129}$ and $\delta_0 =
+7/\sqrt{80}\approx0.78$; the margin in the plane is
+$\Delta = 11/\sqrt{80}\approx1.23$, and $1.23/\sqrt{1 + 0.61}\approx0.97$.
+
+\begin{example}[Data far from the origin]\label{perceptron:ex:far}
+On the real line ($d = 1$), take the negative point $10$ and the positive point $12$. The
+threshold $11$ is at distance $1$ from both. It corresponds
+to $w = 1$, $b = -11$ up to a factor, so $\Delta = 1$, $\delta_0 = 11$ and $\gamma =
+1/\sqrt{122}\approx0.09$. With
+$R^2 = 12^2 + 1 = 145$, the bound is $145\cdot122 = 17\,690$ mistakes. The perceptron,
+visiting $10$, then $12$, makes
+$233$ mistakes and returns $w = 2$, $b = -21$, the threshold $10.5$.
+
+Now subtract the mean $11$ from the data: the points become $-1$ and $1$, the threshold is
+$0$, $\Delta = 1$ as before, but
+$\delta_0 = 0$ and $R^2 = 2$. The bound is $2$ mistakes, and the perceptron makes $2$: from
+$\theta_0 = 0$ to $(1, -1)$, then to $(2, 0)$.
+\end{example}
+
+If the data lie far from the origin, centring them can therefore save many updates.
+
+\section{Data that are not separable}\label{perceptron:sec:nonseparable}
+
+If the training set is not linearly separable, the perceptron never stops: after a pass
+without mistake, $\theta$ would satisfy
+$y_i\,\theta^\top\tilde x_i>0$ for all $i$. At each mistake $\theta$ moves by $\norm{\tilde
+x_i}\geq1$, so it does not converge. Does it go to infinity? The
+second step of Novikoff's proof still holds and gives $\norm{\theta_k}\leq\sqrt k\,R$, but
+much more is true.
+
+\begin{theorem}[Block and Levin, 1970; quoted without proof]\label{perceptron:thm:bounded}
+For every finite training set, separable or not, and every $\theta_0$, there is a number $M$
+such that all the vectors produced by the
+perceptron have norm at most $M$, whatever the order of the visits.
+\end{theorem}
+
+The proof is in Block and Levin, \emph{On the boundedness
 of an iterative procedure for solving a system of linear inequalities},
-Proceedings of the AMS 26, 1970). Practical variants keep the best weights
-seen so far (the \emph{pocket} algorithm; Gallant, \emph{Perceptron-based
-learning algorithms}, IEEE Transactions on Neural Networks 1, 1990), or
-average all the iterates or let them vote
-(the \emph{averaged} and the \emph{voted} perceptron; Freund and Schapire,
+Proceedings of the AMS 26, 1970. The result is often called the \emph{perceptron cycling
+theorem}. The name says more than the theorem:
+a bounded sequence need not come back to a value that it has taken before. It does come back
+if the coordinates are rational numbers, which is
+always the case for numbers stored in a computer.
+
+\begin{proposition}[When the perceptron cycles]\label{perceptron:prop:cycle}
+Suppose that the training set is finite and not linearly separable, that the coordinates of
+the $x_i$ are rational, that
+$\theta_0 = 0$, $\alpha = 1$, and that every pass visits the points in the same order. Then
+the sequence of the vectors $\theta$ is periodic from
+some moment on.
+\end{proposition}
+
+\begin{proof}
+Let $N\geq1$ be a common denominator of all the coordinates of the $x_i$. Every $\theta$ is
+a sum of vectors $\pm\tilde x_i$, so $N\theta$ has integer
+coordinates. By \cref{perceptron:thm:bounded}, $\norm{N\theta}\leq NM$, and there are only
+finitely many vectors with integer coordinates in this
+ball. Hence $\theta$ takes finitely many values, and two passes start with the same
+$\theta$. As the order of the visits is fixed, the value of
+$\theta$ at the start of a pass determines everything that follows. So what happens between
+these two passes repeats forever.
+\end{proof}
+
+\begin{example}[A cycle, and a sequence that never repeats]\label{perceptron:ex:cycle}
+\emph{XOR.} Let $(0, 0)$ and $(1, 1)$ be negative, $(0, 1)$ and $(1, 0)$ positive, visited
+in this order; no line separates them
+(\cref{perceptron:exr:4}). The first pass, from $\theta = 0$, ends with $\theta = (1, 1,
+1)$. In the second pass every
+visit is a mistake:
+\[
+  (1, 1, 1)\xrightarrow{-(0,0,1)}(1, 1, 0)\xrightarrow{-(1,1,1)}(0, 0,
+  -1)\xrightarrow{+(0,1,1)}(0, 1, 0)\xrightarrow{+(1,0,1)}(1, 1, 1) .
+\]
+The pass ends where it began, so all the next passes are the same.
+
+\emph{Irrational coordinates.} On the real line let $0$ and $\sqrt2$ be positive and $1$
+negative. They are not separable, since $1$ lies
+between the two positive points. After $c_1$, $c_2$, $c_3$ mistakes on $0$, $1$, $\sqrt2$,
+\[
+  \theta = c_1(0, 1) - c_2(1, 1) + c_3(\sqrt2, 1) = \bigl(-c_2 + c_3\sqrt2,\ c_1 - c_2 + c_3\bigr) .
+\]
+As $\sqrt2$ is irrational, $\theta$ determines $c_2$ and $c_3$, then $c_1$. Since each
+mistake increases one of the counts, no value of $\theta$
+is taken twice: the sequence is bounded and never repeats.
+\end{example}
+
+In practice the algorithm is stopped after a fixed number of passes, and the last $\theta$
+may be a bad one: the last mistake may just have
+spoiled it. Two remedies keep more than the last vector.
+\begin{itemize}[nosep]
+  \item The \emph{pocket} algorithm keeps the best vector found so far, for example the one
+  with the fewest errors on the training set (Gallant, \emph{Perceptron-based
+learning algorithms}, IEEE Transactions on Neural Networks 1, 1990).
+  \item The \emph{voted} perceptron keeps every vector $\theta_k$ with the number $s_k$ of
+  successive visits that it has survived. It predicts the sign
+of $\sum_ks_k\sign(\theta_k^\top\tilde x)$, a weighted vote. The \emph{averaged} perceptron
+predicts the sign of
+$\sum_ks_k\,\theta_k^\top\tilde x$, for which it is enough to store the single vector
+$\sum_ks_k\theta_k$ (Freund and Schapire,
 \emph{Large margin classification using the perceptron algorithm}, Machine
 Learning 37, 1999, who find on handwritten digits that both classify new points better than
-the last iterate, above all after few passes).
+the last vector, above all after few passes).
+\end{itemize}
 
 \section{The dual form and kernels}\label{perceptron:sec:dual}
 
-Starting from $0$, $\theta$ is always a combination of the augmented training points:
+Each update adds a vector $y_i\tilde x_i$ to $\theta$. Instead of storing $\theta$, one can
+count the updates.
+
+\begin{proposition}[Dual form]\label{perceptron:prop:dual}
+Let $\theta_0 = 0$, $\alpha = 1$, and let $c_i$ be the number of mistakes made so far on the
+point $i$. At every moment
 \[
-  \theta = \sum_{i=1}^nc_i\,y_i\,\tilde x_i,\qquad c_i = \text{number of mistakes made on point }i .
+  \theta = \sum_{i=1}^nc_i\,y_i\,\tilde x_i,\qquad
+  \theta^\top\tilde x = \sum_{i=1}^nc_i\,y_i\,\tilde x_i^\top\tilde x\quad\text{for every }x,
 \]
-The score of a new point is then $\theta^\top\tilde x = \sum_ic_iy_i\,\tilde x_i^\top\tilde x$, and the update on point $j$ is
-simply $c_j\leftarrow c_j + 1$. Only inner products between points are used. Replacing
-$\tilde x_i^\top\tilde x$ by a kernel $k(x_i, x) + 1$ (\cref{svm:sec:kernels}) gives the \emph{kernel perceptron},
-whose boundary $\sum_ic_iy_i(k(x_i, x) + 1) = 0$ can be nonlinear in $x$. The proof of Novikoff's theorem uses only
-inner products and norms, so the theorem holds in the
-feature space of the kernel $k + 1$, whatever its dimension, with $R^2 = \max_ik(x_i, x_i) + 1$. In \cref{perceptron:ex:three}, $c = (1, 1, 0, 1, 0, 0)$:
+and an update on the point $j$ is $c_j\leftarrow c_j + 1$.
+\end{proposition}
+
+\begin{proof}
+At the start $\theta = 0$ and all $c_i$ are $0$. An update on the point $j$ adds $y_j\tilde
+x_j$ to $\theta$, which adds $1$ to the coefficient $c_j$ and
+changes no other. The second formula is the inner product of the first one with $\tilde x$.
+\end{proof}
+
+In \cref{perceptron:ex:three} the mistakes are on the points $1$, $2$ and $4$, so $c = (1,
+1, 0, 1, 0, 0)$ and
 $\theta = \tilde x_1 - \tilde x_2 - \tilde x_4 = (2, 1, 1) - (0, -1, 1) - (-1, 1, 1) = (3, 1, -1)$.
+
+In this form the algorithm uses the inputs only through the inner products $\tilde
+x_i^\top\tilde x = x_i^\top x + 1$. This allows the
+following generalization. Map each input $x$ to a vector $\varphi(x)$ of some other space,
+run the perceptron on the points $\varphi(x_i)$, and
+write $k(x, x')$ for the inner product of $\varphi(x)$ and $\varphi(x')$; such a function
+$k$ is a \emph{kernel} (\cref{svm:sec:kernels}).
+Only the numbers $k(x_i, x_j)$ are needed, not the vectors $\varphi(x_i)$: this is the
+\emph{kernel perceptron}.
+\begin{itemize}[nosep]
+  \item Start with $c = (0,\dots,0)$, and visit the points pass after pass.
+  \item When $y_j\sum_ic_iy_i\bigl(k(x_i, x_j) + 1\bigr)\leq0$, a mistake on $x_j$, replace
+  $c_j$ by $c_j + 1$.
+  \item Stop after a pass without mistakes. The score of $x$ is $f(x) =
+  \sum_ic_iy_i\bigl(k(x_i, x) + 1\bigr)$.
+\end{itemize}
+The boundary $f(x) = 0$ is a hyperplane in the space of the $\varphi(x)$, but in general it
+is not a hyperplane in $\R^d$. The proof of Novikoff's theorem uses only
+inner products and norms, so the theorem holds here too, whatever the dimension of the space of the
+$\varphi(x)$: the augmented vectors $(\varphi(x_i), 1)$ have the squared norms $k(x_i, x_i)
++ 1$, so $R^2 = \max_ik(x_i, x_i) + 1$.
+
+\begin{example}[XOR with a quadratic kernel]\label{perceptron:ex:xor}
+Take the four points of XOR in the order of \cref{perceptron:ex:cycle} and $k(x, x') =
+(x^\top x')^2$. The numbers $k(x_i, x_j) + 1$ are the entries of
+\[
+  \begin{bmatrix}1 & 1 & 1 & 1\\ 1 & 5 & 2 & 2\\ 1 & 2 & 2 & 1\\ 1 & 2 & 1 & 2\end{bmatrix}.
+\]
+The first visits give: point 1, sum $0$, a mistake, $c = (1, 0, 0, 0)$; point 2, $y_2\cdot
+c_1y_1\cdot1 = 1>0$, correct; point 3,
+$y_3\cdot c_1y_1\cdot1 = -1$, a mistake, $c = (1, 0, 1, 0)$; and so on. The algorithm stops
+after $17$ mistakes with
+$c = (7, 2, 4, 4)$. As the points $(0, 0)$ and $(1, 1)$ are negative, $(0, 1)$ and $(1, 0)$
+positive, the score of $z = (z_1, z_2)$ is
+\begin{align*}
+  f(z) &= -7\cdot1 - 2\bigl((z_1 + z_2)^2 + 1\bigr) + 4\bigl(z_2^2 + 1\bigr) + 4\bigl(z_1^2
+  + 1\bigr)\\
+  &= 2z_1^2 - 4z_1z_2 + 2z_2^2 - 1 = 2(z_1 - z_2)^2 - 1 .
+\end{align*}
+It is $-1$ at the two negative points and $+1$ at the two positive ones: the four points are
+separated. The boundary in the plane consists of the two
+lines $z_1 - z_2 = \pm1/\sqrt2$ (\cref{perceptron:fig:xor}).
+\end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=6.6cm, axis equal image, xmin=-0.7, xmax=1.8, ymin=-0.7, ymax=1.8,
+  xlabel={$z_1$}, ylabel={$z_2$}, axis lines=middle, xtick={1}, ytick={1},
+  tick label style={font=\scriptsize}, label style={font=\scriptsize}, clip=true, axis on top]
+  \fill[bookpitfall!10] (axis cs:-0.7,-0.7) -- (axis cs:0.00711,-0.7) -- (axis cs:1.8,1.09289) -- (axis cs:1.8,1.8) -- (axis cs:1.09289,1.8) -- (axis cs:-0.7,0.00711) -- cycle;
+  \addplot[very thick, bookaccent, domain=-0.7:1.8, samples=2] {x-0.70711};
+  \addplot[very thick, bookaccent, domain=-0.7:1.8, samples=2] {x+0.70711};
+  \addplot[only marks, mark=*, mark size=2.4pt, bookdef] coordinates {(0,1) (1,0)};
+  \addplot[only marks, mark=square*, mark size=2.4pt, bookpitfall] coordinates {(0,0) (1,1)};
+  \node[font=\scriptsize] at (axis cs:0.5,0.5) {$f<0$};
+  \node[font=\scriptsize] at (axis cs:1.3,-0.4) {$f>0$};
+  \node[font=\scriptsize] at (axis cs:-0.38,1.3) {$f>0$};
+\end{axis}
+\end{tikzpicture}
+\caption{The kernel perceptron on XOR: the positive points (green discs) and the negative ones (red squares) are separated by the curve
+$f = 0$, two parallel lines (blue). The score $f$ is negative in the shaded band between them.}
+\label{perceptron:fig:xor}
+\end{figure}
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
-  \item The perceptron adds $y\tilde x$ to $\theta$ on each mistake; this raises the functional margin
-        of the point by $\norm x^2 + 1$. With $\theta_0 = 0$ the learning rate is irrelevant.
-  \item In the plane, an update rotates the boundary around the intersection $x_0$ of the old boundary
-        with the line $L_x : x^\top z + 1 = 0$; in augmented coordinates $x_0$ is given by $\theta\times\tilde x$. If
+  \item The perceptron adds $y\tilde x$ to $\theta$ on each mistake; this raises the
+  functional margin
+        of the point by $\norm x^2 + 1$ (rate $1$). With $\theta_0 = 0$ the learning rate is
+        irrelevant.
+  \item In the plane, an update rotates the boundary around the intersection $z_0$ of the
+  old boundary
+        with the line $L_x$, the set of the points $z$ with $x^\top z + 1 = 0$; in augmented
+        coordinates $z_0$ is given by $\theta\times\tilde x$. If
         $w$ is parallel to $x$, the boundary is translated instead.
-  \item The rule is stochastic subgradient descent on $\max(0, -y\theta^\top\tilde x)$, a loss without a margin.
-  \item If the augmented points $\tilde x_i$ have norm at most $R$ and are separated with margin $\gamma$ by a unit
+  \item The rule is stochastic subgradient descent on $\max(0, -y\theta^\top\tilde x)$, a
+  loss without a margin.
+  \item If the augmented points $\tilde x_i$ have norm at most $R$ and are separated with
+  margin $\gamma$ by a unit
         vector of $\R^{d+1}$, it makes at most $(R/\gamma)^2$
-        mistakes from $\theta_0 = 0$; on non-separable data it does not converge.
-  \item From $\theta_0 = 0$, $\theta$ is a combination of the vectors $y_i\tilde x_i$ with the mistake counts as coefficients, which
+        mistakes from $\theta_0 = 0$. This $\gamma$ is at most the margin seen in $\R^d$,
+        and much smaller if the
+        hyperplane is far from the origin.
+  \item On non-separable data the perceptron makes mistakes forever and $\theta$ stays
+  bounded; it ends in a cycle if the coordinates are
+        rational and the order of the visits is fixed.
+  \item From $\theta_0 = 0$, $\theta$ is a combination of the vectors $y_i\tilde x_i$ with
+  the mistake counts as coefficients, which
         gives the kernel perceptron.
 \end{itemize}
 \end{chaptersummary}
@@ -302,14 +846,20 @@ $\theta = \tilde x_1 - \tilde x_2 - \tilde x_4 = (2, 1, 1) - (0, -1, 1) - (-1, 1
 \addcontentsline{toc}{section}{Exercises}
 
 \begin{exercise}\label{perceptron:exr:1}
-Let $x = (p, q)\neq(0, 0)$. Show that the line $L_x : px_1 + qx_2 + 1 = 0$ is perpendicular to $x$ and lies at distance
-$1/\norm x$ from the origin, on the opposite side from $x$. For $w_1q - w_2p\neq0$, check the formula for the pivot by
-verifying directly that $x_0$ satisfies both $w^\top x_0 + b = 0$ and $x^\top x_0 + 1 = 0$.
+Let $x = (p, q)\neq(0, 0)$ and $L_x$ the line $pz_1 + qz_2 + 1 = 0$. Without using
+\cref{perceptron:prop:distance}, show that $L_x$ is perpendicular to $x$ and lies at
+distance
+$1/\norm x$ from the origin, on the opposite side from $x$. For $w_1q - w_2p\neq0$, check
+the formula for the pivot by
+verifying directly that $z_0$ satisfies both $w^\top z_0 + b = 0$ and $x^\top z_0 + 1 = 0$.
+\hint{for the distance, apply the Cauchy--Schwarz inequality to $x^\top z = -1$, and find
+the $z$ for which it is an equality.}
 \solutionlink{perceptron:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{perceptron:exr:2}
-For the data of \cref{perceptron:ex:three}, show that $v = (8, 4, -7)/11$ satisfies $y_iv^\top\tilde x_i\geq1$ for all $i$,
+For the data of \cref{perceptron:ex:three}, show that $v = (8, 4, -7)/11$ satisfies
+$y_iv^\top\tilde x_i\geq1$ for all $i$,
 with equality for three points. Deduce that $u = v/\norm v$ separates the augmented points with
 margin at least $1/\norm v\approx0.97$. Finally, check that
 $v = \sum_i\alpha_iy_i\tilde x_i$ with $\alpha_2 = \frac{41}{121}$,
@@ -318,21 +868,28 @@ $\alpha_i = 0$, and deduce that every $z\in\R^3$ with
 $y_iz^\top\tilde x_i\geq1$ for all $i$ has $\norm z\geq\norm v$: no unit vector
 has a margin larger than $1/\norm v$, which is therefore the best $\gamma$ of
 Novikoff's theorem.
-\hint{Compute $v^\top z$ and $\norm v^2$ from the expansion of $v$, then use
+\hint{compute $v^\top z$ and $\norm v^2$ from the expansion of $v$, then use
 the Cauchy--Schwarz inequality.}
 \solutionlink{perceptron:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{perceptron:exr:3}
 Run the perceptron on the data of \cref{perceptron:ex:three} visited in reverse order
-(point 6 first). How many mistakes does it make, and which boundary does it return?
+(point 6 first), from $\theta_0 = 0$. How many mistakes does it make, and which boundary
+does it return?
+\hint{as in \cref{perceptron:ex:three}, write $\theta$ after each mistake and the functional
+margin at each visit.}
 \solutionlink{perceptron:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{perceptron:exr:4}
-Show that the four points of the XOR problem, $(0,0)$ and $(1,1)$ with label $-1$, $(0,1)$ and $(1,0)$
-with label $+1$, are not linearly separable. Show that they become separable with the
-kernel $k(x, x') = (x^\top x')^2$, and give the corresponding feature map.
+Show that the four points of the XOR problem, $(0,0)$ and $(1,1)$ with label $-1$, $(0,1)$
+and $(1,0)$
+with label $+1$, are not linearly separable. Find a map $\varphi:\R^2\to\R^3$ with
+$(x^\top x')^2 = \varphi(x)^\top\varphi(x')$, and show that the images of the four points by
+$\varphi$ are separated by a plane of $\R^3$.
+\hint{for the first question, add the scores of the two points of each class; for $\varphi$,
+expand $(pr + qs)^2$ for $x = (p, q)$ and $x' = (r, s)$.}
 \solutionlink{perceptron:exr:4}
 \end{exercise}
 \end{notechapter}
