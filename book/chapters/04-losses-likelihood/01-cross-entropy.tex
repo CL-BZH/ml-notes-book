@@ -3,11 +3,12 @@
 \chaptersubtitle{One quantity, three names: code length, log-loss, likelihood}
 
 \begin{chapterintro}
-The loss used to train almost every probabilistic classifier, and many
+The loss used to train most probabilistic classifiers, and many
 regression models, goes by three names. Information theory calls it the
 \emph{cross-entropy}: the average code length when data from one distribution
 are encoded with a code built for another. Decision theory calls it the
-\emph{log-loss}. Statistics calls its negative the \emph{log-likelihood}. This
+\emph{log-loss}. Statistics calls its negative, summed over the data, the
+\emph{log-likelihood}. This
 chapter shows that these are one quantity, and what each point of view
 explains. You will learn
 \begin{itemize}[nosep]
@@ -15,11 +16,11 @@ explains. You will learn
         Kullback--Leibler divergence as the cost of using the wrong code;
   \item the empirical distribution, and the exact identity between the average
         negative log-likelihood and a cross-entropy, which makes maximum likelihood
-        the minimization of a KL divergence to the data;
+        the minimization of a KL divergence from the data (for discrete targets);
   \item what changes for continuous variables (differential entropy can be
         negative; the KL divergence does not change);
   \item why the direction of the KL divergence matters: forward KL covers all the
-        modes, reverse KL picks one;
+        modes, reverse KL tends to pick one when they are well separated;
   \item what maximum likelihood guarantees, and what it estimates when the model
         is wrong.
 \end{itemize}
@@ -37,7 +38,10 @@ $p(x)$. Its \emph{entropy} is
   H(p) = -\sum_{x\in\Xs}p(x)\log p(x) = \E\bigl[-\log p(X)\bigr],
 \]
 with the convention $0\log0 = 0$. With $\log_2$ it is measured in \emph{bits},
-with the natural logarithm in \emph{nats}; $1$ nat $= 1/\ln2\approx1.443$ bits.
+with the natural logarithm, written $\log$, in \emph{nats}; $1$ nat $=
+1/\log2\approx1.443$ bits. All the terms are $\geq0$, so $H(p)$ is defined in
+$[0,\infty]$: it is finite when $\Xs$ is finite, and can be $\infty$ when $\Xs$ is
+infinite.
 \end{definition}
 
 The quantity $-\log p(x)$ is the \emph{surprise} of the outcome $x$: zero for a
@@ -49,17 +53,19 @@ $\sum_x2^{-\operatorname{len}(x)}\leq1$ (Shalev-Shwartz and Ben-David,
 \emph{Understanding Machine Learning}, 2014, Lemma~7.6), and conversely any
 lengths satisfying it are those of a code that can be decoded without
 ambiguity (Boucheron, Lugosi and Massart, \emph{Concentration Inequalities},
-2013, Exercise~4.2). Shannon's source coding theorem states
-that the expected length of such a code is at least $H(p)$ bits, and that the
+2013, Exercise~4.2). Suppose that every $p(x)$ is $>0$ and measure $H(p)$ in
+bits. Shannon's source coding theorem states
+that the expected length of such a code is at least $H(p)$, and that the
 lengths $\operatorname{len}(x) = \lceil-\log_2p(x)\rceil$ come within one bit of
 it. Both statements follow from Kraft's inequality.
 \begin{itemize}[nosep]
   \item \emph{Lower bound.} Let $c = \sum_x2^{-\operatorname{len}(x)}\leq1$ and
         $r(x) = 2^{-\operatorname{len}(x)}/c$, a probability distribution. Since
-        $\operatorname{len}(x) = -\log_2r(x) - \log_2c$,
+        $\operatorname{len}(x) = -\log_2r(x) - \log_2c
+        = -\log_2p(x) + \log_2\frac{p(x)}{r(x)} - \log_2c$,
         \[
-          \E[\operatorname{len}(X)] - H(p)
-          = \sum_xp(x)\log_2\frac{p(x)}{r(x)} - \log_2c\geq0 :
+          \E[\operatorname{len}(X)]
+          = H(p) + \sum_xp(x)\log_2\frac{p(x)}{r(x)} - \log_2c\geq H(p) :
         \]
         the sum is $\geq0$ by Gibbs' inequality
         (\cref{bayes-decision-theory:prop:logloss}, whose proof applies to
@@ -71,7 +77,7 @@ it. Both statements follow from Kraft's inequality.
         $\E[\operatorname{len}(X)]<H(p) + 1$.
 \end{itemize}
 Frequent outcomes get short codewords, rare ones long codewords, and
-$-\log_2p(x)$ is the ideal length.
+$-\log_2p(x)$ is the ideal length (which need not be an integer).
 
 \begin{example}[Coins]\label{cross-entropy:ex:coins}
 A fair coin has $H = -2\times\frac12\log_2\frac12 = 1$ bit: one bit per toss cannot be
@@ -99,7 +105,7 @@ $p = u$.
     {-x*ln(x)/ln(2) - (1-x)*ln(1-x)/ln(2)};
   \addplot[only marks, mark=*, mark size=1.5pt, bookexample] coordinates {(0.5,1) (0.99,0.0808)};
   \node[anchor=south, font=\small] at (axis cs:0.5,1) {fair coin};
-  \node[anchor=south east, font=\small] at (axis cs:0.985,0.09) {$p = 0.99$};
+  \node[anchor=east, font=\small] at (axis cs:0.965,0.09) {$p = 0.99$};
 \end{axis}
 \end{tikzpicture}
 \caption{The binary entropy $h(p)$ in bits.}
@@ -112,35 +118,41 @@ Suppose the data come from $p$ but the code is designed for a model $q$, with
 ideal lengths $-\log q(x)$. The average length is then the cross-entropy.
 
 \begin{definition}[Cross-entropy and KL divergence]\label{cross-entropy:def:ce}
-For two distributions $p$ and $q$ on $\Xs$,
+For two distributions $p$ and $q$ on the finite or countable set $\Xs$,
 \begin{gather*}
   H(p, q) = -\sum_xp(x)\log q(x) = \E_{X\sim p}\bigl[-\log q(X)\bigr],\\
   \mathrm{KL}(p\Vert q) = \sum_xp(x)\log\frac{p(x)}{q(x)} = \E_{X\sim p}\Bigl[\log\frac{p(X)}{q(X)}\Bigr].
 \end{gather*}
+Terms with $p(x) = 0$ count as $0$. If $q(x) = 0$ for some $x$ with $p(x)>0$, both
+quantities are $\infty$.
 \end{definition}
 
-Adding and subtracting $\log p(x)$ inside the sum gives the decomposition on which
+Both quantities are in $[0,\infty]$: the terms of $H(p,q)$ are $\geq0$, and for the
+KL divergence this is Gibbs' inequality, recalled below. Adding and subtracting $\log p(x)$ inside the sum gives the decomposition on which
 this whole part of the book rests:
 \begin{equation}\label{cross-entropy:eq:decomposition}
-  H(p, q) = H(p) + \mathrm{KL}(p\Vert q).
+  H(p, q) = H(p) + \mathrm{KL}(p\Vert q)
 \end{equation}
+(both sides may be $\infty$).
 The cross-entropy is the unavoidable cost $H(p)$ plus the extra cost of using the
 wrong code, $\mathrm{KL}(p\Vert q)$. By Gibbs' inequality
 (\cref{bayes-decision-theory:prop:logloss}), $\mathrm{KL}(p\Vert q)\geq0$ with equality iff
 $q = p$. Hence:
 
 \begin{keyidea}[Minimizing a cross-entropy over $q$]
-For fixed $p$, $q\mapsto H(p,q)$ and $q\mapsto\mathrm{KL}(p\Vert q)$ differ by the constant $H(p)$:
+For fixed $p$ with a finite entropy, $q\mapsto H(p,q)$ and $q\mapsto\mathrm{KL}(p\Vert q)$ differ by the constant $H(p)$:
 they have the same minimizers, and the minimum over all distributions is reached
 at $q = p$, where $H(p, p) = H(p)$.
 \end{keyidea}
 
 \begin{pitfall}[KL is not a distance]
-$\mathrm{KL}(p\Vert q)\neq\mathrm{KL}(q\Vert p)$ in general, and the triangle inequality fails. It
-is infinite as soon as $q(x) = 0$ for some $x$ with $p(x)>0$: a code with no codeword
-for an outcome that occurs cannot encode it. For $p = (\frac12,\frac12)$ and $q = (0.9, 0.1)$,
-$\mathrm{KL}(p\Vert q) = \frac12\ln\frac{0.5}{0.9} + \frac12\ln\frac{0.5}{0.1}\approx0.511$ nats while
-$\mathrm{KL}(q\Vert p) = 0.9\ln\frac{0.9}{0.5} + 0.1\ln\frac{0.1}{0.5}\approx0.368$ nats.
+$\mathrm{KL}(p\Vert q)\neq\mathrm{KL}(q\Vert p)$ in general. For $p = (\frac12,\frac12)$ and $q = (0.9, 0.1)$,
+$\mathrm{KL}(p\Vert q) = \frac12\log\frac{0.5}{0.9} + \frac12\log\frac{0.5}{0.1}\approx0.511$ nats while
+$\mathrm{KL}(q\Vert p) = 0.9\log\frac{0.9}{0.5} + 0.1\log\frac{0.1}{0.5}\approx0.368$ nats.
+The triangle inequality fails too: with $r = (0.7, 0.3)$ between $p$ and $q$,
+$\mathrm{KL}(p\Vert r) + \mathrm{KL}(r\Vert q)\approx0.087 + 0.154 = 0.241<0.511$.
+Finally $\mathrm{KL}(p\Vert q)$ is infinite as soon as $q(x) = 0$ for some $x$ with
+$p(x)>0$: a code with no codeword for an outcome that occurs cannot encode it.
 \end{pitfall}
 
 \section{The empirical distribution and maximum likelihood}\label{cross-entropy:sec:mle}
@@ -164,8 +176,10 @@ concentrated on $n$ points (the ``Dirac delta function'' notation
 $\frac1n\sum_i\delta(z - z_i)$ means exactly this; \cref{ch:distributions-densities} explains how
 formulas written with densities are read in such cases). The defining property is the
 second formula: expectations under $\hat p_n$ are sample averages. Every empirical
-risk is an expectation under $\hat p_n$, and by the law of large numbers it tends
-to the corresponding expectation under the true distribution.
+risk is an expectation under $\hat p_n$. For independent observations with the
+same distribution and a \emph{fixed} function $g$ with a finite expectation, the
+law of large numbers says that it tends to the corresponding expectation under
+the true distribution.
 
 Now take a conditional model $Q_\theta(y\mid x)$ and a dataset
 $d_n = \{(x_i,y_i)\}_{i=1}^n$. By \cref{generative-discriminative:sec:likelihood}, the
@@ -200,12 +214,17 @@ have label $y$, then $\hat p_n(x) = n_x/n$, $\hat p_n(y\mid x) = n_{x,y}/n_x$, a
 Apply \cref{cross-entropy:eq:decomposition} to each inner cross-entropy.
 \end{proof}
 
+The theorem says that the three problems have the same solutions, not that there
+is one: \cref{sigmoid-softmax:sec:frequencies} gives a case where the infimum is not
+attained.
+
 For a continuous target, $Q_\theta(\cdot\mid x)$ is a density
 $q_\theta(\cdot\mid x)$ and only
 the first equality survives: $-\frac1n\log\mathcal L(\theta)$ is still the
 empirical average $\E_{(X,Y)\sim\hat p_n}[-\log q_\theta(Y\mid X)]$, but
 $\hat p_n(\cdot\mid x)$ is concentrated on finitely many points and has no
-density, so its KL divergence to $q_\theta(\cdot\mid x)$ is infinite and the
+density, so its KL divergence to $q_\theta(\cdot\mid x)$ is infinite (by the
+definition of the divergence between two such measures) and the
 second line is meaningless. The KL reading then holds at the population
 level only (see the paragraph on guarantees below and
 \cref{cross-entropy:sec:continuous}).
@@ -214,13 +233,13 @@ level only (see the paragraph on guarantees below and
 A binary classifier predicts $Q_\theta(1\mid x_i) = 0.8, 0.3, 0.9$ on three points with labels
 $y = 1, 0, 1$. The probabilities of the observed labels are $0.8$, $1 - 0.3 = 0.7$ and $0.9$, so
 \begin{gather*}
-  \log\mathcal L = \ln0.8 + \ln0.7 + \ln0.9\approx-0.223 - 0.357 - 0.105 = -0.685,\\
+  \log\mathcal L = \log0.8 + \log0.7 + \log0.9\approx-0.223 - 0.357 - 0.105 = -0.685,\\
   -\tfrac13\log\mathcal L\approx0.228\ \text{nats}.
 \end{gather*}
 The three inputs are distinct and each has one label, so every
 $\hat p_n(\cdot\mid x_i)$ is a point mass, its entropy is $0$, and the cross-entropy $0.228$
-is entirely KL divergence: it could be driven to $0$ by predicting the labels with
-certainty.
+is entirely KL divergence: a model flexible enough to predict the labels with
+near certainty makes it as small as we want.
 \end{example}
 
 \begin{example}[Repeated inputs]\label{cross-entropy:ex:repeated}
@@ -228,29 +247,34 @@ Suppose an input $x$ appears $10$ times in the data, with labels $1$, $2$, $3$
 occurring $3$, $2$, $5$ times. The part of the cross-entropy due to $x$ is
 $H\bigl((0.3,0.2,0.5), Q_\theta(\cdot\mid x)\bigr)$, minimized at
 $Q_\theta(\cdot\mid x) = (0.3, 0.2, 0.5)$, where it equals the entropy
-$-0.3\ln0.3 - 0.2\ln0.2 - 0.5\ln0.5\approx1.030$ nats. No model can do better on these
-points: the labels themselves are random given $x$. A model flexible enough to
-fit every input separately therefore reproduces the empirical frequencies,
-which is what an unregularized network with a softmax output does on its
-training set (\cref{sigmoid-softmax:sec:frequencies}).
+$-0.3\log0.3 - 0.2\log0.2 - 0.5\log0.5\approx1.030$ nats. No model can do better on these
+points: the same input came with several labels. A model flexible enough to
+fit every input separately therefore reproduces the empirical frequencies when
+its training loss is minimized without regularization
+(\cref{sigmoid-softmax:sec:frequencies}).
 \end{example}
 
 \begin{intuition}[Two readings of the same number]
-The average negative log-likelihood is an average code length: the number of
-nats needed, on average, to transmit the training labels to someone who knows
+The average negative log-likelihood is an average (ideal) code length: the number of
+nats per label needed, on average, to transmit the training labels to someone who knows
 the inputs and the model. Maximum likelihood looks for the model that compresses
 the labels best.
 \end{intuition}
 
-\paragraph{What maximum likelihood guarantees.} The population version of the
-objective is, by the same computation with $P$ in place of $\hat p_n$,
+\paragraph{What maximum likelihood guarantees.} Let the observations be
+independent with distribution $P$. For a discrete target, the population version
+of the objective is, by the same computation with $P$ in place of $\hat p_n$,
 \[
   \E_{(X,Y)\sim P}\bigl[-\log Q_\theta(Y\mid X)\bigr]
   = \E_X\bigl[H(P(\cdot\mid X))\bigr] + \E_X\bigl[\mathrm{KL}\bigl(P(\cdot\mid X)\,\Vert\,Q_\theta(\cdot\mid X)\bigr)\bigr].
-\] Two cases must be distinguished.
+\]
+(For a target with a density, the same formula holds with the densities and
+the quantities of \cref{cross-entropy:sec:continuous}.) Two cases must be
+distinguished.
 \begin{itemize}[nosep]
   \item \emph{Well-specified model}: $P(\cdot\mid x) = Q_{\theta^*}(\cdot\mid x)$ for some $\theta^*$. Under
-        regularity conditions (identifiability, smoothness, $\theta^*$ interior), the
+        regularity conditions (identifiability, smoothness, $\theta^*$
+        interior, $F(\theta^*)$ below invertible), the
         maximum-likelihood estimator $\hat\theta_n$ is \emph{consistent},
         $\hat\theta_n\to\theta^*$ in probability, and \emph{asymptotically
         normal}, $\sqrt n(\hat\theta_n - \theta^*)\to\mathcal N(0,
@@ -266,24 +290,27 @@ objective is, by the same computation with $P$ in place of $\hat p_n$,
         \emph{Theory of Statistical Inference}, 2022, Theorem~13.1, whose
         assumptions (A3), (A4), (A7), (A8) are the precise regularity
         conditions, and §13.3 for the maximum-likelihood case.
-        The inverse Fisher information is the Cramér--Rao lower bound on
-        the variance of unbiased estimators, so the asymptotic variance
+        The matrix $\frac1nF(\theta^*)^{-1}$ is the Cramér--Rao lower bound on
+        the covariance matrix of the unbiased estimators computed from $n$
+        observations, so the asymptotic covariance matrix
         attains that bound (ibid., end of §13.3). The estimator is also
         \emph{invariant}: the estimate of $g(\theta)$ is $g(\hat\theta_n)$,
         since
         for a one-to-one $g$ the model reparametrized by $g(\theta)$ takes the
         same likelihood values.
   \item \emph{Misspecified model}: no $\theta$ gives $P$. Then $\hat\theta_n$ converges (under
-        similar conditions) to the minimizer of $\E_X[\mathrm{KL}(P(\cdot\mid X)\Vert Q_\theta(\cdot\mid X))]$, the
+        similar conditions, in particular if there is only one) to the minimizer of
+        $\E_X[\mathrm{KL}(P(\cdot\mid X)\Vert Q_\theta(\cdot\mid X))]$, the
         model closest to the truth in this particular divergence (White, \emph{Maximum Likelihood
         Estimation of Misspecified Models}, Econometrica, 1982). The
         guarantee is not ``the right answer'' but ``the best approximation, in
         forward KL''.
 \end{itemize}
-Neural networks are rarely well-specified in this sense and often have
-non-identifiable parameters, so the second reading is the relevant one for
-them; the first explains why maximum likelihood is the default in classical
-statistics.
+Neural networks are rarely well-specified in this sense, and their parameters are
+not identifiable (exchanging two hidden units changes $\theta$ and not
+$Q_\theta$), so for them the second reading is the relevant one, as a statement on the
+distribution $Q_\theta$ and not on $\theta$. The first explains the importance of
+maximum likelihood in classical statistics.
 
 \section{Continuous variables}\label{cross-entropy:sec:continuous}
 
@@ -295,12 +322,13 @@ For a random variable with density $p$, the sums become integrals.
   h(p, q) = -\int p(x)\log q(x)\,dx,\\
   \mathrm{KL}(p\Vert q) = \int p(x)\log\frac{p(x)}{q(x)}\,dx,
 \end{gather*}
-and again $h(p, q) = h(p) + \mathrm{KL}(p\Vert q)$.
+with the same conventions as for sums, $h(p)$ and $h(p,q)$ when the integrals exist.
+If $h(p)$ is finite, again $h(p, q) = h(p) + \mathrm{KL}(p\Vert q)$.
 \end{definition}
 
 The formulas look the same, but the first two quantities behave differently.
 A density has units (probability per unit of $x$), so $\log p(x)$ depends on the
-units of $x$, and so do $h(p)$ and $h(p,q)$. Changing $x$ to $ax$ adds $\log\abs a$ to
+units of $x$, and so do $h(p)$ and $h(p,q)$. Changing $x$ to $ax$, $a\neq0$, adds $\log\abs a$ to
 the differential entropy. The uniform density on $[0, \frac12]$ equals $2$, so its
 differential entropy is $-\log2<0$: differential entropy can be negative, and it is
 not a code length (a real number needs infinitely many bits). The KL divergence,
@@ -330,7 +358,7 @@ across datasets or across rescalings of the target, and it can be negative.
 \end{pitfall}
 
 \begin{example}[Gaussian noise gives the squared error]\label{cross-entropy:ex:gaussian}
-Model $y$ given $x$ as $\mathcal N(f_\theta(x), \sigma^2)$ with fixed $\sigma$. Then
+Model $y$ given $x$ as $\mathcal N(f_\theta(x), \sigma^2)$ with fixed $\sigma>0$. Then
 \[
   -\log q_\theta(y_i\mid x_i) = \frac12\log(2\pi\sigma^2) + \frac{(y_i - f_\theta(x_i))^2}{2\sigma^2},
 \]
@@ -355,8 +383,10 @@ different approximations.
         \emph{mode-covering} (or mean-seeking).
   \item \emph{Reverse KL}, $\E_q[\log q - \log p]$, averages over the model. Wherever $q$ has mass
         and $p$ is small, $-\log p$ is large: $q$ is forced to \emph{avoid} regions without data,
-        even if this means ignoring some of them. It is \emph{mode-seeking}.
+        even if this means ignoring some of the regions where the data live. It is \emph{mode-seeking}.
 \end{itemize}
+These are tendencies, not theorems: the difference is large when the modes of $p$
+are far apart, and small when they overlap.
 
 \begin{example}[Fitting one Gaussian to two bumps]\label{cross-entropy:ex:bimodal}
 Let $p = \frac12\mathcal N(-2, 0.6^2) + \frac12\mathcal N(2, 0.6^2)$ and fit $q = \mathcal N(\mu, s^2)$.
@@ -368,10 +398,12 @@ Let $p = \frac12\mathcal N(-2, 0.6^2) + \frac12\mathcal N(2, 0.6^2)$ and fit $q 
         numerically, $\mathrm{KL}(p\Vert q)\approx0.555$ nats.
   \item \emph{Reverse KL.} Numerical minimization gives $\mu\approx\pm2.00$, $s\approx0.605$: one bump,
         fitted almost exactly. The other is ignored, at a cost of
-        $\mathrm{KL}(q\Vert p)\approx0.692$ nats, close to $\ln2\approx0.693$: on its bump, $q$ is about twice
+        $\mathrm{KL}(q\Vert p)\approx0.692$ nats, close to $\log2\approx0.693$: on its bump, $q$ is about twice
         $p$, because $p$ gives that bump only half of its mass. The symmetric
         solution $\mu = 0$ is a stationary point here (with $s\approx1.79$ and
-        $\mathrm{KL}\approx1.14$), not the minimum.
+        $\mathrm{KL}\approx1.14$), not the minimum. The distance between the bumps
+        matters: with the bumps at $\pm1$ instead of $\pm2$, the minimum of the
+        reverse KL is at $\mu = 0$, $s\approx1.09$, and covers both.
 \end{itemize}
 \Cref{cross-entropy:fig:bimodal} shows both fits.
 \end{example}
@@ -404,29 +436,32 @@ as high as the data density $p$ (solid).}
 
 \begin{pitfall}[Reverse KL to the empirical distribution]
 $\mathrm{KL}(q\Vert\hat p_n)$ is infinite for any $q$ with a density: $q$ puts mass where $\hat p_n$ has
-none. Reverse KL is used only against targets whose density can be evaluated,
-such as an unnormalized posterior in variational inference; data enter through
-forward KL, that is, through the likelihood.
+none. Minimizing the reverse KL needs a target whose density can be evaluated, at
+least up to a constant factor,
+such as an unnormalized posterior in variational inference; a sample enters
+naturally through the forward KL, that is, through the likelihood.
 \end{pitfall}
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
-  \item Entropy $H(p) = \E[-\log p(X)]$ is the minimal average code length; cross-entropy
-        $H(p, q)$ is the length with a code built for $q$, and
+  \item Entropy $H(p) = \E[-\log p(X)]$ is a lower bound on the average code length,
+        reached within one bit; cross-entropy
+        $H(p, q)$ is the ideal length with a code built for $q$, and
         $H(p, q) = H(p) + \mathrm{KL}(p\Vert q)$ with $\mathrm{KL}\geq0$, zero iff $q = p$.
   \item The empirical distribution turns sample averages into expectations. The
         average negative log-likelihood is the cross-entropy between the empirical
         distribution and the model; maximum likelihood minimizes the average KL
-        divergence from the empirical conditional distributions to the model. The
+        divergence from the empirical conditional distributions to the model (discrete target). The
         entropy part is irreducible; it is zero when each input carries a single
         label.
-  \item A well-specified MLE is consistent, asymptotically normal and efficient; a
-        misspecified one converges to the forward-KL projection of the truth on the
-        model.
+  \item Under regularity conditions, the maximum-likelihood estimator of a
+        well-specified model is consistent, asymptotically normal and efficient; that of a
+        misspecified model converges to the minimizer of the forward KL divergence from the
+        truth to the model.
   \item Differential entropy depends on units and can be negative; KL does not and
         cannot.
-  \item Forward KL (maximum likelihood) is mode-covering; reverse KL (variational
-        inference) is mode-seeking.
+  \item Forward KL (maximum likelihood) tends to cover all the modes; reverse KL
+        (variational inference) tends to pick one when they are well separated.
 \end{itemize}
 \end{chaptersummary}
 
@@ -444,15 +479,16 @@ A die has probabilities $p = (\frac12, \frac14, \frac18, \frac1{16}, \frac1{32},
 \end{exercise}
 
 \begin{exercise}\label{cross-entropy:exr:moments}
-Show that for any distribution $p$ on $\R$ with finite variance, the Gaussian
+Show that for any density $p$ on $\R$ with finite variance and finite differential
+entropy, the Gaussian
 $\mathcal N(\mu, s^2)$ minimizing $\mathrm{KL}(p\Vert\mathcal N(\mu, s^2))$ has $\mu = \E_p[X]$ and $s^2 = \Var_p(X)$.
 \solutionlink{cross-entropy:exr:moments}
 \end{exercise}
 
 \begin{exercise}\label{cross-entropy:exr:3}
 Show that the differential entropy of $\mathcal N(\mu, s^2)$ is $\frac12\log(2\pi es^2)$. For which
-$s$ is it negative? What is $\mathrm{KL}\bigl(\mathcal N(\mu_1, s_1^2)\,\Vert\,\mathcal N(\mu_2, s_2^2)\bigr)$, and check
-that it does not change when both distributions are rescaled by the same factor.
+$s$ is it negative? Compute $\mathrm{KL}\bigl(\mathcal N(\mu_1, s_1^2)\,\Vert\,\mathcal N(\mu_2, s_2^2)\bigr)$, and check
+that it does not change when both variables are multiplied by the same factor $a\neq0$.
 \solutionlink{cross-entropy:exr:3}
 \end{exercise}
 

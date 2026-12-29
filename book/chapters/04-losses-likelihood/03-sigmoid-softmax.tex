@@ -3,7 +3,8 @@
 \chaptersubtitle{Logits, the cross-entropy, its gradient and its numerics}
 
 \begin{chapterintro}
-Classifiers end with a sigmoid (two classes) or a softmax (several classes),
+Probabilistic classifiers, neural networks in particular, usually end with a sigmoid
+(two classes) or a softmax (several classes),
 trained with the cross-entropy. This chapter takes that pair apart: where the
 two functions come from, why the logarithm of the loss cancels their
 exponentials, why the resulting gradient is so simple, why the squared error is
@@ -45,7 +46,7 @@ The logit of a probability is its \emph{log-odds}: $\pi = 0.8$ has odds $0.8/0.2
 log-odds $\log4\approx1.39$. A model whose output $z$ is passed through a sigmoid is
 therefore a model of the log-odds, an unbounded quantity that a linear function
 or a network can produce freely. Logistic regression is the case $z = w^\top x + b$: each
-unit of feature $x_j$ multiplies the odds by $e^{w_j}$.
+unit of feature $x_j$ multiplies the odds by $e^{w_j}$, the other features being fixed.
 
 \paragraph{Where the sigmoid comes from.} Let the network produce one number $z$
 and ask that the \emph{unnormalized} log-probability of $y\in\{0, 1\}$ be linear in $y$ and
@@ -74,8 +75,9 @@ $t\gg0$, the loss is nearly zero when the model is confidently right and grows
   \frac{\partial^2\ell}{\partial z^2} = \sigma(z)\bigl(1 - \sigma(z)\bigr)>0:
 \]
 the loss is convex in $z$, and its gradient is the predicted probability minus
-the label --- bounded by $1$ in absolute value and never small when the
-prediction is wrong.
+the label --- at most $1$ in absolute value, and at least $\frac12$ when the
+predicted class is wrong, that is when the true label has a probability at most
+$\frac12$.
 
 \section{Why not the squared error?}\label{sigmoid-softmax:sec:mse}
 
@@ -84,8 +86,8 @@ is the Brier score). Its gradient with respect to $z$ is, by the chain rule,
 \[
   \frac{\partial}{\partial z}(\sigma(z) - y)^2 = 2\bigl(\sigma(z) - y\bigr)\,\sigma(z)\bigl(1 - \sigma(z)\bigr).
 \]
-The extra factor $\sigma(z)(1 - \sigma(z))\leq\frac14$ is the derivative of the sigmoid, and it vanishes
-when $\abs z$ is large, \emph{whether or not the prediction is right}. For $y = 1$ and $z = -5$
+The extra factor $\sigma(z)(1 - \sigma(z))\leq\frac14$ is the derivative of the sigmoid, and it tends to $0$
+when $\abs z\to\infty$, \emph{whether or not the prediction is right}. For $y = 1$ and $z = -5$
 (the model is $99.3\%$ sure of the wrong class), the cross-entropy gradient is
 $\sigma(-5) - 1\approx-0.993$, while the squared-error gradient is
 $2(0.0067 - 1)(0.0067)(0.9933)\approx-0.013$, seventy-five times smaller.
@@ -136,7 +138,7 @@ factor.
 \section{The softmax unit}\label{sigmoid-softmax:sec:softmax}
 
 \begin{definition}[Softmax]
-For logits $z\in\R^K$, the softmax is the probability vector
+For logits $z\in\R^K$, $K\geq2$, the softmax is the probability vector
 \[
   \softmax(z)_k = \frac{e^{z_k}}{\sum_{j=1}^Ke^{z_j}},\qquad k = 1,\dots,K .
 \]
@@ -146,7 +148,8 @@ The same reasoning as for the sigmoid leads to it: take unnormalized
 log-probabilities $\log\tilde P(y = k) = z_k$ and normalize. All entries are in $(0,1)$
 and sum to $1$; the largest logit gets the largest probability, and the name
 comes from the fact that $\softmax(z/T)$ tends to the one-hot vector of the
-$\argmax$ as the \emph{temperature} $T\to0$ (\cref{sigmoid-softmax:exr:6}).
+$\argmax$, when the largest logit is unique, as the \emph{temperature} $T\to0^+$
+(\cref{sigmoid-softmax:exr:6}).
 
 \begin{proposition}[Shift invariance; every positive distribution is a softmax]\label{sigmoid-softmax:prop:shift}
 \begin{enumerate}[nosep]
@@ -286,19 +289,44 @@ Two consequences follow.
         inputs, each $\hat p_n(\cdot\mid x_i)$ is a point mass, and the training cross-entropy can
         approach $0$ only by driving the softmax to one-hot vectors.
   \item \emph{Zero frequencies mean infinite logits.} A one-hot target, or any class never
-        observed with $x$, cannot be reached (\cref{sigmoid-softmax:prop:shift}): the optimal logits
-        diverge, and the loss decreases forever without attaining its infimum. For
-        logistic regression on linearly separable data, the maximum-likelihood
-        estimate does not exist: $\norm w\to\infty$ along the separating direction.
+        observed with $x$, cannot be reached (\cref{sigmoid-softmax:prop:shift}): there are
+        no optimal logits. Along any sequence of logits whose loss tends to its
+        infimum, the differences $z_j - z_k$ between a class $j$ that is
+        observed with $x$ and a class $k$ that is not tend to $\infty$.
 \end{itemize}
-This is why classifiers are trained with weight decay, early stopping or label
-smoothing (\cref{surrogate-losses:sec:beyond}), and why their raw probabilities on the
-training set are overconfident.
+The same happens to logistic regression, a model that is not flexible at all,
+when a hyperplane separates the two classes.
+
+\begin{proposition}[No maximum-likelihood estimate for separable data]
+\label{sigmoid-softmax:prop:separable}
+Let $(x_i,y_i)$, $i = 1,\dots,n$, with $x_i\in\R^d$ and $y_i\in\{0,1\}$, be separated by
+a hyperplane: there are $w_0\in\R^d$ and $b_0\in\R$ with $(2y_i - 1)(w_0^\top x_i + b_0)>0$
+for every $i$. Then the average cross-entropy of logistic regression,
+\[
+  L(w,b) = \frac1n\sum_{i=1}^n\zeta\bigl(-(2y_i - 1)(w^\top x_i + b)\bigr),
+\]
+has the infimum $0$ and no minimizer, and $\norm{(w_k,b_k)}\to\infty$ for every sequence
+with $L(w_k,b_k)\to0$.
+\end{proposition}
+
+\begin{proof}
+$\zeta>0$, so $L(w,b)>0$ for every $(w,b)$. For $t>0$,
+$L(tw_0,tb_0) = \frac1n\sum_i\zeta\bigl(-t(2y_i - 1)(w_0^\top x_i + b_0)\bigr)\to0$ as
+$t\to\infty$, because each argument tends to $-\infty$ and $\zeta(s)\to0$ as
+$s\to-\infty$. Hence the infimum is $0$, and it is not attained. If
+$(w_k,b_k)$ did not tend to infinity in norm, a subsequence would converge to some
+$(w,b)$, and by continuity $L(w,b) = 0$, which is impossible.
+\end{proof}
+
+This is one reason to train classifiers with weight decay, early stopping or label
+smoothing (\cref{surrogate-losses:sec:beyond}). It also explains why a network
+trained until its training loss is very small gives probabilities close to $0$ and $1$
+everywhere, which are often overconfident on new data.
 
 \section{Computing without overflow}\label{sigmoid-softmax:sec:numerics}
 
 In floating point, $e^{z}$ overflows to infinity for $z$ above about $88.7$ in single
-precision ($709.8$ in double), and underflows to $0$ for $z$ below about $-103$ ($-745$).
+precision ($709.8$ in double), and underflows to $0$ for $z$ below about $-104$ ($-745$).
 Logits of a few hundred are not unusual in a badly scaled network, and the naive
 formulas fail: $\softmax(1000, 1001, 1002)$ computes $\infty/\infty$.
 
@@ -318,9 +346,10 @@ which is $e^0 = 1$, so it lies in $[1, K]$.
 
 After the shift, every exponent is $\leq0$, so nothing overflows; the sum is at least
 $1$, so its logarithm is finite. Terms with $z_j - m\ll0$ may underflow to $0$, which is
-harmless: they are negligible in the sum. Computing $\log\softmax$ directly in this
+harmless: they are negligible in the sum, which is at least $1$. Computing $\log\softmax$ directly in this
 form, rather than $\log$ of a computed softmax, also avoids $\log0 = -\infty$ when a
-probability underflows: the log-probability $z_k - \mathrm{LSE}(z)$ stays finite and accurate.
+probability underflows: the log-probability $z_k - \mathrm{LSE}(z)$ stays finite, with an
+error of the order of the rounding errors on the logits.
 
 \begin{example}[Large logits]\label{sigmoid-softmax:ex:large}
 For $z = (1000, 1001, 1002)$, $m = 1002$ and $z - m = (-2, -1, 0)$:
@@ -369,7 +398,10 @@ internally, and so does TensorFlow's
 \texttt{sparse\_softmax\_cross\_entropy\_with\_logits}; \texttt{BCEWithLogitsLoss} does the same with the stable
 softplus. Applying a softmax in the model and then passing its output to such a
 loss applies the softmax twice. The code runs, the loss decreases, but the
-gradients are compressed and the probabilities are wrong.
+gradients are compressed and the probabilities are wrong: as the inputs of the second
+softmax lie in $[0,1]$, the loss cannot go below $\log\bigl(1 + (K-1)/e\bigr)$, that is
+$0.31$ for two classes and $1.46$ for ten, even when every example is classified with
+certainty.
 \end{pitfall}
 
 \begin{chaptersummary}
@@ -385,10 +417,11 @@ gradients are compressed and the probabilities are wrong.
   \item The categorical cross-entropy is $\mathrm{LSE}(z) - z_y$, with gradient $\softmax(z) - e_y$ and
         Hessian $\diag(p) - pp^\top$, the covariance of the one-hot label: convex, flat only
         along $\bbone$.
-  \item Unregularized maximum likelihood drives the softmax to the empirical label
-        frequencies, and the logits to infinity where those are $0$ or $1$.
+  \item In a flexible enough model, unregularized maximum likelihood drives the softmax to the
+        empirical label frequencies, and differences of logits to infinity where a frequency
+        is $0$. Logistic regression has no maximum-likelihood estimate on separable data.
   \item Compute $\mathrm{LSE}$ and $\log\softmax$ after subtracting the largest logit, the softplus in
-        its stable form, and pass logits, not probabilities, to library losses.
+        its stable form, and pass logits, not probabilities, to library losses that expect logits.
 \end{itemize}
 \end{chaptersummary}
 
