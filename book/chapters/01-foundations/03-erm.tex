@@ -15,7 +15,7 @@ chapter studies that principle. You will learn
   \item how the excess risk splits into an approximation error and an
         estimation error, and why the two pull in opposite directions;
   \item why the training error is optimistic, with an exact formula for
-        linear regression;
+        linear regression with fixed inputs;
   \item the bias--variance decomposition and how regularization trades one
         for the other;
   \item why ERM works when the empirical risk converges to the risk
@@ -30,22 +30,28 @@ Hoeffding's inequality (stated below); basic linear algebra for
 \section{The ERM principle}\label{erm:sec:principle}
 
 \begin{definition}[Hypothesis class and ERM]\label{erm:def:erm}
-A \emph{hypothesis class} $\Hs$ is a set of predictors $\Xs\to\Ys$ fixed before
-seeing the data. The \emph{empirical risk minimizer} over $\Hs$ is
+A \emph{hypothesis class} $\Hs$ is a set of predictors $\Xs\to\mathcal A$ fixed before
+seeing the data. An \emph{empirical risk minimizer} over $\Hs$ is any
 \[
   \hat f_n \in \argmin_{f \in \Hs} \ERisk(f),
   \qquad \ERisk(f) = \frac1n\sum_{i=1}^n \ell\bigl(f(X_i), Y_i\bigr).
 \]
 \end{definition}
 
-Most familiar training procedures are instances of ERM.
+A minimizer need not be unique, and need not exist; the results below assume
+that one exists for every sample, and hold for any choice among the
+minimizers. Many familiar training procedures are instances of ERM.
 
 \begin{example}[Least squares and logistic regression]
 \emph{Linear regression}: $\Hs = \{x \mapsto w^\top x + b\}$ with the squared loss;
 ERM is ordinary least squares, minimizing $\frac1n\sum_i (w^\top x_i + b - y_i)^2$.
 
-\emph{Logistic regression}: $\Hs = \{x \mapsto \sigma(w^\top x + b)\}$ with the
-log-loss; ERM is maximum likelihood estimation of $(w,b)$.
+\emph{Logistic regression}: $\Hs = \{x \mapsto \sigma(w^\top x + b)\}$, where the
+output is the predicted probability of class $1$, with the
+log-loss; ERM is maximum likelihood estimation of $(w,b)$. If some hyperplane
+strictly separates the training points of the two classes, no minimizer exists:
+multiplying $(w,b)$ by a growing factor makes the empirical risk tend to $0$,
+a value that it never takes.
 
 \emph{Neural networks}: $\Hs$ is the set of functions computed by a fixed
 architecture as its weights vary; training by gradient descent searches (only
@@ -54,7 +60,7 @@ approximately) for the empirical risk minimizer.
 
 The hypothesis class encodes what we believe about the solution before seeing
 any data --- smoothness, linearity, invariances. It is indispensable: without
-it, ERM fails completely.
+it, ERM can fail completely.
 
 \begin{pitfall}[The memorizer]\label{erm:pit:memorizer}
 Let $X$ be uniform on $[0,1]$, $\Ys=\{0,1\}$, and let $\Hs$ contain \emph{all}
@@ -64,7 +70,7 @@ functions. The predictor
 \]
 has zero training error, so it is an empirical risk minimizer. But a fresh
 input almost surely differs from every training input, so
-$\Risk(\hat f_n) = \Prob(Y \neq 0)$, which may be as large as $1$. The
+$\Risk(\hat f_n) = \Prob(Y \neq 0)$, which is $1$ if $Y$ is always $1$. The
 empirical risk of $\hat f_n$ says nothing about its risk: $\hat f_n$ has been
 tailored to the sample, and \cref{learning-problem:prop:unbiased} does not
 apply to it.
@@ -72,12 +78,13 @@ apply to it.
 
 \section{The risk of a model and the risk of an algorithm}\label{erm:sec:model-vs-algorithm}
 
-A \emph{learning algorithm} is a map $\mathcal A$ from datasets to predictors,
-$\hat f = \mathcal A(D_n)$. Two different quantities measure its quality.
+A \emph{learning algorithm} is a map $\mathrm{Alg}$ from datasets to
+predictors, $\hat f = \mathrm{Alg}(D_n)$. Two different quantities measure its
+quality.
 
 \begin{description}
   \item[Risk of the trained model.] For the observed dataset $d_n$, the model
-        $\hat f_{d_n} = \mathcal A(d_n)$ is a fixed function and
+        $\hat f_{d_n} = \mathrm{Alg}(d_n)$ is a fixed function and
         \[
           \Risk(\hat f_{d_n}) = \E_{(X,Y)\sim P}\bigl[\ell(\hat f_{d_n}(X), Y)\bigr]
         \]
@@ -88,9 +95,10 @@ $\hat f = \mathcal A(D_n)$. Two different quantities measure its quality.
           \E_{D_n}\bigl[\Risk(\hat f_{D_n})\bigr]
           = \E_{D_n,\,(X,Y)}\bigl[\ell(\hat f_{D_n}(X), Y)\bigr]
         \]
-        measures how well the \emph{procedure} $\mathcal A$ does on average
+        measures how well the \emph{procedure} $\mathrm{Alg}$ does on average
         over training sets of size $n$. This is the quantity to compare when
-        choosing between algorithms.
+        two algorithms are judged as procedures, and not through the models
+        that they gave on one dataset.
 \end{description}
 
 \section{Decomposing the excess risk}\label{erm:sec:decomposition}
@@ -100,7 +108,8 @@ Let $f_{\Hs}$ denote the best predictor \emph{in the class},
   f_{\Hs} \in \argmin_{f\in\Hs} \Risk(f)
 \]
 (if the minimum is not attained, replace $\Risk(f_\Hs)$ by $\inf_{f\in\Hs}\Risk(f)$
-below). The gap between the learned model and the Bayes risk splits into two
+below), and assume that $\Risk(\hat f_n)$ and $\Risk(f_\Hs)$ are finite. The gap
+between the risk of the learned model and the Bayes risk splits into two
 terms of very different nature:
 \begin{equation}\label{erm:eq:decomposition}
   \Risk(\hat f_n) - R^*
@@ -110,8 +119,8 @@ terms of very different nature:
 
 \begin{description}
   \item[Approximation error.] The price of searching in $\Hs$ instead of among
-        all functions. It does not depend on the data, only on how well $\Hs$
-        can represent the Bayes predictor. \Cref{bayes-decision-theory:ex:parabola}
+        all functions. It does not depend on the data, only on $P$, on the loss
+        and on $\Hs$. \Cref{bayes-decision-theory:ex:parabola}
         computed one: fitting lines to a parabola costs $\frac4{45}$.
   \item[Estimation error.] The price of knowing $P$ only through $n$ examples:
         ERM finds the model that is best \emph{on the sample}, not the one
@@ -127,10 +136,10 @@ terms of very different nature:
   \draw[thick, bookaccent, fill=bookaccent!8] (-1.4,-0.2) ellipse (2.4cm and 1.4cm);
   \node[bookaccent] at (-2.7,0.75) {$\Hs$};
   \fill (3.4,0.3) circle (2pt) node[right] {$f^*$ (Bayes)};
-  \fill[bookaccent] (0.7,0.1) circle (2pt) node[left] {$f_\Hs$};
+  \fill[bookaccent] (0.985,-0.05) circle (2pt) node[below right] {$f_\Hs$};
   \fill[bookpitfall] (-0.6,-0.7) circle (2pt) node[below] {$\hat f_n$};
-  \draw[<->, thick] (0.85,0.12) -- node[above] {approximation} (3.25,0.3);
-  \draw[<->, thick, bookpitfall] (-0.5,-0.62) -- node[below right] {estimation} (0.6,0.0);
+  \draw[<->, thick] (1.12,-0.03) -- node[above, pos=0.42] {approximation} (3.27,0.28);
+  \draw[<->, thick, bookpitfall] (-0.48,-0.65) -- node[above left=-1pt] {estimation} (0.86,-0.1);
 \end{tikzpicture}
 \caption{The excess risk of the learned model $\hat f_n$ decomposes into the
 distance from $\Hs$ to the Bayes predictor (approximation) and the distance from
@@ -148,10 +157,10 @@ expected risk of the algorithm.
 
 \subsection{The fundamental trade-off}
 
-Enlarging $\Hs$ can only decrease the approximation error, since the best model
+Enlarging $\Hs$ cannot increase the approximation error, since the best model
 in a bigger class is at least as good. But it gives ERM more ways to fit the
 noise of the sample, so it typically increases the estimation error.
-\Cref{erm:fig:tradeoff} shows the resulting picture: the total risk is
+\Cref{erm:fig:tradeoff} shows the resulting classical picture: the total risk is
 U-shaped in the complexity of the class.
 \begin{itemize}
   \item A class that is too small \emph{underfits}: large approximation error,
@@ -159,6 +168,11 @@ U-shaped in the complexity of the class.
   \item A class that is too large \emph{overfits}: small training error, large
         estimation error, large gap between training and test error.
 \end{itemize}
+This picture describes typical behaviour; it is not a theorem. For very large
+models trained until they interpolate the data, the test error has been observed
+to decrease again when the size of the model grows further (``double descent'';
+Belkin, Hsu, Ma and Mandal, \emph{Reconciling modern machine-learning practice
+and the classical bias--variance trade-off}, PNAS~116, 2019).
 
 \begin{figure}[ht]
 \centering
@@ -187,10 +201,10 @@ best class complexity (dotted line) minimizes the total risk.}
 
 \section{The optimism of the training error}\label{erm:sec:optimism}
 
-The training error of the ERM solution is a biased estimate of its risk, and
-the bias always goes the same way.
+On average, the training error of the ERM solution never exceeds its risk.
 
 \begin{proposition}[Training error is optimistic]\label{erm:prop:optimism}
+Let $\hat f_n$ be an empirical risk minimizer over $\Hs$ on an i.i.d.\ sample.
 If $f_\Hs$ exists,
 \[
   \E\bigl[\ERisk(\hat f_n)\bigr] \;\leq\; \Risk(f_\Hs) \;\leq\; \E\bigl[\Risk(\hat f_n)\bigr].
@@ -200,22 +214,26 @@ If $f_\Hs$ exists,
 \begin{proof}
 Since $\hat f_n$ minimizes the empirical risk over $\Hs$ and $f_\Hs\in\Hs$,
 $\ERisk(\hat f_n) \leq \ERisk(f_\Hs)$ for every sample. The predictor
-$f_\Hs$ does not depend on the sample, so by \cref{learning-problem:prop:unbiased}
-$\E[\ERisk(f_\Hs)] = \Risk(f_\Hs)$, which gives the first inequality. The second
+$f_\Hs$ does not depend on the sample, so by linearity of the expectation
+$\E[\ERisk(f_\Hs)] = \Risk(f_\Hs)$, as in \cref{learning-problem:prop:unbiased};
+this gives the first inequality. The second
 holds because $\Risk(\hat f_n) \geq \Risk(f_\Hs)$ for every sample, by definition
 of $f_\Hs$.
 \end{proof}
 
-The expected training error is below the best achievable risk, and the
-expected risk is above it: the training error underestimates the risk of the
-model it produced. For linear regression the gap can be computed exactly.
+The expected training error is at most the best risk achievable in the class,
+and the expected risk is at least this risk: on average, the training error
+underestimates the risk of the model it produced (or is equal to it). For
+linear regression with fixed inputs the gap can be computed exactly.
 
 \begin{example}[Optimism of least squares]\label{erm:ex:ols-optimism}
-Consider a fixed design matrix $\mathbf X \in \R^{n\times p}$ of full rank
-$p$ and responses $y = \mathbf X\beta + \varepsilon$, where the noise vector
-$\varepsilon$ has independent entries with mean $0$ and variance $\sigma^2$. The
+Consider a fixed design matrix $\mathbf X \in \R^{n\times p}$ of rank
+$p\le n$ and responses $y = \mathbf X\beta + \varepsilon$, where the noise vector
+$\varepsilon$ has independent coordinates with mean $0$ and variance $\sigma^2$.
+In this example the matrix $\mathbf X$ and the vector $\beta\in\R^p$ are fixed;
+$y$ and $\varepsilon$ are random vectors with values in $\R^n$. The
 least-squares fit is $\hat y = H y$, with $H = \mathbf X(\mathbf X^\top\mathbf X)^{-1}\mathbf X^\top$
-the orthogonal projection onto the column space of $\mathbf X$; $H$ is
+the matrix of the orthogonal projection onto the column space of $\mathbf X$; $H$ is
 symmetric, idempotent, and $\tr H = \tr\bigl((\mathbf X^\top\mathbf X)^{-1}\mathbf X^\top\mathbf X\bigr) = p$.
 
 \emph{Training error.} Since $(I - H)\mathbf X\beta = 0$, the residual is
@@ -238,21 +256,25 @@ $H^\top H = H$:
 \[
   \E\Bigl[\tfrac1n\norm{y' - \hat y}^2\Bigr] = \tfrac{1}{n}\bigl(n\sigma^2 + \sigma^2 \tr H\bigr) = \sigma^2\Bigl(1 + \frac pn\Bigr).
 \]
-The Bayes risk is $\sigma^2$. The training error is below it by
-$\sigma^2 p/n$ and the true error above it by the same amount: the optimism is
+The smallest possible value of the second error is $\sigma^2$, the variance of
+the noise. On average the training error is below it by
+$\sigma^2 p/n$ and the error on new responses above it by the same amount: the
+optimism is
 $2\sigma^2 p/n$, proportional to the number of parameters and inversely
 proportional to the sample size. With $p = n$ the training error is zero ---
-the model interpolates the data.
+the model interpolates the data. (The new responses are taken at the
+\emph{same} inputs; at new random inputs, the error is another quantity.)
 \end{example}
 
-This is why model performance is always reported on data not used for
-training. A \emph{test set} $\{(x'_j,y'_j)\}_{j=1}^m$ drawn independently of
-the training set gives
+This is why the performance of a model must be reported on data not used for
+training. A \emph{test set} $(X'_1,Y'_1),\dots,(X'_m,Y'_m)$ of i.i.d.\ pairs
+with distribution $P$, independent of the training set, gives
 \[
-  \widehat R_{\mathrm{test}}(\hat f) = \frac1m\sum_{j=1}^m \ell\bigl(\hat f(x'_j), y'_j\bigr),
+  \widehat R_{\mathrm{test}}(\hat f) = \frac1m\sum_{j=1}^m \ell\bigl(\hat f(X'_j), Y'_j\bigr),
 \]
-which, conditionally on the trained model, is an unbiased estimate of
-$\Risk(\hat f)$ with variance $\Var(\ell(\hat f(X),Y))/m$.
+which, conditionally on the training set, is an unbiased estimator of
+$\Risk(\hat f)$ with variance $\Var(\ell(\hat f(X),Y))/m$, the variance being
+that of the loss of the trained model on a fresh pair $(X,Y)$.
 
 \begin{pitfall}[A test set used for selection is no longer a test set]
 If the test set is used to choose among models (or hyperparameters), the
@@ -267,14 +289,14 @@ cross-validation, which reuses the data more efficiently.
 
 For the squared loss the expected excess risk $\E[\Risk(\hat f_{D_n})] -
 R^*$ has a second classical decomposition, which cuts it differently from
-\eqref{erm:eq:decomposition}: the squared bias contains the approximation
-error.
+\eqref{erm:eq:decomposition}.
 Fix an input $x$ and consider the prediction $\hat f_{D_n}(x)$ as a random
 variable over training sets, with mean $\bar f(x) = \E_{D_n}[\hat f_{D_n}(x)]$.
 
 \begin{proposition}[Bias--variance decomposition]\label{erm:prop:bias-variance}
-Let $m(x) = \E[Y \mid X=x]$. For a test input $X$ independent of the training
-set,
+Let $\ell$ be the squared loss and $m(x) = \E[Y \mid X=x]$. For a test pair
+$(X,Y)$ independent of the training set, with $\E[Y^2]<\infty$ and
+$\E\bigl[\hat f_{D_n}(X)^2\bigr]<\infty$,
 \[
   \E_{D_n}\bigl[\Risk(\hat f_{D_n})\bigr]
   = \underbrace{\E\bigl[\Var(Y\mid X)\bigr]}_{\text{noise } = R^*}
@@ -288,14 +310,24 @@ By \eqref{bayes-decision-theory:eq:pythagoras} applied to the fixed function
 $\hat f_{D_n}$, $\Risk(\hat f_{D_n}) = R^* + \E_X[(\hat f_{D_n}(X) - m(X))^2]$.
 Take the expectation over $D_n$ and, for each fixed $x$, decompose
 $\E_{D_n}[(\hat f_{D_n}(x) - m(x))^2]$ as for any random variable $Z$ and constant
-$c$: $\E[(Z - c)^2] = (\E Z - c)^2 + \Var Z$, with $Z = \hat f_{D_n}(x)$ and $c = m(x)$.
+$c$: $\E[(Z - c)^2] = (\E[Z] - c)^2 + \Var(Z)$, with $Z = \hat f_{D_n}(x)$ and $c = m(x)$.
+Averaging the result over $x = X$ gives the squared bias and the variance of
+the statement; the order of the two expectations may be exchanged because the
+integrand is non-negative (Tonelli's theorem).
 \end{proof}
 
 The \emph{bias} measures how far the average model is from the truth --- it is
 large for a rigid class (the horizontal line of
 \cref{bayes-decision-theory:ex:parabola} has a large bias). The
 \emph{variance} measures how much the model changes from one training set to
-another --- it is large for flexible classes and small samples.
+another --- it is typically large for flexible classes and small samples.
+
+The two decompositions of the expected excess risk are not the same. When
+$\Hs$ is a linear space of finite dimension, the mean model $\bar f$ is an
+element of $\Hs$, so the squared bias $\Risk(\bar f) - R^*$ is at least the
+approximation error, and the expected estimation error is the variance plus the
+rest of the squared bias. When averages of elements of $\Hs$ can leave $\Hs$ (decision trees, for
+instance), the squared bias can be smaller than the approximation error.
 
 \subsection{Regularization}
 
@@ -306,8 +338,8 @@ penalty $\Omega(f)$ that discourages complex solutions:
   \qquad \lambda \geq 0 .
 \]
 The strength $\lambda$ moves the solution along the trade-off of
-\cref{erm:fig:tradeoff}: $\lambda = 0$ is plain ERM, and $\lambda \to \infty$
-forces the simplest model.
+\cref{erm:fig:tradeoff}: $\lambda = 0$ is plain ERM, and a very large $\lambda$
+forces a model with a penalty close to the smallest possible one.
 
 \begin{example}[Ridge regression]
 For linear models $f(x) = w^\top x$ with the squared loss and
@@ -319,9 +351,11 @@ $-\frac2n\mathbf X^\top(y - \mathbf Xw) + 2\lambda w$ to zero gives
   \hat w_\lambda = \bigl(\mathbf X^\top\mathbf X + n\lambda I\bigr)^{-1}\mathbf X^\top y .
 \]
 The added $n\lambda I$ makes the matrix invertible even with collinear
-features, and shrinks the coefficients towards zero: the estimate is biased,
-but its variance is smaller. With $\Omega(w) = \norm{w}_1$ (the \emph{lasso})
-some coefficients become exactly zero, which also performs variable selection.
+features, and shrinks the vector of coefficients towards zero: the estimator is
+in general biased, but its variance is smaller than that of least squares
+($\lambda = 0$). With $\Omega(w) = \norm{w}_1$ (the \emph{lasso})
+some coefficients can become exactly zero, all of them when $\lambda$ is large
+enough: the lasso also performs variable selection.
 \end{example}
 
 In practice $\lambda$ (like the choice of $\Hs$) is a \emph{hyperparameter},
@@ -339,7 +373,7 @@ $\Risk(\hat f_n) \to \Risk(f_\Hs)$ in probability as $n\to\infty$.
 The law of large numbers does not settle the question. It gives
 $\ERisk(f) \to \Risk(f)$ for each \emph{fixed} $f$, but $\hat f_n$ is not fixed:
 it is chosen after seeing the sample, precisely because its empirical risk is
-small (recall the memorizer of \cref{erm:sec:principle}). What we need is that the empirical risk be
+small (recall the memorizer of \cref{erm:sec:principle}). It is enough that the empirical risk be
 close to the risk \emph{simultaneously for all} $f \in \Hs$; then it cannot
 mislead ERM about any model, including the one it selects.
 
@@ -368,8 +402,9 @@ $\Risk(f_\Hs)$.
 If $\sup_{f\in\Hs}\abs{\ERisk(f) - \Risk(f)} \to 0$ in probability, ERM is
 consistent. Proving such \emph{uniform convergence}, with explicit rates, is
 the main business of statistical learning theory. Whether it holds depends on
-the ``size'' of $\Hs$: it fails for the class of all functions (the
-memorizer) and holds for classes of finite VC dimension
+the ``size'' of $\Hs$: it fails for the class of all functions
+$[0,1]\to\{0,1\}$ when $X$ is uniform (the memorizer), and it holds for classes
+of binary classifiers of finite VC dimension with the 0--1 loss
 (\cref{ch:symmetrization-lemma}).
 \end{keyidea}
 
@@ -420,15 +455,17 @@ form, set $2\abs{\Hs}e^{-2n\epsilon^2} = \delta$, solve for $\epsilon$, and appl
 
 \begin{example}[Reading the bound]
 With $\abs{\Hs} = 1000$ models, $n = 10\,000$ examples and $\delta = 0.05$,
-$\sqrt{\log(40\,000)/20\,000}\approx 0.023$: with probability $95\%$ the ERM
-solution is within $0.046$ of the best model of the class. The size of the
+$\sqrt{\log(40\,000)/20\,000}\approx 0.023$: with probability at least $95\%$ the
+risk of the ERM solution exceeds that of the best model of the class by at most
+$0.046$. The size of the
 class enters only through $\log\abs{\Hs}$, so a million models instead of a
-thousand would merely double the logarithm.
+thousand merely double $\log\abs\Hs$.
 \end{example}
 
 Most classes of interest --- linear classifiers, neural networks --- are
 infinite, and the union bound over $\abs{\Hs}$ terms is useless. The remedy,
-developed in \cref{ch:symmetrization-lemma}, is to notice that on a finite
+developed for binary classification in \cref{ch:symmetrization-lemma}, is to
+notice that on a finite
 sample an infinite class behaves like a finite one: only the \emph{patterns}
 of predictions it can produce on the sample matter.
 
@@ -439,11 +476,12 @@ of predictions it can produce on the sample matter.
   \item The excess risk $\Risk(\hat f_n) - R^*$ is the sum of an estimation
         error (finite sample) and an approximation error (restricted class);
         richer classes trade the second for the first.
-  \item The training error of the ERM solution is optimistic; for least
-        squares the optimism is exactly $2\sigma^2p/n$. Risk is estimated on
-        independent test data.
+  \item The training error of the ERM solution is optimistic on average; for
+        least squares with fixed inputs the optimism is exactly
+        $2\sigma^2p/n$. Risk is estimated on independent test data.
   \item For the squared loss, the expected risk is noise $+$ bias$^2$ $+$
-        variance; regularization reduces variance at the cost of bias.
+        variance; regularization typically reduces the variance at the cost of
+        a larger bias.
   \item The estimation error is at most twice the uniform deviation
         $\sup_f\abs{\ERisk(f) - \Risk(f)}$; for a finite class Hoeffding's
         inequality and the union bound give a rate
@@ -462,14 +500,14 @@ estimation error necessarily non-decreasing? Give an example or an argument.
 \end{exercise}
 
 \begin{exercise}\label{erm:exr:2}
-In \cref{erm:ex:ols-optimism}, show that $\frac{1}{n-p}\norm{y-\hat y}^2$ is an
+In \cref{erm:ex:ols-optimism} with $p<n$, show that $\frac{1}{n-p}\norm{y-\hat y}^2$ is an
 unbiased estimator of $\sigma^2$. Why does one divide by $n-p$ rather than $n$?
 \solutionlink{erm:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{erm:exr:3}
 Let $\hat f(x) = \frac1n\sum_i Y_i$ be the constant predictor equal to the
-sample mean, with $\Var(Y) = v$. Compute its bias and variance at any $x$ and
+sample mean, with $\Var(Y) = v < \infty$. Compute its bias and variance at any $x$ and
 its expected risk under the squared loss.
 \hint{$\Risk(c) = \Var(Y) + (c - \E Y)^2$ for a constant $c$.}
 \solutionlink{erm:exr:3}
