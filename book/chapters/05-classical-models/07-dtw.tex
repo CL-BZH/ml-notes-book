@@ -22,8 +22,8 @@ log-sum-exp.}
 
 \section{Alignments}\label{dtw:sec:alignment}
 
-Let $x = (x_1,\dots,x_n)$ and $y = (y_1,\dots,y_m)$ be sequences of vectors in $\R^d$ (the lengths may differ),
-and $c(a, b) = \norm{a - b}^q$ a local cost, usually with $q = 2$.
+Let $x = (x_1,\dots,x_n)$ and $y = (y_1,\dots,y_m)$ be sequences of vectors in $\R^d$ (the lengths $n, m\geq1$ may differ),
+and $c(a, b) = \norm{a - b}^q$ a local cost with $q\geq1$, usually $q = 2$.
 
 \begin{definition}[Alignment path]
 An \emph{alignment path} is a sequence of index pairs $\pi = ((i_1, j_1),\dots,(i_K, j_K))$ such that
@@ -39,13 +39,14 @@ The \emph{DTW cost} is the smallest total cost over all paths, and the DTW dista
 
 The conditions say that time runs forward in both sequences, no sample is skipped,
 and a sample may be repeated (matched with several consecutive samples of the other
-sequence) to absorb a difference of speed. The number of paths grows exponentially
-with $n$ and $m$, but the cost is additive along the path, so the minimum satisfies a
+sequence) to absorb a difference of speed. There is always a path (for example, let $x$ advance to its end, then $y$), and there are finitely
+many of them, so the minimum exists. When $n$ and $m$ grow together the number of paths grows exponentially
+(\cref{dtw:exr:1}), but the cost is additive along the path, so the minimum satisfies a
 recursion.
 
 \begin{proposition}[DTW recursion]\label{dtw:prop:recursion}
-Let $D(i, j)$ be the minimal cost of a path from $(1, 1)$ to $(i, j)$. With $D(0, 0) = 0$ and $D(i, 0) = D(0, j) = +\infty$
-otherwise,
+For $1\leq i\leq n$ and $1\leq j\leq m$, let $D(i, j)$ be the minimal cost of a path from $(1, 1)$ to $(i, j)$. With $D(0, 0) = 0$ and $D(i, 0) = D(0, j) = +\infty$
+for $i, j\geq1$,
 \[
   D(i, j) = c(x_i, y_j) + \min\bigl(D(i - 1, j),\ D(i, j - 1),\ D(i - 1, j - 1)\bigr),
 \]
@@ -53,9 +54,11 @@ and $\mathrm{DTW}_q(x, y)^q = D(n, m)$.
 \end{proposition}
 
 \begin{proof}
-The last step of an optimal path to $(i, j)$ comes from one of the three predecessors, and the
-part of the path before it is optimal for that predecessor (otherwise replacing it would
-lower the total). The infinite borders forbid paths that do not start at $(1, 1)$.
+At $(1, 1)$ the formula gives $c(x_1, y_1) + \min(+\infty, +\infty, 0)$, the cost of the only path. For $(i, j)\neq(1, 1)$,
+the last step of an optimal path to $(i, j)$ comes from one of the three predecessors that lie in the table, and the
+part of the path before this step costs at least the value of $D$ at this predecessor; so $D(i, j)$ is at least the
+right-hand side. Conversely, an optimal path to any of these predecessors, followed by $(i, j)$, is a path to $(i, j)$; so
+$D(i, j)$ is at most the right-hand side. The predecessors outside the table have the value $+\infty$ and do not count.
 \end{proof}
 
 The table $D$ is filled row by row in $O(nm)$ time; an optimal path is
@@ -171,14 +174,15 @@ too much, and unconstrained paths may also produce pathological alignments (one
 sample matched with half of the other sequence). The \emph{Sakoe--Chiba band}
 (Sakoe and Chiba, \emph{Dynamic programming algorithm optimization for spoken
 word recognition}, IEEE Transactions on Acoustics, Speech and Signal
-Processing 26, 1978) restricts paths to $\abs{i - j}\leq w$ (for sequences of
-equal length), which reduces the cost to $O(nw)$ and limits how far one
-sequence may run ahead; the \emph{Itakura parallelogram} (Itakura,
+Processing 26, 1978) restricts paths to $\abs{i - j}\leq w$ with $w\geq1$ (for sequences of
+equal length; for different lengths a path exists only if $w\geq\abs{n - m}$), which reduces the time to $O(nw)$ and limits how far one
+sequence may run ahead. The minimum over fewer paths can only be larger, so the constrained cost is an upper bound of
+the DTW cost. Another constraint, the \emph{Itakura parallelogram} (Itakura,
 \emph{Minimum prediction residual principle applied to speech recognition},
 same journal 23, 1975) limits the local slope instead. Lower bounds such as
 LB\_Keogh (Keogh and Ratanamahatana, \emph{Exact indexing of dynamic time
-warping}, Knowledge and Information Systems 7, 2005), cheap to compute, let a
-nearest-neighbour search discard most candidates without computing their
+warping}, Knowledge and Information Systems 7, 2005), which bounds the DTW constrained by a band, are cheap to compute and let a
+nearest-neighbour search discard many candidates without computing their
 DTW.
 
 \begin{pitfall}[DTW is not a metric]
@@ -193,8 +197,8 @@ triangle inequality
 
 \section{Soft-DTW}\label{dtw:sec:soft}
 
-The DTW cost is a minimum over paths, hence piecewise smooth and not differentiable
-where two paths tie. To use it as a loss (to train a network to output sequences, or to
+With $q = 2$ the DTW cost is a minimum of finitely many smooth functions of $x$ and $y$, one per path. In general it is not differentiable
+where two optimal paths tie. To use it as a loss (to train a network to output sequences, or to
 average sequences), Cuturi and Blondel (\emph{Soft-DTW: a Differentiable Loss Function for
 Time-Series}, ICML, 2017) replace the minimum by a smooth one.
 
@@ -217,13 +221,14 @@ the soft recursion, $\mathrm{sDTW}_\gamma(x, y) = D_\gamma(n, m)$ for its last
 entry, and $\mathrm{cost}(\pi) = \sum_{(i,j)\in\pi}c(x_i, y_j)$.
 
 \begin{proposition}[Soft-DTW as a sum over paths]\label{dtw:prop:soft}
+For every $\gamma>0$,
 \[
   \mathrm{sDTW}_\gamma(x, y)
   = -\gamma\log\sum_\pi\exp\Bigl(-\frac{\mathrm{cost}(\pi)}\gamma\Bigr),
 \]
 the sum being over all alignment paths: a soft minimum over \emph{all} paths.
 Its partial derivative with respect to the entry $C_{ij} = c(x_i, y_j)$ of the
-cost matrix is
+cost matrix, the entries being taken as independent variables, is
 \[
   \frac{\partial\,\mathrm{sDTW}_\gamma}{\partial C_{ij}}
   = \frac{\sum_{\pi\ni(i,j)}e^{-\mathrm{cost}(\pi)/\gamma}}
@@ -260,8 +265,9 @@ ratio stated.
 The recursion still takes $O(nm)$ time, and so does the gradient: the matrix
 $E_{ij} = P_\gamma((i, j)\in\pi)$, the \emph{expected alignment matrix}, is
 computed by a backward recursion over the table (Cuturi and Blondel, cited
-above). As $\gamma\to0$ it concentrates on the optimal
-path; for larger $\gamma$ it spreads over near-optimal ones.
+above). The gradient in $x$ and $y$ follows by the chain rule, when $c$ is differentiable ($q = 2$). As $\gamma\to0$, $P_\gamma$ concentrates on the optimal
+path (with equal probabilities if there are several); for larger $\gamma$ it spreads over near-optimal ones, and as $\gamma\to\infty$ it
+becomes uniform over all paths.
 
 \begin{pitfall}[Soft-DTW of a sequence with itself]
 $\mathrm{sDTW}_\gamma(x, x)$ is not $0$: it is negative as soon as $n\geq2$. In
@@ -289,7 +295,7 @@ constraints and barycentres.
         total cost over paths, computed by $D(i, j) = c(x_i, y_j) + \min(D(i - 1, j), D(i, j - 1), D(i - 1, j - 1))$ in $O(nm)$.
   \item Bands and lower bounds make DTW practical on long sequences and large
         collections.
-  \item DTW can vanish between different sequences and violates the triangle inequality.
+  \item DTW can vanish between different sequences and can violate the triangle inequality.
   \item Soft-DTW replaces $\min$ by $-\gamma\log\sum e^{-a/\gamma}$; it is differentiable, and its gradient is the
         expected alignment under a Gibbs distribution over paths. Its divergence version is
         provably zero exactly on identical sequences for suitable costs (conjectured for the
