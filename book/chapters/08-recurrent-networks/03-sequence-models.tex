@@ -17,7 +17,8 @@ differently shifted inputs, produces each of these summaries. You will learn
   \item bidirectional RNNs and the ways of combining their two directions;
   \item autoregressive models: how an RNN on the \emph{shifted} sequence defines a normalized
         probability distribution over sequences, how it is trained and how it generates;
-  \item why a model that sees the element it predicts is not a probability model.
+  \item why the product of conditionals that see the element they predict is in general not a
+        probability distribution.
 \end{itemize}
 \prerequisites{\cref{ch:rnn-bptt,ch:gated-rnn}; the chain rule of probability and maximum
 likelihood (\cref{ch:cross-entropy}).}
@@ -146,8 +147,8 @@ own weights, over the same sequence, and combines their states at each position:
   \overleftarrow h_t = F_{\leftarrow}(\overleftarrow h_{t+1}, x_t),\qquad
   s_t = \mathrm{combine}(\overrightarrow h_t, \overleftarrow h_t) .
 \]
-By \cref{sequence-models:prop:summaries}, $s_t$ is a function of the whole sequence $x_{1:T}$, with an emphasis on the
-neighbourhood of $t$. Common combinations are the concatenation $s_t = (\overrightarrow h_t, \overleftarrow h_t)\in\R^{2m}$ (the PyTorch
+By \cref{sequence-models:prop:summaries}, $s_t$ is a function of the whole sequence $x_{1:T}$, in practice often with an emphasis on the
+neighbourhood of $t$ (\cref{rnn-bptt:sec:vanishing}). Common combinations are the concatenation $s_t = (\overrightarrow h_t, \overleftarrow h_t)\in\R^{2m}$ (the PyTorch
 default), the sum, a weighted sum $\alpha\overrightarrow h_t + (1 - \alpha)\overleftarrow h_t$, and a linear map of the concatenation;
 the \texttt{DKF\_Bidirectional\_RNN} module of the DKF repository offers these four options.
 
@@ -179,11 +180,11 @@ of $x_{t:T}$).}
 \label{sequence-models:fig:birnn}
 \end{figure}
 
-A bidirectional RNN is the right tool whenever the whole sequence is available before any
+A bidirectional RNN is a natural choice whenever the whole sequence is available before any
 output is needed: tagging the words of a sentence (\cref{ch:hmm-viterbi,ch:crf} treat the
 same task with structured models), speech recognition on recorded audio, or inferring the
 hidden states of a recorded trajectory, as in \cref{ch:deep-kalman-filters}. It cannot be used to
-predict the future, nor, as the next section shows, to define a probability distribution
+predict the future, nor, as the next section shows, to give the factors $p(x_t\mid\cdot)$ of a probability distribution
 over sequences.
 
 \section{Autoregressive sequence models}\label{sequence-models:sec:autoregressive}
@@ -194,7 +195,8 @@ over sequences.
 \]
 with $x_{<t} = x_{1:t-1}$ ($x_{<1}$ is empty). A model of the sequence is therefore a model of each conditional: a
 \emph{density that depends on the past}. The difficulty is that the conditioning set grows
-with $t$. An RNN solves it: a forward state summarizes the past in a vector of fixed size.
+with $t$. An RNN avoids it at the price of a restriction: the model uses the past only through the forward state, a
+vector of fixed size.
 
 \paragraph{The shifted input.} To predict $x_t$, the state must have seen $x_{<t}$ and \emph{not} $x_t$. The
 forward state $h_t$ has seen $x_{1:t}$, one element too many. The model therefore runs the RNN on the
@@ -224,8 +226,8 @@ of $T$; by induction the total is $1$. For densities the sums are integrals of n
 functions, which can be taken in this order (Tonelli's theorem).
 \end{proof}
 
-The proof uses one property of each factor: it is a distribution over $x_t$ \emph{that does not depend on
-$x_t$}. The shifted input is what guarantees it.
+The proof uses one property of each factor: it is a distribution over $x_t$ whose parameters \emph{do not depend on
+$x_t$}, nor on later elements. The shifted input is what guarantees it.
 
 \begin{figure}[ht]
 \centering
@@ -267,10 +269,12 @@ the next input, draw $x_2$, and so on: ancestral sampling, one element at a time
 the continuation of an observed sequence, run the RNN on the observed part, then continue
 in the same way. At generation time the model is conditioned on its own samples, which can
 drift away from the data it was trained on; the mismatch between training on observed
-prefixes and generating from sampled ones is called \emph{exposure bias}, and
-\emph{scheduled sampling} reduces it by progressively replacing observed inputs with the
-model's own predictions during training (Bengio et al., \emph{Scheduled Sampling for Sequence
-Prediction with Recurrent Neural Networks}, 2015).
+prefixes and generating from sampled ones is called \emph{exposure bias}.
+\emph{Scheduled sampling} is meant to reduce it: during training each input is the observed element with a
+probability that decreases as the training goes on, and otherwise the
+model's own prediction (Bengio et al., \emph{Scheduled Sampling for Sequence
+Prediction with Recurrent Neural Networks}, 2015). The minimized loss is then no longer the
+negative log-likelihood above, and the authors do not backpropagate through the choice of the sampled inputs.
 
 \begin{example}[A binary autoregressive RNN]\label{sequence-models:ex:binary}
 Let $x_t\in\{0, 1\}$, $T = 3$, start symbol $x_0 = 0$, a scalar state $h_t = \tanh(0.5\,h_{t-1} + 2x_t)$ with $h_{-1} = 0$ (so $h_0 = 0$), and
@@ -291,17 +295,19 @@ so $p(1, 0, 1) = 0.2689\times0.1310\times0.5851 = 0.0206$ and $-\log p = 3.8818$
   \end{array}
 \]
 which sum to $1$, as \cref{sequence-models:prop:normalized} requires. The model has learned (or rather, its
-weights encode) that a $1$ makes another $1$ likely: $p(111)$ is ten times $p(101)$.
+weights encode) that a $1$ makes another $1$ likely: $p(111)$ is about ten times $p(101)$.
 \end{example}
 
 \begin{pitfall}[A model that sees what it predicts]
 Run the same RNN on the \emph{unshifted} sequence and use $\sigma(3h_t - 1)$, where $h_t$ has seen $x_t$, as
 ``$p(x_t = 1\mid\cdot)$''. The product of these factors is no longer a probability distribution over
-sequences: in the example above the eight products sum to $3.18$. Such a model can make
-its training loss arbitrarily small by learning to copy its input, and it cannot generate,
+sequences: in the example above the eight products sum to $3.18$. Such a model can bring
+its training loss as close to $0$ as we like by learning to copy its input, and it cannot generate,
 since it needs $x_t$ to predict $x_t$. The same holds for a bidirectional RNN, whose state at $t$ has seen
-the whole sequence. A sequence model is a probability model only if each conditional
-ignores the element it predicts and everything after it.
+the whole sequence. The product of the factors is guaranteed to be a probability distribution, for all
+values of the parameters, when there is an order of the elements in which each factor uses only the elements
+that come before the one it predicts. Here it is the order of time; the reverse order, with a backward RNN on the
+sequence shifted the other way, works as well.
 \end{pitfall}
 
 \section{Which summary for which conditional}\label{sequence-models:sec:which}
@@ -336,7 +342,7 @@ future, and its autoregressive variant adds a summary of the strict past to the 
         and parametrizes $p_\theta(x_t\mid x_{<t})$; the product of these conditionals is normalized for any
         parameters. It is trained with teacher forcing and generates by feeding its samples
         back.
-  \item A conditional that sees the element it predicts does not define a distribution over
+  \item Conditionals that see the element they predict do not, in general, define a distribution over
         sequences.
 \end{itemize}
 \end{chaptersummary}
