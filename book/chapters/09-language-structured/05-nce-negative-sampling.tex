@@ -8,7 +8,7 @@ pair. Noise-contrastive estimation (NCE) avoids it by turning density estimation
 classification: tell the observed context word apart from $k$ words drawn from a known noise
 distribution. Negative sampling, the variant used by word2vec, simplifies NCE further, and
 in doing so changes what is learned: not the conditional probabilities, but a shifted
-pointwise mutual information. This chapter derives both optima, gives the gradients with
+pointwise mutual information (PMI), the logarithm of the ratio between the probability of a pair and the probability it would have if its two words were independent. This chapter derives both optima, gives the gradients with
 their correct signs, and explains the choice of the noise distribution. You will learn
 \begin{itemize}[nosep]
   \item the NCE objective, and why its optimum is the normalized log-probability, without any
@@ -26,28 +26,29 @@ their correct signs, and explains the choice of the noise distribution. You will
 In skip-gram (\cref{word-embeddings:sec:word2vec}), the score of a context word $c$ for the centre word $w$ is
 $s(c) = u_c^\top v_w$, and the model is $p(c\mid w) = e^{s(c)}/Z(w)$ with $Z(w) = \sum_{c'}e^{s(c')}$. The score costs $O(d)$, the normalizer
 $O(dV)$. Hierarchical softmax (\cref{ch:hierarchical-softmax}) restructures the model so that no
-normalizer is needed. NCE keeps the scores and changes the \emph{estimation method}.
+normalizer is needed. NCE keeps the scores and changes the \emph{estimation method}: instead of asking ``which of the $V$ words is it?'', it asks ``does this word come from the data or from a random generator?'', a question with two answers.
 
 Fix a centre word $w$ and drop it from the notation. Write $P_d(c)$ for the true distribution of its
-context words, and let $P_n$ be a \emph{noise distribution} that we can sample from and evaluate, for
-instance the unigram distribution of words.
+context words (the index $d$ is for ``data''), which we do not know, but of which the corpus contains samples. Let $P_n$ be a \emph{noise distribution}, that is a distribution on the vocabulary that we choose, that we can sample from, and whose values we can compute; for
+instance the unigram distribution, which gives to each word its relative frequency in the corpus.
 
 \section{Noise-contrastive estimation}\label{nce-negative-sampling:sec:nce}
 
 Generate labelled data: each observed context word is a positive example ($D = 1$), and with it $k$
 words drawn independently from $P_n$ are negative examples ($D = 0$). The same word can occur with both labels, so the label
-is random given the word. In this mixture, a word $c$ comes from the data with
-probability
+is random given the word. Pick one of the $k + 1$ examples at random: it is a positive one with the probability $\Prob(D = 1) = \frac1{k+1}$, and a negative one with the probability $\frac k{k+1}$. If the word that we see is $c$, what is the probability that it comes from the data? By Bayes' rule,
 \[
-  \Prob(D = 1\mid c) = \frac{P_d(c)}{P_d(c) + kP_n(c)} = \sigma\Bigl(\log\frac{P_d(c)}{kP_n(c)}\Bigr),
+  \Prob(D = 1\mid c) = \frac{\frac1{k+1}P_d(c)}{\frac1{k+1}P_d(c) + \frac k{k+1}P_n(c)} = \frac{P_d(c)}{P_d(c) + kP_n(c)} = \sigma\Bigl(\log\frac{P_d(c)}{kP_n(c)}\Bigr),
 \]
-by Bayes' rule with prior odds $1 : k$. NCE (Gutmann and Hyvärinen, \emph{Noise-Contrastive
+where $\sigma(s) = 1/(1 + e^{-s})$ is the logistic sigmoid; the last equality is $\frac a{a + b} = \frac1{1 + b/a} = \sigma(\log\frac ab)$. For example, with $P_d(c) = 0.02$, $P_n(c) = 0.001$ and $k = 5$, the probability is $0.02/(0.02 + 0.005) = 0.8$.
+
+So the best classifier contains the unknown $P_d$, and if we learn the classifier, we learn $P_d$. NCE (Gutmann and Hyvärinen, \emph{Noise-Contrastive
 Estimation: A New Estimation Principle for Unnormalized Statistical Models}, 2010) fits a
 logistic regression of the same form, with the model's score in place of $\log P_d$:
 \[
   \Prob_\theta(D = 1\mid c) = \sigma\bigl(\Delta(c)\bigr),\qquad\Delta(c) = s(c) - \log\bigl(kP_n(c)\bigr),
 \]
-and maximizes the expected log-likelihood of the labels,
+and maximizes the expected log-likelihood of the labels of one positive example and its $k$ negative ones,
 \[
   J_{\mathrm{NCE}}(s) = \E_{c\sim P_d}\bigl[\log\sigma(\Delta(c))\bigr] + k\,\E_{c\sim P_n}\bigl[\log\sigma(-\Delta(c))\bigr] .
 \]
@@ -90,15 +91,39 @@ Mnih and Teh (\emph{A Fast and Simple Algorithm for Training Neural Probabilisti
 Models}, 2012) found that fixing all of them to $1$ does not harm the results: the scores are used as they are, and the objective itself pushes
 them towards normalized log-probabilities.
 
-\paragraph{The role of $k$.} Suppose that the scores depend on parameters $\theta$. With $\frac{d}{d\Delta}\log\sigma(\Delta) = 1 - \sigma(\Delta)$ and
-$\frac{d}{d\Delta}\log\sigma(-\Delta) = -\sigma(\Delta)$,
+\paragraph{The role of $k$.} With freely chosen scores the optimum is the same for every $k$. In a real model the scores are functions of parameters, and they cannot take arbitrary values. Then $k$ matters, and a large $k$ brings NCE close to maximum likelihood (Mnih and Teh, 2012).
+
+\begin{proposition}[NCE and maximum likelihood]\label{nce-negative-sampling:prop:k}
+Let the scores $s(c)$ be differentiable functions of parameters $\theta$, and $P_n(c) > 0$ for every $c$. Then
 \[
-  \nabla_\theta J_{\mathrm{NCE}} = \sum_c\Bigl[P_d(c)\bigl(1 - \sigma(\Delta(c))\bigr) - kP_n(c)\,\sigma(\Delta(c))\Bigr]\nabla_\theta s(c),\qquad
-  \sigma(\Delta(c)) = \frac{e^{s(c)}}{e^{s(c)} + kP_n(c)} .
+  \nabla_\theta J_{\mathrm{NCE}} = \sum_c\frac{kP_n(c)}{e^{s(c)} + kP_n(c)}\,\bigl(P_d(c) - e^{s(c)}\bigr)\,\nabla_\theta s(c)
+  \ \xrightarrow[k\to\infty]{}\ \sum_c\bigl(P_d(c) - e^{s(c)}\bigr)\,\nabla_\theta s(c) .
 \]
-As $k\to\infty$, $\sigma(\Delta(c))\to0$ and $kP_n(c)\,\sigma(\Delta(c))\to e^{s(c)}$, so the gradient tends to
-$\sum_c\bigl(P_d(c) - e^{s(c)}\bigr)\nabla_\theta s(c)$. For normalized scores ($\sum_ce^{s(c)} = 1$) this is the gradient of the expected
-log-likelihood of the softmax model: NCE approaches maximum likelihood as $k$ grows (Mnih and Teh, 2012).
+If the scores are normalized at $\theta$, $\sum_ce^{s(c)} = 1$, the limit is the gradient of the expected log-likelihood $\E_{c\sim P_d}[\log p_\theta(c)]$ of the softmax model $p_\theta(c) = e^{s(c)}/\sum_{c'}e^{s(c')}$.
+\end{proposition}
+
+\begin{proof}
+\emph{The gradient.} From $\sigma' = \sigma(1 - \sigma)$ we get $\frac{d}{d\Delta}\log\sigma(\Delta) = 1 - \sigma(\Delta)$ and
+$\frac{d}{d\Delta}\log\sigma(-\Delta) = -\sigma(\Delta)$. The noise term in $\Delta(c) = s(c) - \log(kP_n(c))$ does not depend on $\theta$. Hence
+\[
+  \nabla_\theta J_{\mathrm{NCE}} = \sum_c\Bigl[P_d(c)\bigl(1 - \sigma(\Delta(c))\bigr) - kP_n(c)\,\sigma(\Delta(c))\Bigr]\nabla_\theta s(c) .
+\]
+Since $e^{\Delta(c)} = e^{s(c)}/(kP_n(c))$, we have
+\[
+  \sigma(\Delta(c)) = \frac{e^{s(c)}}{e^{s(c)} + kP_n(c)},\qquad1 - \sigma(\Delta(c)) = \frac{kP_n(c)}{e^{s(c)} + kP_n(c)} ,
+\]
+and the bracket is $\frac{kP_n(c)}{e^{s(c)} + kP_n(c)}\bigl(P_d(c) - e^{s(c)}\bigr)$. The fraction tends to $1$ as $k\to\infty$, and the sum is finite.
+
+\smallskip
+\emph{The softmax model.} Here $\log p_\theta(c) = s(c) - \log\sum_{c'}e^{s(c')}$, so
+\[
+  \nabla_\theta\,\E_{c\sim P_d}[\log p_\theta(c)] = \sum_cP_d(c)\nabla_\theta s(c) - \frac{\sum_{c'}e^{s(c')}\nabla_\theta s(c')}{\sum_{c'}e^{s(c')}}
+  = \sum_c\bigl(P_d(c) - p_\theta(c)\bigr)\nabla_\theta s(c) .
+\]
+If $\sum_{c'}e^{s(c')} = 1$, then $p_\theta(c) = e^{s(c)}$, and this is the limit above.
+\end{proof}
+
+So NCE contains the same differences $P_d(c) - e^{s(c)}$ as maximum likelihood, but each word has a weight between $0$ and $1$, which is small when $kP_n(c)$ is small compared with $e^{s(c)}$. For $P_n(c) = 0.2$ and $e^{s(c)} = 0.4$, for example, the weight is $0.33$ for $k = 1$, $0.83$ for $k = 10$ and $0.98$ for $k = 100$.
 
 \section{Negative sampling}\label{nce-negative-sampling:sec:ns}
 
@@ -111,7 +136,7 @@ negatives $c_1,\dots,c_k\sim P_n$, the objective to maximize is
   J_{\mathrm{NS}} = \log\sigma(u_c^\top v_w) + \sum_{i=1}^k\log\sigma(-u_{c_i}^\top v_w) .
 \]
 It is the log-likelihood of a logistic regression that labels the observed pair $1$ and the
-sampled pairs $0$, with the dot product as logit.
+sampled pairs $0$, with the dot product as logit. The classification task is the same as for NCE. But now the score $s(c)$ must represent the whole log-odds $\log\frac{P_d(c)}{kP_n(c)}$ by itself, the noise term included. So we expect a different optimum.
 
 \begin{proposition}[What negative sampling learns]\label{nce-negative-sampling:prop:ns}
 Let $P_d(c\mid w)$ be the distribution of the context words of $w$, and suppose
@@ -126,8 +151,8 @@ With freely chosen scores $s(c)$, it is maximized exactly when
 \[
   u_c^\top v_w = \log\frac{P_d(c\mid w)}{kP_n(c)}\qquad\text{for every }c .
 \]
-If $P_n$ is the unigram distribution of context words, $P_n(c) = P(c)$, this is $\operatorname{PMI}(w, c) - \log k$, where
-$\operatorname{PMI}(w, c) = \log\frac{P(w, c)}{P(w)P(c)}$ is the pointwise mutual information.
+Let $P(w, c)$ be the distribution of the pairs (centre word, context word), and $P(w)$, $P(c)$ its marginals. If $P_n(c) = P(c)$, the optimum is $\operatorname{PMI}(w, c) - \log k$, where
+$\operatorname{PMI}(w, c) = \log\frac{P(w, c)}{P(w)P(c)}$ is the \emph{pointwise mutual information} of $w$ and $c$.
 \end{proposition}
 
 \begin{proof}
@@ -135,21 +160,38 @@ The first term of $J_{\mathrm{NS}}$ has expectation
 $\sum_cP_d(c\mid w)\log\sigma(s(c))$, and each of the $k$ negative terms has
 expectation $\sum_cP_n(c)\log\sigma(-s(c))$, which gives the displayed sum. It
 is the sum that appears in the proof of \cref{nce-negative-sampling:prop:nce},
-with $P_d(c\mid w)$ for $P_d(c)$ and $\Delta(c) = s(c)$. The same termwise
-maximization gives $\sigma(s(c)) = P_d(c\mid w)/(P_d(c\mid w) + kP_n(c))$, that
-is $e^{s(c)} = P_d(c\mid w)/(kP_n(c))$. With $P_n(c) = P(c)$,
-$P_d(c\mid w)/P(c) = P(w, c)/(P(w)P(c))$.
+with $P_d(c\mid w)$ for $P_d(c)$ and $s(c)$ for $\Delta(c)$. Each term is maximal, as in that proof, exactly when $\sigma(s(c)) = P_d(c\mid w)/(P_d(c\mid w) + kP_n(c))$, that
+is when $e^{s(c)} = P_d(c\mid w)/(kP_n(c))$.
+
+Let $P_n(c) = P(c)$. Since $P_d(c\mid w) = P(w, c)/P(w)$,
+\[
+  \log\frac{P_d(c\mid w)}{kP(c)} = \log\frac{P(w, c)}{P(w)P(c)} - \log k = \operatorname{PMI}(w, c) - \log k . \qedhere
+\]
 \end{proof}
 
-This is the result of Levy and Goldberg (\emph{Neural Word Embedding as Implicit Matrix
-Factorization}, 2014): skip-gram with negative sampling factorizes, through the dot products
-$u_c^\top v_w$, the matrix of shifted PMI values, to the extent that the dimension $d$ allows (a matrix of dot products of vectors of $\R^d$ has rank at
-most $d$). A pair that is never observed, $P(w, c) = 0$, has $\operatorname{PMI}(w, c) = -\infty$, and its score has no finite optimum. Two
+The PMI is positive when $w$ and $c$ occur together more often than two independent words of the same frequencies would, and negative when they occur together less often.
+
+\begin{example}[Three words]\label{nce-negative-sampling:ex:three}
+Let the vocabulary have three words, with $P_d = (0.5, 0.3, 0.2)$ after the word $w$, the unigram noise $P_n = (0.2, 0.3, 0.5)$, and $k = 2$. The three optima are
+\begin{center}
+\small
+\begin{tabular}{lccc}
+ & $c = 1$ & $c = 2$ & $c = 3$\\ \hline
+$P_d(c)/(P_d(c) + kP_n(c))$ & $0.5/0.9 = 0.556$ & $0.3/0.9 = 0.333$ & $0.2/1.2 = 0.167$\\
+NCE: $\log P_d(c)$ & $-0.693$ & $-1.204$ & $-1.609$\\
+neg.\ sampling: $\log\frac{P_d(c)}{kP_n(c)}$ & $\log1.25 = 0.223$ & $\log0.5 = -0.693$ & $\log0.2 = -1.609$
+\end{tabular}
+\end{center}
+Both methods learn the same classifier (the first line). For NCE, $\sum_ce^{s(c)} = 1$. For negative sampling, $\sum_ce^{s(c)} = 1.25 + 0.5 + 0.2 = 1.95$, and $e^{s(c)}$ is not a probability: its value $1.25$ for the first word says that this word is $1.25\,k = 2.5$ times as frequent near $w$ as in the whole corpus, $0.5/0.2 = 2.5$. The word $2$, with $P_d(2) = P_n(2)$, has the PMI $0$ and the score $-\log2$.
+\end{example}
+
+\paragraph{A factorization.} Put the optimal scores of all the pairs in a matrix, with the entry $\operatorname{PMI}(w, c) - \log k$ in the row $w$ and the column $c$. The model writes this entry as a dot product $u_c^\top v_w$, so the matrix is the product $W_{\mathrm{in}}U^\top$ of the two matrices of \cref{word-embeddings:sec:word2vec}. This is the result of Levy and Goldberg (\emph{Neural Word Embedding as Implicit Matrix
+Factorization}, 2014): skip-gram with negative sampling factorizes the matrix of shifted PMI values, to the extent that the dimension $d$ allows, since $W_{\mathrm{in}}U^\top$ has rank at
+most $d$. A pair that is never observed, $P(w, c) = 0$, has $\operatorname{PMI}(w, c) = -\infty$, and its score has no finite optimum. Two
 consequences follow.
 \begin{itemize}
   \item Negative sampling does not learn conditional probabilities: $\exp(u_c^\top v_w)$ is not $p(c\mid w)$, and it is
-        not normalized. NCE and negative sampling coincide only when $kP_n(c) = 1$ for every word, that is
-        for the uniform noise with $k = V$, which removes the computational advantage.
+        not normalized. NCE and negative sampling coincide only when the dropped term $\log(kP_n(c))$ is $0$ for every word, that is $P_n(c) = 1/k$ for every word: the noise is uniform and $k = V$, which removes the computational advantage.
   \item Increasing $k$ makes the average of the $k$ negative terms a better estimate of the
         expectation under $P_n$, but, unlike NCE, it does not turn negative sampling into maximum likelihood: the optimum stays
         a shifted PMI, and the shift grows with $k$.
@@ -160,8 +202,9 @@ NCE (or the full softmax) is the right choice.
 
 \section{Gradients and updates}\label{nce-negative-sampling:sec:gradients}
 
-Minimize the loss $\ell = -J_{\mathrm{NS}}$. With $s_+ = u_c^\top v_w$, $s_i = u_{c_i}^\top v_w$, and $\frac{d}{ds}\bigl(-\log\sigma(s)\bigr) = \sigma(s) - 1$,
-$\frac{d}{ds}\bigl(-\log\sigma(-s)\bigr) = \sigma(s)$:
+For one observed pair $(w, c)$ and its negatives $c_1,\dots,c_k$, minimize the loss $\ell = -J_{\mathrm{NS}} = -\log\sigma(s_+) - \sum_{i=1}^k\log\sigma(-s_i)$ with the scores $s_+ = u_c^\top v_w$ and $s_i = u_{c_i}^\top v_w$. The derivatives of the two functions are
+$\frac{d}{ds}\bigl(-\log\sigma(s)\bigr) = \sigma(s) - 1$ and
+$\frac{d}{ds}\bigl(-\log\sigma(-s)\bigr) = \sigma(s)$. The vector $v_w$ appears in all the scores, each output vector in one of them. By the chain rule,
 \begin{align*}
   \nabla_{v_w}\ell &= \bigl(\sigma(s_+) - 1\bigr)u_c + \sum_{i=1}^k\sigma(s_i)\,u_{c_i},\\
   \nabla_{u_c}\ell &= \bigl(\sigma(s_+) - 1\bigr)v_w,\qquad\nabla_{u_{c_i}}\ell = \sigma(s_i)\,v_w,
@@ -170,8 +213,8 @@ and gradient descent sets $v\leftarrow v - \eta\nabla_v\ell$ for the $k + 2$ vec
 $c, c_1,\dots,c_k$, its gradients are added); all the other vectors are
 untouched. Read as updates: $v_w$ receives $+\eta(1 - \sigma(s_+))\,u_c$, a large step when the observed pair is
 judged unlikely, and $-\eta\sigma(s_i)\,u_{c_i}$ for each negative, a large step when a noise word is judged likely
-(a ``false positive''). Each is the gradient $\hat y - y$ of a logistic regression, scaled by the other
-vector.
+(a ``false positive''). Each coefficient is the difference $\hat y - y$ of a logistic regression, the predicted probability $\hat y = \sigma(s)$ minus the label $y$ ($1$ for the observed pair, $0$ for a negative), and it multiplies the other
+vector of the pair.
 
 \begin{pitfall}[Signs]
 The objective $J_{\mathrm{NS}}$ is maximized, the loss $-J_{\mathrm{NS}}$ minimized. Writing the gradient of $J_{\mathrm{NS}}$,
@@ -181,34 +224,73 @@ are the same update; mixing the two is not.
 \end{pitfall}
 
 \begin{example}[One update]\label{nce-negative-sampling:ex:update}
-Let $v_w = (0.5, -0.2, 0.1)$, $u_c = (0.4, 0.1, 0.3)$, and two negatives $u_{c_1} = (-0.3, 0.6, 0.2)$, $u_{c_2} = (0.2, -0.4, 0.5)$. The scores are
-$s_+ = 0.21$, $s_1 = -0.25$, $s_2 = 0.23$, with $\sigma(s_+) = 0.5523$, $\sigma(s_1) = 0.4378$, $\sigma(s_2) = 0.5572$, and the loss is
-$-\log0.5523 - \log(1 - 0.4378) - \log(1 - 0.5572) = 1.9843$. The gradients are
-\[
-  \nabla_{v_w}\ell = -0.4477\,u_c + 0.4378\,u_{c_1} + 0.5572\,u_{c_2} = (-0.1990,\ -0.0050,\ 0.2319),
-\]
-$\nabla_{u_c}\ell = -0.4477\,v_w = (-0.2238,\ 0.0895,\ -0.0448)$, $\nabla_{u_{c_1}}\ell = (0.2189,\ -0.0876,\ 0.0438)$ and $\nabla_{u_{c_2}}\ell = (0.2786,\ -0.1114,\ 0.0557)$.
+Let $v_w = (0.5, -0.2, 0.1)$, $u_c = (0.4, 0.1, 0.3)$, and two negatives $u_{c_1} = (-0.3, 0.6, 0.2)$, $u_{c_2} = (0.2, -0.4, 0.5)$.
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+pair & score $s$ & $\sigma(s)$ & term of the loss & $\sigma(s) - y$\\ \hline
+$(w, c)$, $y = 1$ & $0.20 - 0.02 + 0.03 = 0.21$ & $0.5523$ & $-\log0.5523 = 0.5936$ & $-0.4477$\\
+$(w, c_1)$, $y = 0$ & $-0.15 - 0.12 + 0.02 = -0.25$ & $0.4378$ & $-\log(1 - 0.4378) = 0.5759$ & $0.4378$\\
+$(w, c_2)$, $y = 0$ & $0.10 + 0.08 + 0.05 = 0.23$ & $0.5572$ & $-\log(1 - 0.5572) = 0.8147$ & $0.5572$
+\end{tabular}
+\end{center}
+The loss is $0.5936 + 0.5759 + 0.8147 = 1.9843$ (computed with unrounded numbers). The numbers of the last column are the coefficients of the gradients:
+\begin{gather*}
+  \nabla_{v_w}\ell = -0.4477\,u_c + 0.4378\,u_{c_1} + 0.5572\,u_{c_2} = (-0.1990,\ -0.0050,\ 0.2319),\\
+  \nabla_{u_c}\ell = -0.4477\,v_w = (-0.2238,\ 0.0895,\ -0.0448),\\
+  \nabla_{u_{c_1}}\ell = 0.4378\,v_w = (0.2189,\ -0.0876,\ 0.0438),\\
+  \nabla_{u_{c_2}}\ell = 0.5572\,v_w = (0.2786,\ -0.1114,\ 0.0557) .
+\end{gather*}
 The second negative, which scores higher than the observed context, receives the largest push.
 \end{example}
 
 \section{The noise distribution}\label{nce-negative-sampling:sec:noise}
 
-Word2vec draws the negatives from the unigram distribution raised to the power $3/4$ and
+From which distribution should the negatives be drawn? Word2vec draws the negatives from the unigram distribution raised to the power $3/4$ and
 renormalized,
 \[
   P_n(c) = \frac{\operatorname{count}(c)^{3/4}}{\sum_{c'}\operatorname{count}(c')^{3/4}},
 \]
 a choice that Mikolov et al.\ report to work better than both the unigram (exponent $\alpha = 1$) and the uniform
 ($\alpha = 0$) distributions. The exponent flattens the distribution: a ratio of counts of $10^4$ between ``the'' and a
-rare word becomes $10^3$. For four words with counts $1000$, $100$, $10$, $1$, the unigram probabilities $(0.900,
-0.090, 0.009, 0.0009)$ become $(0.823, 0.146, 0.026, 0.0046)$: the rarest word
+rare word becomes $(10^4)^{3/4} = 10^3$. For four words with counts $1000$, $100$, $10$, $1$, the unigram probabilities $(0.900,
+0.090, 0.009, 0.0009)$ become $(0.823, 0.146, 0.026, 0.0046)$ (\cref{nce-negative-sampling:fig:noise}): the rarest word
 is drawn about five times more
 often, the next one about three times, the most frequent one a little less. With
 $\alpha = 1$, a few very frequent words would supply a large share of the negatives,
-and the output vectors of rare words would seldom be drawn. By
+and the output vectors of rare words would seldom be drawn.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar=5pt, ymode=log, log origin=infty, width=0.68\textwidth,
+  height=4.8cm, bar width=14pt, ymin=0.0005, ymax=3,
+  ylabel={probability (log scale)}, xlabel={count of the word},
+  symbolic x coords={1000,100,10,1}, xtick=data,
+  enlarge x limits=0.18,
+  nodes near coords, nodes near coords style={font=\tiny},
+  point meta=rawy,
+  every node near coord/.append style={
+    /pgf/number format/.cd, fixed, precision=4},
+  legend style={font=\scriptsize, at={(1.02,0.6)}, anchor=west},
+  tick label style={font=\scriptsize}]
+  \addplot[fill=gray!40, draw=gray] coordinates {
+    (1000,0.900) (100,0.090) (10,0.009) (1,0.0009)};
+  \addlegendentry{unigram, $\alpha=1$}
+  \addplot[fill=bookaccent!50, draw=bookaccent] coordinates {
+    (1000,0.823) (100,0.146) (10,0.026) (1,0.0046)};
+  \addlegendentry{$\alpha=3/4$}
+\end{axis}
+\end{tikzpicture}
+\caption{The noise distribution for four words with the counts $1000$, $100$, $10$, $1$: the unigram probabilities (grey)
+and the distribution $\propto\operatorname{count}^{3/4}$ (blue).}
+\label{nce-negative-sampling:fig:noise}
+\end{figure}
+
+By
 \cref{nce-negative-sampling:prop:ns}, the choice of $P_n$ also changes what is learned: with $P_n\propto\operatorname{count}^{3/4}$
-the optimum is a PMI computed with a smoothed context distribution, which reduces the
-large PMI values of rare contexts (Levy, Goldberg and Dagan, \emph{Improving
+the optimum is $\log\frac{P_d(c\mid w)}{P_n(c)} - \log k$, a PMI computed with a smoothed context distribution. For a rare context word $P_n(c)$ is larger than the unigram probability, so the
+large PMI values of rare contexts are reduced (Levy, Goldberg and Dagan, \emph{Improving
 Distributional
 Similarity with Lessons Learned from Word Embeddings}, 2015).
 
@@ -240,28 +322,34 @@ and the negatives gives the InfoNCE loss of contrastive representation learning
 
 \begin{exercise}\label{nce-negative-sampling:exr:1}
 Show that $a\log x + b\log(1 - x)$ with $a, b > 0$ has a unique maximum on $(0, 1)$, at $x = a/(a + b)$.
+\hint{find the zero of the derivative; what is the sign of the second derivative?}
 \solutionlink{nce-negative-sampling:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{nce-negative-sampling:exr:2}
 A context word has $P_d(c\mid w) = 0.02$ and unigram probability $P(c) = 0.001$. Give the optimal score $s(c)$ for NCE and for
 negative sampling with $k = 5$ and unigram noise. Which one estimates $\log p(c\mid w)$?
+\hint{apply the two propositions on the optima.}
 \solutionlink{nce-negative-sampling:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{nce-negative-sampling:exr:3}
 In \cref{nce-negative-sampling:ex:update}, perform the update with $\eta = 1$ and check that the loss decreases.
+\hint{all the gradients are computed with the old vectors; then compute the three new scores.}
 \solutionlink{nce-negative-sampling:exr:3}
 \end{exercise}
 
+\Needspace{6\baselineskip}
 \begin{exercise}\label{nce-negative-sampling:exr:4}
-Show that, with uniform noise $P_n(c) = 1/V$ and $k = V$, the negative-sampling optimum is $u_c^\top v_w = \log P_d(c\mid w)$.
+Show that, with uniform noise $P_n(c) = 1/V$ and $k = V$, the negative-sampling optimum is $u_c^\top v_w = \log P_d(c\mid w)$. What is the cost of this choice?
+\hint{what is $kP_n(c)$?}
 \solutionlink{nce-negative-sampling:exr:4}
 \end{exercise}
 
 \begin{exercise}\label{nce-negative-sampling:exr:5}
 Compute the noise probabilities $P_n\propto\operatorname{count}^\alpha$ for the counts $100$ and $1$ with $\alpha = 1, 3/4, 1/2, 0$. Which value of $\alpha$
 draws both words equally often?
+\hint{$100^{3/4} = 10^{3/2}$.}
 \solutionlink{nce-negative-sampling:exr:5}
 \end{exercise}
 \end{notechapter}
