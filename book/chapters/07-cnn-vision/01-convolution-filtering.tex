@@ -7,25 +7,32 @@ Convolution is the operation that convolutional networks are built on, and long 
 them it was the basic tool of signal and image processing. This chapter defines it
 precisely, distinguishes it from cross-correlation (which is what deep-learning libraries
 actually compute), proves the property that makes it the right operation for images, and
-uses it to compute image gradients, the starting point of classical feature extraction. You
-will learn
+uses it to compute image gradients, the starting point of classical feature extraction (a
+\emph{feature} is a number, or a list of numbers, that describes the content of a part of the image).
+You will learn
 \begin{itemize}[nosep]
   \item convolution and cross-correlation in one and two dimensions, their properties, and
         their matrix form;
   \item why convolutions are exactly the linear maps that commute with translations;
   \item boundary handling, separable kernels, smoothing and derivative filters;
   \item what the Sobel kernel computes, with the right factor and sign;
-  \item gradient magnitude and direction, the Harris corner detector and HOG features.
+  \item gradient magnitude and direction, the Harris corner detector and HOG features
+        (histograms of oriented gradients).
 \end{itemize}
 \prerequisites{linear algebra (matrices, eigenvalues of symmetric matrices); partial
-derivatives.}
+derivatives and Taylor's formula.}
 \end{chapterintro}
 
 \section{Convolution and cross-correlation}\label{convolution-filtering:sec:definitions}
 
-Signals are sequences $x:\Z\to\R$, zero outside a finite set (their support is
-finite). A \emph{kernel} is a signal too: the name only says which of the two signals plays
-the role of the filter.
+How do we smooth a noisy series of measurements, or find the places where it jumps? In both cases
+we can replace each value by a weighted sum of the values around it, with the same weights at all places:
+the weights $\frac13,\frac13,\frac13$ give a moving average, the weights $-1, 1$ a difference. This operation is
+called \emph{filtering}, and the list of the weights is the \emph{kernel}, or filter.
+
+A \emph{signal} is a sequence $x:\Z\to\R$, zero outside a finite set (its support is
+finite); $x[n]$ is its value, or \emph{sample}, at the position $n$. A kernel is a signal too: the name only says which of the two signals contains
+the weights.
 
 \begin{definition}[Convolution and cross-correlation]\label{convolution-filtering:def:conv}
 The \emph{convolution} and the \emph{cross-correlation} of $x$ with a kernel $k$ are the signals
@@ -35,36 +42,91 @@ The \emph{convolution} and the \emph{cross-correlation} of $x$ with a kernel $k$
 \]
 \end{definition}
 
-Convolution flips the kernel before sliding it; cross-correlation slides it unflipped. With
-the flipped kernel $\tilde k[m] = k[-m]$, $x\star k = x * \tilde k$ (substitute $m' = m + n$ in the second sum:
-it becomes $\sum_{m'}x[m']\,k[m' - n] = \sum_{m'}x[m']\,\tilde k[n - m']$): the two operations differ only by
-the orientation of the kernel.
+Both sums have finitely many non-zero terms, and both results are zero outside a finite set: they are signals.
+In the cross-correlation at $n$, the weight $k[0]$ multiplies $x[n]$, $k[1]$ multiplies the next sample $x[n + 1]$, and so on: the kernel is laid on the signal
+from the position $n$ on. In the convolution at $n$, $k[0]$ also multiplies $x[n]$, but $k[1]$ multiplies the \emph{previous} sample $x[n - 1]$: the kernel is laid backwards.
+One says that convolution flips the kernel before sliding it, and that cross-correlation slides it unflipped.
+
+\begin{example}[Four samples, three weights]\label{convolution-filtering:ex:slide}
+Let $x = (1, 3, 2, 4)$ at the positions $0,1,2,3$ and $k = (1, 2, 3)$ at the positions $0,1,2$. Then
+\begin{align*}
+  (x * k)[2] &= x[2]\,k[0] + x[1]\,k[1] + x[0]\,k[2] = 2\cdot1 + 3\cdot2 + 1\cdot3 = 11,\\
+  (x\star k)[1] &= x[1]\,k[0] + x[2]\,k[1] + x[3]\,k[2] = 3\cdot1 + 2\cdot2 + 4\cdot3 = 19
+\end{align*}
+(\cref{convolution-filtering:fig:slide}). All the positions together give $x * k = (1, 5, 11, 17, 14, 12)$ at $n = 0,\dots,5$, and
+$x\star k = (3, 11, 13, 19, 10, 4)$ at $n = -2,\dots,3$.
+\end{example}
+
+\begin{figure}[ht]
+\noindent
+\begin{tikzpicture}[x=0.95cm, y=0.8cm, font=\small, cell/.style={minimum width=0.8cm, minimum height=0.6cm, draw}]
+  \foreach \i/\v in {0/1,1/3,2/2,3/4} \node[cell, fill=bookaccent!12] at (\i,0) {$\v$};
+  \foreach \i/\v in {0/3,1/2,2/1} {\node[cell, fill=bookexample!18] at (\i,-1.3) {$\v$}; \draw[gray] (\i,-0.4) -- (\i,-0.9);}
+  \foreach \i in {0,1,2,3} \node[font=\scriptsize] at (\i,0.75) {\i};
+  \node[anchor=east] at (-0.6,0) {$x$}; \node[anchor=east] at (-0.6,-1.3) {$k$};
+  \node[anchor=east, font=\scriptsize] at (-0.6,0.75) {position};
+  \node at (1.2,-2.4) {$(x * k)[2] = 1\cdot3 + 3\cdot2 + 2\cdot1 = 11$};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[x=0.95cm, y=0.8cm, font=\small, cell/.style={minimum width=0.8cm, minimum height=0.6cm, draw}]
+  \foreach \i/\v in {0/1,1/3,2/2,3/4} \node[cell, fill=bookaccent!12] at (\i,0) {$\v$};
+  \foreach \i/\v in {1/1,2/2,3/3} {\node[cell, fill=bookexample!18] at (\i,-1.3) {$\v$}; \draw[gray] (\i,-0.4) -- (\i,-0.9);}
+  \foreach \i in {0,1,2,3} \node[font=\scriptsize] at (\i,0.75) {\i};
+  \node[anchor=east] at (-0.6,0) {$x$}; \node[anchor=east] at (-0.6,-1.3) {$k$};
+  \node[anchor=east, font=\scriptsize] at (-0.6,0.75) {position};
+  \node at (1.2,-2.4) {$(x\star k)[1] = 3\cdot1 + 2\cdot2 + 4\cdot3 = 19$};
+\end{tikzpicture}
+\caption{One value of the convolution (left) and one value of the cross-correlation (right) of the signal $x = (1, 3, 2, 4)$ (blue) with the kernel $k = (1, 2, 3)$ (orange).
+In the convolution the kernel is written backwards under the signal. To obtain the next value, move the kernel one position to the right.}
+\label{convolution-filtering:fig:slide}
+\end{figure}
+
+The two operations differ only by the orientation of the kernel. Let $\tilde k[m] = k[-m]$ be the flipped kernel. Substituting $m' = m + n$ in the sum that defines $x\star k$,
+\[
+  (x\star k)[n] = \sum_{m\in\Z}x[m + n]\,k[m] = \sum_{m'\in\Z}x[m']\,k[m' - n] = \sum_{m'\in\Z}x[m']\,\tilde k[n - m'] = (x * \tilde k)[n] :
+\]
+the cross-correlation with $k$ is the convolution with $\tilde k$.
 
 \begin{proposition}[Algebraic properties]\label{convolution-filtering:prop:algebra}
-Convolution is bilinear, commutative ($x * k = k * x$) and associative
+Convolution is bilinear (linear in $x$ for fixed $k$, and in $k$ for fixed $x$), commutative ($x * k = k * x$) and associative
 ($(x * k) * h = x * (k * h)$), with the unit impulse $\delta$ ($\delta[0] = 1$, $0$ elsewhere) as neutral element.
 Cross-correlation is bilinear but not commutative: $(k\star x)[n] = (x\star k)[-n]$, which in general
 is not $(x\star k)[n]$.
 \end{proposition}
 
 \begin{proof}
-All the sums have finitely many non-zero terms, so they can be split and reordered; bilinearity
-follows. Commutativity: with $m' = n - m$, $(x * k)[n] = \sum_{m'}x[n - m']\,k[m'] = (k * x)[n]$.
-Associativity:
+All the sums have finitely many non-zero terms, so they can be split and reordered. All sums are over $\Z$.
+
+\emph{Bilinearity.} For signals $x, y$ and numbers $\alpha,\beta$,
 \[
-  ((x * k) * h)[n] = \sum_c\Bigl(\sum_ax[a]\,k[n - c - a]\Bigr)h[c]
-  = \sum_ax[a]\Bigl(\sum_ck[(n - a) - c]\,h[c]\Bigr) = (x * (k * h))[n] .
+  ((\alpha x + \beta y) * k)[n] = \sum_m(\alpha x[m] + \beta y[m])\,k[n - m] = \alpha\sum_mx[m]\,k[n - m] + \beta\sum_my[m]\,k[n - m] ,
 \]
-Neutral element: in $(x * \delta)[n] = \sum_mx[m]\,\delta[n - m]$ only the term $m = n$ is not zero, and
-the sum is $x[n]$. For cross-correlation, with $m' = m + n$,
+which is $\alpha(x * k)[n] + \beta(y * k)[n]$. Linearity in $k$ follows from this and from the commutativity, proved next. The cross-correlation is a sum of products $x[m + n]\,k[m]$: it is split in the
+same way when $x$, or $k$, is replaced by a linear combination.
+
+\emph{Commutativity.} Substitute $m' = n - m$, so that $m = n - m'$:
 \[
-  (k\star x)[n] = \sum_mk[m + n]\,x[m] = \sum_{m'}k[m']\,x[m' - n] = (x\star k)[-n] ;
+  (x * k)[n] = \sum_mx[m]\,k[n - m] = \sum_{m'}x[n - m']\,k[m'] = (k * x)[n] .
 \]
-\cref{convolution-filtering:ex:short} shows a case in which $x\star k\neq k\star x$.
+
+\emph{Associativity.} The commutativity gives a second form of the convolution, $(u * h)[n] = \sum_cu[n - c]\,h[c]$. Use it for $u = x * k$, then exchange the two sums, and use it again for $u = k$ at the position $n - a$:
+\begin{align*}
+  ((x * k) * h)[n] &= \sum_c(x * k)[n - c]\,h[c] = \sum_c\Bigl(\sum_ax[a]\,k[n - c - a]\Bigr)h[c]\\
+  &= \sum_ax[a]\Bigl(\sum_ck[(n - a) - c]\,h[c]\Bigr) = \sum_ax[a]\,(k * h)[n - a] = (x * (k * h))[n] .
+\end{align*}
+
+\emph{Neutral element.} In $(x * \delta)[n] = \sum_mx[m]\,\delta[n - m]$ only the term $m = n$ is not zero, and
+the sum is $x[n]$; so $x * \delta = x$, and $\delta * x = x$ by commutativity.
+
+\emph{Cross-correlation in the other order.} Substitute $m' = m + n$, so that $m = m' - n$:
+\[
+  (k\star x)[n] = \sum_mk[m + n]\,x[m] = \sum_{m'}x[m' + (-n)]\,k[m'] = (x\star k)[-n] .
+\]
+In \cref{convolution-filtering:ex:slide}, $(x\star k)[1] = 19$ and $(k\star x)[1] = (x\star k)[-1] = 11$, so $x\star k\neq k\star x$ in general.
 \end{proof}
 
 \begin{example}[A short signal]\label{convolution-filtering:ex:short}
-Let $x = (x_1, x_2, x_3)$ at positions $1,2,3$ and $k = (k_1, k_2)$ at positions $1,2$.
+Now with letters: let $x = (x_1, x_2, x_3)$ at positions $1,2,3$ and $k = (k_1, k_2)$ at positions $1,2$. In $(x * k)[n]$ the term $x[m]\,k[n - m]$ is present when $m\in\{1,2,3\}$ and $n - m\in\{1,2\}$. For $n = 3$:
+$m = 1$ gives $x_1k_2$ and $m = 2$ gives $x_2k_1$. In $(x\star k)[n]$ the term $x[m + n]\,k[m]$ is present when $m\in\{1,2\}$ and $m + n\in\{1,2,3\}$. For $n = 1$: $x_2k_1$ and $x_3k_2$. All the values:
 \[
   \begin{array}{c|c}
     n & (x * k)[n] = (k * x)[n]\\\hline
@@ -84,27 +146,31 @@ Let $x = (x_1, x_2, x_3)$ at positions $1,2,3$ and $k = (k_1, k_2)$ at positions
   \end{array}
 \]
 The two correlation columns are mirror images of each other. In the convolution, $k_1$
-always multiplies the later sample: the kernel has been flipped.
+always multiplies the later of the two samples: the kernel has been flipped.
 \end{example}
 
-\paragraph{Matrix form.} For fixed $k$, $x\mapsto x * k$ is linear, so on finite signals it is a matrix.
-With $x\in\R^3$ and $k = (k_1, k_2)$, the ``full'' convolution, of length $3 + 2 - 1 = 4$, is
+\paragraph{Matrix form.} For fixed $k$, the map $x\mapsto x * k$ is linear, so on the signals of a given length it has a matrix.
+For $x = (x_1, x_2, x_3)$ and $k = (k_1, k_2)$, the four values of the table above are
 \[
   \begin{bmatrix}(x * k)[2]\\(x * k)[3]\\(x * k)[4]\\(x * k)[5]\end{bmatrix}
   = \begin{bmatrix}k_1 & 0 & 0\\ k_2 & k_1 & 0\\ 0 & k_2 & k_1\\ 0 & 0 & k_2\end{bmatrix}
   \begin{bmatrix}x_1\\x_2\\x_3\end{bmatrix} .
 \]
-The matrix is \emph{Toeplitz}: constant along its diagonals. Software offers three output
+The matrix is \emph{Toeplitz}: constant along its diagonals. Not all of these values are always wanted: at the two ends, a part of the kernel lies outside the signal. Software offers three output
 sizes for a signal of length $N_x$ and a kernel of length $N_k\leq N_x$:
-\emph{full} ($N_x + N_k - 1$ outputs, every overlap), \emph{valid}
-($N_x - N_k + 1$, only full overlaps), and \emph{same} (the $N_x$ central values of the full
-output). Each one is a Toeplitz matrix: ``valid'' and ``same'' keep consecutive rows of the
-full matrix.
+\begin{itemize}[nosep]
+  \item \emph{full}: all the $N_x + N_k - 1$ positions where the kernel and the signal overlap (above, $3 + 2 - 1 = 4$);
+  \item \emph{valid}: only the $N_x - N_k + 1$ positions where the whole kernel lies on the signal (above, the $3 - 2 + 1 = 2$ middle rows, those that contain both $k_1$ and $k_2$);
+  \item \emph{same}: the $N_x$ central values of the full output, so that the output is as long as the input. For odd $N_k$ the same number of values, $(N_k - 1)/2$, is left out at each end.
+\end{itemize}
+Each of the three maps has a Toeplitz matrix, because ``valid'' and ``same'' keep consecutive rows of the
+full matrix. In \cref{convolution-filtering:ex:slide}, where the full convolution is $(1, 5, 11, 17, 14, 12)$, the valid one is $(11, 17)$ and the one of the same size is $(5, 11, 17, 14)$.
 
 \section{Shift equivariance}\label{convolution-filtering:sec:equivariance}
 
-Let $(\tau_ax)[n] = x[n - a]$ be the translation by $a$. A map $T$ is \emph{shift-equivariant} if $T(\tau_ax) = \tau_a(Tx)$
-for every signal $x$ and every $a\in\Z$: translating the input translates the output.
+Why weighted sums with the \emph{same} weights everywhere? This section answers: they are the only linear maps that treat all positions alike. To say ``alike'' precisely,
+let $(\tau_ax)[n] = x[n - a]$ be the translation of the signal $x$ by $a$: for $a = 2$, the value that $x$ has at $0$ is found at $2$. A map $T$ from signals to signals is \emph{shift-equivariant} if $T(\tau_ax) = \tau_a(Tx)$
+for every signal $x$ and every $a\in\Z$: translating the input translates the output by the same amount.
 
 \begin{theorem}[Convolutions are the linear shift-equivariant maps]\label{convolution-filtering:thm:lti}
 For every kernel $k$, $x\mapsto x * k$ is linear and shift-equivariant. Conversely, every linear
@@ -113,124 +179,207 @@ convolution: $Tx = x * h$ with $h = T\delta$, its \emph{impulse response}.
 \end{theorem}
 
 \begin{proof}
-Linearity is \cref{convolution-filtering:prop:algebra}. With $m' = m - a$,
-$(\tau_ax * k)[n] = \sum_mx[m - a]k[n - m] = \sum_{m'}x[m']k[n - a - m'] = (x * k)[n - a]$. Conversely, write
-$x = \sum_mx[m]\,\tau_m\delta$, a finite sum. By linearity and equivariance, $Tx = \sum_mx[m]\,\tau_m(T\delta) = \sum_mx[m]\,\tau_mh$, whose value at $n$ is
-$\sum_mx[m]h[n - m] = (x * h)[n]$.
+\emph{A convolution is linear and equivariant.} Linearity is part of \cref{convolution-filtering:prop:algebra}. For the equivariance, substitute $m' = m - a$:
+\[
+  ((\tau_ax) * k)[n] = \sum_mx[m - a]\,k[n - m] = \sum_{m'}x[m']\,k[(n - a) - m'] = (x * k)[n - a] = \bigl(\tau_a(x * k)\bigr)[n] .
+\]
+
+\emph{Every linear equivariant map is a convolution.} The idea is to cut $x$ into impulses, one for each sample. The signal $\tau_m\delta$ is $1$ at the position $m$ and $0$ elsewhere, so
+\[
+  x = \sum_mx[m]\,\tau_m\delta,
+\]
+a sum with finitely many non-zero terms. For instance $(1, 3)$ at the positions $0, 1$ is $1\,\tau_0\delta + 3\,\tau_1\delta$. Apply $T$: by linearity, then by equivariance,
+\[
+  Tx = \sum_mx[m]\,T(\tau_m\delta) = \sum_mx[m]\,\tau_m(T\delta) = \sum_mx[m]\,\tau_mh .
+\]
+The value of this signal at $n$ is $\sum_mx[m]\,(\tau_mh)[n] = \sum_mx[m]\,h[n - m] = (x * h)[n]$; therefore $Tx = x * h$.
 \end{proof}
+
+\begin{example}[Finding the kernel of a map]\label{convolution-filtering:ex:lti}
+The map $(Tx)[n] = x[n] - x[n - 1]$ is linear and shift-equivariant. Its impulse response $h = T\delta$ is $h[0] = \delta[0] - \delta[-1] = 1$, $h[1] = \delta[1] - \delta[0] = -1$, and $0$ elsewhere: $Tx = x * k$ with $k = (1, -1)$ at the
+positions $0, 1$. Neither hypothesis can be left out. The map $(Tx)[n] = n\,x[n]$ is linear, but it does not treat all positions alike: $T\delta = 0$, whereas $T(\tau_1\delta) = \tau_1\delta\neq\tau_1(T\delta)$.
+The map $(Tx)[n] = x[n]^2$ is shift-equivariant but not linear. Neither of the two is a convolution.
+\end{example}
 
 This is the reason for convolutions in vision: an edge, an eye or a wheel should be
 detected in the same way wherever it appears. A map that is linear and treats all
-positions of $\Z$ alike \emph{must} be a convolution. The same holds for cross-correlation, which is a
-convolution with a flipped kernel.
+positions of $\Z$ alike \emph{must} be a convolution. It can also be written as a cross-correlation, with the flipped kernel.
 
 \begin{remark}[Finite signals]\label{convolution-filtering:rem:finite}
-The theorem is about signals on the whole of $\Z$. A signal of length $N$, padded with zeros and
-convolved with the output size ``same'', gives the values of $x * k$ at $N$ consecutive
-positions: translating $x$ by $a$ still translates these values, but only as long as no
-non-zero sample of $x$ is pushed out of the $N$ positions, and the values that enter or leave
-the window are not compared. With $x = (0,0,1)$ and the kernel $k = (1,1)$ at
-positions $0,1$, the output at the positions of $x$ is $(0,0,1)$; for the translated signal
-$(0,1,0)$ it is $(0,1,1)$: the second $1$ was hidden behind the border before. Equivariance
-is exact on finite signals if the indices are read modulo $N$ (\emph{circular}
-convolution) and the translations are cyclic: with $n - m$ and $m - a$ modulo $N$, the proof above
-applies word for word. The matrix of the map is then \emph{circulant}, its entry in row $n$ and
-column $m$ being $h[(n - m)\bmod N]$; for $N = 3$ and $h = (h_0,h_1,h_2)$,
+The theorem is about signals on the whole of $\Z$. In practice a signal has $N$ samples, at the positions $0,\dots,N - 1$, and the output is computed at the same $N$ positions,
+the missing samples being replaced by $0$. The border then breaks the equivariance. Take $N = 3$ and the kernel $k = (1,1)$ at the positions $0,1$, so that $(x * k)[n] = x[n] + x[n - 1]$:
+\begin{center}
+\begin{tabular}{ll}
+input $(0,1,0)$, & output $(0 + 0,\ 1 + 0,\ 0 + 1) = (0,1,1)$;\\
+input $(0,0,1)$, translated by $1$, & output $(0 + 0,\ 0 + 0,\ 1 + 0) = (0,0,1)$.
+\end{tabular}
+\end{center}
+The output for the translated input should be $(0,1,1)$ translated by $1$, which has the value $1$ at the positions $2$ and $3$. Only the positions $0,1,2$ are computed: the second $1$ falls outside and is lost. Away from the borders the
+equivariance remains: as long as no non-zero value of the input or of the output crosses a border, translating the input translates the output.
+\end{remark}
+
+\paragraph{Circular convolution.} One convention makes the equivariance exact on $N$ samples: read all the positions modulo $N$, as if the signal were written on a circle. Then the position $-1$ is $N - 1$, the translation $\tau_a$ is cyclic (what leaves at one end enters at the other), and the
+\emph{circular convolution} with $h = (h_0,\dots,h_{N-1})$ is
+\[
+  (x\circledast h)[n] = \sum_{m=0}^{N-1}x[m]\,h[(n - m)\bmod N]\qquad(0\leq n\leq N - 1) .
+\]
+In the example, with $h = (1,1,0)$, the input $(0,1,0)$ gives $(0,1,1)$, and the translated input $(0,0,1)$ gives $(1,0,1)$, which is $(0,1,1)$ translated cyclically by $1$. In general, the two computations in the proof of
+\cref{convolution-filtering:thm:lti} remain valid, because when $m$ runs once around the circle, so does $m - a$ modulo $N$, and because $x = \sum_{m=0}^{N-1}x[m]\,\tau_m\delta$. So the linear maps of $\R^N$ to itself that commute with the cyclic translations are the
+circular convolutions. The matrix of such a map has the entry $h[(n - m)\bmod N]$ in row $n$ and column $m$ (both numbered from $0$); for $N = 3$ it is
 \[
   \begin{bmatrix}h_0 & h_2 & h_1\\ h_1 & h_0 & h_2\\ h_2 & h_1 & h_0\end{bmatrix} .
 \]
-\end{remark}
+Each row is the row above, shifted cyclically by one position to the right: such a matrix is called \emph{circulant}.
 
 \begin{pitfall}[Convolution in deep learning]
 The ``convolution'' layers of PyTorch, TensorFlow and JAX compute a cross-correlation.
-Since the kernel is learned, this is harmless: the maps $x\mapsto x\star k$ and $x\mapsto x * k$ form the same
-family when $k$ runs over all kernels.
+For a learned kernel this is harmless: since $x\star k = x * \tilde k$, the maps $x\mapsto x\star k$ and $x\mapsto x * k$ form the same
+family when $k$ runs over all kernels, and training finds $\tilde k$ instead of $k$.
 It matters when a hand-designed kernel such as Sobel is applied with library functions:
 \texttt{scipy.signal.convolve2d} flips it, \texttt{scipy.signal.correlate2d},
-\texttt{cv2.filter2D} and \texttt{torch.nn.functional.conv2d} do not, and the results differ by a sign for
-antisymmetric kernels (\cref{convolution-filtering:ex:sobel}).
+\texttt{cv2.filter2D} and \texttt{torch.nn.functional.conv2d} do not. For an antisymmetric kernel, $\tilde k = -k$, the results differ by the sign (\cref{convolution-filtering:ex:sobel}).
 \end{pitfall}
 
 \section{Images}\label{convolution-filtering:sec:images}
 
 A grey-level image is a function $I[i,j]$ of the row $i$ (increasing downwards) and the column $j$
-(increasing to the right). Two-dimensional cross-correlation with a kernel $K$ indexed by
-offsets $u,v\in\{-r,\dots,r\}$ is
+(increasing to the right); the value is the brightness of the pixel, small for dark and large for bright. A kernel is now a square array $K[u,v]$ of $(2r + 1)^2$ weights, indexed by the
+offsets $u,v\in\{-r,\dots,r\}$ from its centre. The cross-correlation of $I$ with $K$ is
 \[
   (I\star K)[i,j] = \sum_{u=-r}^r\sum_{v=-r}^rI[i + u, j + v]\,K[u,v],
 \]
-the sum of the products of the kernel with the $(2r + 1)\times(2r + 1)$ patch centred at $(i,j)$. Convolution uses
-$K[-u,-v]$, the kernel rotated by $180^\circ$.
+the sum of the products of the weights with the pixels of the $(2r + 1)\times(2r + 1)$ \emph{patch} centred at $(i,j)$. The convolution $I * K$ is the cross-correlation with the flipped kernel $K[-u,-v]$. Both indices are reversed, so the array is
+rotated by $180^\circ$; a kernel that this rotation does not change gives the same result for both operations.
+
+\begin{example}[One noisy pixel]\label{convolution-filtering:ex:noisy}
+A $5\times5$ image has the value $10$ everywhere except for one wrong pixel, $26$, at the centre. Take $r = 1$ and the weights $\frac1{16}\begin{bsmallmatrix}1&2&1\\2&4&2\\1&2&1\end{bsmallmatrix}$, whose sum is $1$.
+On a patch of pixels $10$ the result is $10$. The patch of \cref{convolution-filtering:fig:patch} has eight pixels $10$ and the wrong pixel at the offset $(1,0)$, whose weight is $\frac2{16}$: the result is $10\cdot\frac{14}{16} + 26\cdot\frac2{16} = 10 + 16\cdot\frac2{16} = 12$.
+At the centre the result is $10 + 16\cdot\frac4{16} = 14$: the error $16$ has been divided by $4$, and spread over the neighbours.
+\end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.62cm, y=0.62cm, font=\footnotesize]
+  \fill[bookaccent!18] (1,0) rectangle (4,-3);
+  \draw[step=1, gray!60] (0,0) grid (5,-5);
+  \foreach \i in {0,...,4} \foreach \j in {0,...,4} {
+    \pgfmathtruncatemacro{\v}{(\i==2 && \j==2) ? 26 : 10} \node at (\j+0.5,-\i-0.5) {\v};}
+  \draw[very thick, bookaccent] (1,0) rectangle (4,-3);
+  \node[anchor=south] at (2.5,0.1) {image $I$};
+  \node[font=\normalsize] at (6,-2.5) {$\star$};
+  \begin{scope}[shift={(7,-1)}]
+    \fill[bookexample!15] (0,0) rectangle (3,-3); \draw[step=1, gray!60] (0,0) grid (3,-3); \draw[very thick, bookexample] (0,0) rectangle (3,-3);
+    \foreach \i/\j/\v in {0/0/1,0/1/2,0/2/1,1/0/2,1/1/4,1/2/2,2/0/1,2/1/2,2/2/1} \node at (\j+0.5,-\i-0.5) {$\v$};
+    \node[anchor=south] at (1.5,0.1) {kernel $16K$};
+  \end{scope}
+  \node[font=\normalsize] at (11,-2.5) {$=$};
+  \begin{scope}[shift={(12,-1)}]
+    \fill[bookaccent!18] (1,0) rectangle (2,-1); \draw[step=1, gray!60] (0,0) grid (3,-3); \draw (0,0) rectangle (3,-3);
+    \foreach \i/\j/\v in {0/0/11,0/1/12,0/2/11,1/0/12,1/1/14,1/2/12,2/0/11,2/1/12,2/2/11} \node at (\j+0.5,-\i-0.5) {$\v$};
+    \draw[very thick, bookaccent] (1,0) rectangle (2,-1);
+    \node[anchor=south] at (1.5,0.1) {$I\star K$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Cross-correlation of the $5\times5$ image of \cref{convolution-filtering:ex:noisy} with a $3\times3$ kernel. The blue patch of the image and the kernel give the blue value of the output, $12$, at the
+position of the centre of the patch. The kernel fits at $3\times3$ positions.}
+\label{convolution-filtering:fig:patch}
+\end{figure}
 
 \paragraph{Borders.} Near the border the patch leaves the image. Options are: compute only
 where it fits (``valid'', the output shrinks by $2r$ in each dimension); pad with zeros (the
 usual choice in networks); replicate the border pixels; reflect the image; or wrap it around
-(circular). Zero padding creates an artificial edge along every border where the image is not
-dark; reflection creates no jump, because each added pixel repeats the value of a pixel near
+(circular). For a row that begins with $5,7,9$, the two pixels added on the left are $0,0$ with zeros, $5,5$ with replication, and $7,5$ with a reflection that includes the border pixel. Zero padding creates an artificial edge along every border where the image is not
+dark; replication and reflection create no such jump, because each added pixel has the value of a pixel at or near
 the border.
 
-\paragraph{Separable kernels.} If $K = pq^\top$ is the outer product of two
+\paragraph{Separable kernels.} A large kernel is expensive: $(2r + 1)^2$ multiplications for each pixel. Some kernels can be applied more cheaply. The kernel $K$ is \emph{separable} if it is the outer product $K = pq^\top$ of two
 vectors $p,q\in\R^{2r+1}$, that is $K[u,v] = p[u]\,q[v]$ for
-$u,v\in\{-r,\dots,r\}$, then
+$u,v\in\{-r,\dots,r\}$. Then
 \[
   (I\star K)[i,j] = \sum_{u=-r}^r\sum_{v=-r}^rI[i + u,j + v]\,p[u]\,q[v]
-  = \sum_{v=-r}^rq[v]\Bigl(\sum_{u=-r}^rI[i + u,j + v]\,p[u]\Bigr),
+  = \sum_{v=-r}^rq[v]\Bigl(\sum_{u=-r}^rI[i + u,j + v]\,p[u]\Bigr) .
 \]
-that is $I\star K = (I\star p)\star q^\top$:
-a column filter followed by a row filter. The cost per pixel drops from $(2r +
-1)^2$ to $2(2r + 1)$ multiplications.
+The sum in brackets, call it $J[i,j + v]$, runs over $2r + 1$ pixels of one column: $J = I\star p$ is the image filtered by the column of $p$, a $(2r + 1)\times1$ kernel. What remains, $\sum_vJ[i,j + v]\,q[v]$, filters $J$ by the row $q^\top$. So
+$I\star K = (I\star p)\star q^\top$:
+a column filter followed by a row filter. Each pixel of $J$ costs $2r + 1$ multiplications, and so does each pixel of the result: the cost per pixel drops from $(2r +
+1)^2$ to $2(2r + 1)$ multiplications, for $r = 3$ from $49$ to $14$.
 
-\paragraph{Smoothing.} The box filter $\frac19\mathbf 1\mathbf 1^\top$ averages a $3\times3$ patch. The binomial filter
+\paragraph{Smoothing.} A kernel with non-negative weights of sum $1$ replaces each pixel by a weighted mean of its patch, which reduces the noise. The box filter, the $3\times3$ kernel with all weights $\frac19$, takes the plain mean. The binomial filter of \cref{convolution-filtering:ex:noisy},
 \[
   \tfrac1{16}\begin{bmatrix}1\\2\\1\end{bmatrix}\begin{bmatrix}1&2&1\end{bmatrix} = \tfrac1{16}\begin{bmatrix}1&2&1\\2&4&2\\1&2&1\end{bmatrix}
 \]
-approximates a Gaussian; Gaussian filters
-$K[u,v]\propto e^{-(u^2 + v^2)/(2s^2)}$ are separable ($e^{-u^2/(2s^2)}$ times $e^{-v^2/(2s^2)}$) and isotropic
-(the weight depends only on the distance $\sqrt{u^2 + v^2}$ to the centre), and are the usual way to reduce
+gives more weight to the centre and approximates a Gaussian filter. A \emph{Gaussian filter} of width $s$ (in pixels) has the weights $K[u,v] = \frac1Ze^{-(u^2 + v^2)/(2s^2)}$, where $Z$ is the constant that makes their sum $1$. It is
+separable, because $e^{-(u^2 + v^2)/(2s^2)} = e^{-u^2/(2s^2)}\,e^{-v^2/(2s^2)}$, and isotropic: the weight depends only on the distance $\sqrt{u^2 + v^2}$ to the centre. Gaussian filters are the usual way to reduce
 noise before differentiating.
 
 \section{Image gradients}\label{convolution-filtering:sec:gradients}
 
+Edges are the places where the brightness changes fast, that is, where its derivatives are large. How do we compute a derivative from pixels?
 Think of the image as samples of a smooth intensity $I(x,y)$, with $x$ the column and $y$ the row
-coordinate, sampled with a pixel spacing $\Delta$. By Taylor expansion, the
-central difference $(I[i,j + 1] - I[i,j - 1])/(2\Delta)$ approximates
-$\partial I/\partial x$ with error $O(\Delta^2)$. With the pixel as unit of
-length ($\Delta = 1$), it is the
-cross-correlation with $\frac12\begin{bmatrix}-1 & 0 & 1\end{bmatrix}$. Differences amplify noise, so they are combined with
-smoothing in the other direction.
+coordinate (so $y$ points down), taken with a pixel spacing $\Delta$: $I[i,j] = I(j\Delta, i\Delta)$. Taylor's formula at $x = j\Delta$, for fixed $y$, gives
+\[
+  I(x\pm\Delta,y) = I(x,y)\pm\Delta\,\frac{\partial I}{\partial x}(x,y) + \frac{\Delta^2}2\,\frac{\partial^2I}{\partial x^2}(x,y) + O(\Delta^3) .
+\]
+In the difference of the two formulas the terms $I(x,y)$ and the second derivatives cancel:
+\[
+  \frac{I[i,j + 1] - I[i,j - 1]}{2\Delta} = \frac{\partial I}{\partial x}(x,y) + O(\Delta^2) .
+\]
+This is the \emph{central difference}. With the pixel as unit of length ($\Delta = 1$), it is the
+cross-correlation with the row $\frac12\begin{bmatrix}-1 & 0 & 1\end{bmatrix}$. For instance the pixels $4, 6, 10$ in a row give the derivative $(10 - 4)/2 = 3$ at the middle one.
+
+Differences are sensitive to noise: in a smooth image two neighbouring pixels are nearly equal, so their difference is small, whereas the noises of the two pixels do not cancel. For this reason the difference in one direction is combined with
+a smoothing in the other direction.
 
 \begin{definition}[Sobel, Prewitt and Scharr kernels]\label{convolution-filtering:def:sobel}
+The \emph{Sobel kernels} for the horizontal and the vertical derivative are
 \[
   S_x = \begin{bmatrix}1\\2\\1\end{bmatrix}\begin{bmatrix}-1 & 0 & 1\end{bmatrix} = \begin{bmatrix}-1 & 0 & 1\\-2 & 0 & 2\\-1 & 0 & 1\end{bmatrix},\qquad
   S_y = S_x^\top = \begin{bmatrix}-1 & -2 & -1\\0 & 0 & 0\\1 & 2 & 1\end{bmatrix} .
 \]
-Prewitt uses the smoothing weights $(1,1,1)$, Scharr $(3,10,3)$, for better rotational accuracy.
+The \emph{Prewitt kernels} are obtained by replacing the smoothing weights $1,2,1$ by $1,1,1$, the \emph{Scharr kernels} by replacing them by $3,10,3$.
 \end{definition}
 
+The weights of Scharr are chosen to make the computed direction of the gradient more accurate for edges in all orientations.
+
+These kernels contain neither the factor $\frac12$ of the central difference nor a factor that makes the smoothing weights sum to $1$. So they give a multiple of the derivative. Which one?
+
 \begin{proposition}[What Sobel computes]\label{convolution-filtering:prop:sobel}
-On a linear image $I[i,j] = aj + bi + c$, the cross-correlations are $I\star S_x = 8a$ and $I\star S_y = 8b$ at every interior
-pixel: Sobel by cross-correlation computes $8\,\partial I/\partial x$ and $8\,\partial I/\partial y$, with $y$ pointing down. (Prewitt gives
-$6\times$, Scharr $32\times$ the derivative.) Convolution with $S_x$ gives $-8\,\partial I/\partial x$. On a smooth image that is not
-linear, the same holds approximately.
+Let $I[i,j] = aj + bi + c$, an image whose intensity is an affine function, with $\partial I/\partial x = a$ and $\partial I/\partial y = b$ ($y$ pointing down). At every interior pixel:
+\begin{enumerate}[nosep]
+  \item the cross-correlations with the Sobel kernels are $I\star S_x = 8a$ and $I\star S_y = 8b$;
+  \item the factor is $6$ instead of $8$ for the Prewitt kernels and $32$ for the Scharr kernels;
+  \item the convolutions with the Sobel kernels are $I * S_x = -8a$ and $I * S_y = -8b$.
+\end{enumerate}
 \end{proposition}
 
 \begin{proof}
-Row $u$ of $S_x$ computes $I[i + u,j + 1] - I[i + u, j - 1] = 2a$ with the weight $1$, $2$ or $1$; the weights sum to
-$4$, so the response is $4\cdot2a = 8a$. For $S_y$, column $v$ computes $I[i + 1,j + v] - I[i - 1, j + v] = 2b$ with the same
-weights, and the response is $8b$. With the weights $1,1,1$ of Prewitt the sum is $3$, hence $6a$; with
-$3,10,3$ it is $16$, hence $32a$. Convolution uses the kernel rotated by $180^\circ$, and
-$S_x[-u,-v] = -S_x[u,v]$: the sign changes.
+Let $w_{-1}, w_0, w_1$ be the smoothing weights ($1,2,1$ for Sobel). The entries of the kernel for the horizontal derivative are $-w_u$, $0$, $w_u$ in the row $u$, so its cross-correlation with $I$ is
+\[
+  \sum_{u=-1}^1w_u\bigl(I[i + u,j + 1] - I[i + u,j - 1]\bigr) = \sum_{u=-1}^1w_u\bigl(a(j + 1) - a(j - 1)\bigr) = 2a\,(w_{-1} + w_0 + w_1),
+\]
+because the terms $b(i + u) + c$ cancel in each difference. The kernel for the vertical derivative is the transpose, with the entries $-w_v$, $0$, $w_v$ in the column $v$, and gives
+\[
+  \sum_{v=-1}^1w_v\bigl(I[i + 1,j + v] - I[i - 1,j + v]\bigr) = \sum_{v=-1}^1w_v\bigl(b(i + 1) - b(i - 1)\bigr) = 2b\,(w_{-1} + w_0 + w_1) .
+\]
+The sum of the weights is $1 + 2 + 1 = 4$ for Sobel, $1 + 1 + 1 = 3$ for Prewitt and $3 + 10 + 3 = 16$ for Scharr: the factors are $2\cdot4 = 8$, $2\cdot3 = 6$ and $2\cdot16 = 32$. Finally, the convolution with $S_x$ is the cross-correlation with the rotated kernel
+$S_x[-u,-v]$. The rotation exchanges the columns $-1$ and $1$, which have opposite signs, and the rows $-1$ and $1$, which have equal weights: $S_x[-u,-v] = -S_x[u,v]$. So the sign changes; the same computation with rows and columns exchanged gives $S_y[-u,-v] = -S_y[u,v]$.
 \end{proof}
 
-The factor is irrelevant for detecting edges when the threshold is relative (a fraction of
-the largest response) but matters when the gradient is used quantitatively. From the two responses $G_x = I\star S_x$, $G_y = I\star S_y$:
+A smooth image is nearly affine on a $3\times3$ patch, and the result holds approximately: with the spacing $\Delta$, the response to $S_x$ is $8\Delta\,\partial I/\partial x + O(\Delta^3)$. Indeed the row $u$ contributes $w_u\bigl(2\Delta\,\partial I/\partial x + O(\Delta^3)\bigr)$,
+where the derivative is taken at the height $y + u\Delta$, that is $\frac{\partial I}{\partial x}(x,y) + u\Delta\,\frac{\partial^2I}{\partial x\,\partial y}(x,y) + O(\Delta^2)$; and the middle term disappears from the sum over $u$, because $w_{-1} = w_1$.
+
+The factor $8$ does not matter for detecting edges when the threshold is relative (a fraction of
+the largest response), but it does when the gradient is used quantitatively.
+
+\paragraph{Magnitude and direction.} The two responses $G_x = I\star S_x$ and $G_y = I\star S_y$ are the coordinates of the vector $(G_x, G_y)$, $8$ times the gradient of $I$. Its length and its angle with the $x$-axis are
 \[
   G = \sqrt{G_x^2 + G_y^2},\qquad\theta = \operatorname{atan2}(G_y, G_x)\in(-180^\circ, 180^\circ] .
 \]
-$G$ is large on edges; $\theta$ is the direction of steepest increase, perpendicular to the edge.
-The two-argument arctangent distinguishes opposite directions, which $\arctan(G_y/G_x)$ cannot,
-and handles $G_x = 0$. Where $G = 0$ there is no direction; software returns
-$\operatorname{atan2}(0,0) = 0$. For display, $\theta$ is mapped to the hue of the HSV colour wheel (red $0^\circ$, green
+$G$ is large on edges. The gradient is the direction of steepest increase, and it is perpendicular to the level curves of $I$; an edge follows a level curve, so $\theta$ is the direction perpendicular to the edge, towards the bright side. Since $y$ points down, a positive angle turns
+clockwise on the screen: $\theta = 90^\circ$ points down.
+The two-argument arctangent $\operatorname{atan2}(G_y, G_x)$ is the angle of the vector $(G_x, G_y)$. It distinguishes opposite directions, which $\arctan(G_y/G_x)$ cannot (the quotient is the same for $(1,1)$ and $(-1,-1)$, whose angles are $45^\circ$ and $-135^\circ$),
+and it handles $G_x = 0$. Where $G = 0$ there is no direction; software returns
+$\operatorname{atan2}(0,0) = 0$. To display $\theta$, one maps it to a colour on the colour wheel (red $0^\circ$, green
 $120^\circ$, blue $240^\circ$), so that opposite directions get complementary colours.
 
 \begin{example}[An edge with a step]\label{convolution-filtering:ex:sobel}
@@ -241,7 +390,12 @@ moving one column left in the bottom two rows:
   G_x = \begin{bmatrix}0&40&40\\10&40&30\\30&40&10\end{bmatrix},\qquad
   G_y = \begin{bmatrix}0&0&0\\10&20&10\\10&20&10\end{bmatrix}
 \]
-(valid cross-correlation, so the outputs are the $3\times3$ interior pixels). The vertical part
+(valid cross-correlation, so the outputs are the $3\times3$ interior pixels). For instance, the patch of the central pixel has the rows $(0,0,10)$, $(0,0,10)$, $(0,10,10)$, so there
+\begin{align*}
+  G_x &= 1\cdot(10 - 0) + 2\cdot(10 - 0) + 1\cdot(10 - 0) = 40,\\
+  G_y &= 1\cdot(0 - 0) + 2\cdot(10 - 0) + 1\cdot(10 - 10) = 20 .
+\end{align*}
+The vertical part
 of the edge gives $G_x = 40 = 8\times(10/2)$, a jump of $10$ over two pixels; where the boundary steps, $G_y$
 is positive (brighter below). The magnitudes and directions are
 \[
@@ -249,54 +403,143 @@ is positive (brighter below). The magnitudes and directions are
   \theta = \begin{bmatrix}0^\circ&0^\circ&0^\circ\\45^\circ&26.6^\circ&18.4^\circ\\18.4^\circ&26.6^\circ&45^\circ\end{bmatrix}:
 \]
 the gradient points right, and tilts downwards near the step (in the flat top-left pixel,
-where $G = 0$, the angle $0^\circ$ is only the convention of $\operatorname{atan2}$). \texttt{scipy.signal.convolve2d}
+where $G = 0$, the angle $0^\circ$ is only the convention of $\operatorname{atan2}$); see \cref{convolution-filtering:fig:step}. \texttt{scipy.signal.convolve2d}
 with $S_x$ returns $-G_x$.
 \end{example}
 
-\paragraph{Second derivatives.} The Laplacian kernel $\begin{bmatrix}0&1&0\\1&-4&1\\0&1&0\end{bmatrix}$ approximates
-$\partial^2I/\partial x^2 + \partial^2I/\partial y^2$. Across a straight edge the first derivative is largest in absolute value at the edge, so the
-second derivative changes sign there: edges are looked for among the zero crossings of the
-Laplacian. (Not every zero crossing is an edge: the points where the first derivative is
-smallest in absolute value can give one too.) The Canny detector (Canny, \emph{A
-Computational Approach to Edge Detection}, IEEE TPAMI, 1986) smooths with a Gaussian,
-computes $G$ and $\theta$, keeps local maxima of $G$ along $\theta$, and links them with two thresholds.
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.95cm, y=0.95cm, >=Stealth]
+  \foreach \i/\j in {0/3,0/4,1/3,1/4,2/3,2/4,3/2,3/3,3/4,4/2,4/3,4/4} \fill[gray!12] (\j,-\i) rectangle ++(1,-1);
+  \foreach \i/\j in {0/0,0/1,0/2,1/0,1/1,1/2,2/0,2/1,2/2,3/0,3/1,4/0,4/1} \fill[gray!70] (\j,-\i) rectangle ++(1,-1);
+  \draw[step=1, gray] (0,0) grid (5,-5); \draw[thick] (0,0) rectangle (5,-5);
+  \draw[thick, bookaccent, dashed] (1,-1) rectangle (4,-4);
+  \foreach \i/\j/\gx/\gy in {1/2/40/0, 1/3/40/0, 2/1/10/10, 2/2/40/20, 2/3/30/10, 3/1/30/10, 3/2/40/20, 3/3/10/10}
+    \draw[->, very thick, bookpitfall] ({\j+0.5-0.009*\gx},{-\i-0.5+0.009*\gy}) -- ({\j+0.5+0.009*\gx},{-\i-0.5-0.009*\gy});
+  \fill[bookpitfall] (1.5,-1.5) circle (1.5pt);
+  \draw[->] (0,0.25) -- (1.2,0.25) node[right, font=\small] {$x$ (columns $j$)};
+  \draw[->] (-0.25,0) -- (-0.25,-1.2) node[midway, left, font=\small] {$y$ (rows $i$)};
+\end{tikzpicture}
+\caption{The image of \cref{convolution-filtering:ex:sobel} (dark cells $0$, light cells $10$). Inside the dashed blue square of the interior pixels, the vector $(G_x, G_y)$ is drawn as a red arrow centred on its pixel, with a length proportional to $G$;
+a dot marks the pixel where the vector is $0$.}
+\label{convolution-filtering:fig:step}
+\end{figure}
+
+\paragraph{Second derivatives.} An edge can also be found with second derivatives. Adding the two Taylor formulas above instead of subtracting them, the first derivatives cancel:
+\[
+  I[i,j + 1] - 2I[i,j] + I[i,j - 1] = \Delta^2\,\frac{\partial^2I}{\partial x^2} + O(\Delta^3) .
+\]
+The same difference along the column, added to this one, gives the \emph{Laplacian kernel} $\begin{bsmallmatrix}0&1&0\\1&-4&1\\0&1&0\end{bsmallmatrix}$. With the pixel as unit of length, it approximates the Laplacian
+$\partial^2I/\partial x^2 + \partial^2I/\partial y^2$.
+
+Consider now a straight vertical edge, whose intensity depends on $x$ only and rises from dark to bright, as in \cref{convolution-filtering:fig:laplacian}. The Laplacian is then the second derivative in $x$. The first derivative has a maximum at the edge; before it the first derivative increases, so the second one is positive, and after it the second one is negative: the
+second derivative changes sign at the edge. For this reason edges are looked for among the \emph{zero crossings} of the
+Laplacian, the places where it changes sign. In the first row of the output for the image of \cref{convolution-filtering:ex:sobel}, the Laplacian kernel gives $0, 10, -10$: the sign changes between the last dark pixel and the first bright one.
+Not every zero crossing is an edge: the second derivative changes sign also where the first derivative has a local minimum, between two edges.
+
+\begin{figure}[ht]
+\noindent
+\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=4.6cm, xmin=-6, xmax=6, ymin=-0.1, ymax=1.15, axis lines=left, xtick={0}, xticklabels={edge}, ytick={0,1}, xlabel={$x$}, label style={font=\small}, tick label style={font=\small}, clip=false]
+  \addplot[very thick, black, domain=-6:6, samples=80] {1/(1+exp(-x))};
+  \addplot[very thick, bookaccent, domain=-6:6, samples=80] {exp(-x)/(1+exp(-x))^2};
+  \draw[dashed, gray] (axis cs:0,-0.1) -- (axis cs:0,1.1);
+  \node[font=\small, anchor=south east] at (axis cs:5.8,1.0) {$I$};
+  \node[font=\small, bookaccent, anchor=west] at (axis cs:1.6,0.24) {$\partial I/\partial x$};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=4.6cm, xmin=-6, xmax=6, ymin=-0.13, ymax=0.14, axis x line=middle, axis y line=left, xtick=\empty, ytick={-0.1,0,0.1}, yticklabels={$-0.1$,$0$,$0.1$}, xlabel={$x$}, label style={font=\small}, tick label style={font=\small}, clip=false]
+  \addplot[very thick, bookpitfall, domain=-6:6, samples=120] {exp(-x)/(1+exp(-x))^2*(1-2/(1+exp(-x)))};
+  \draw[dashed, gray] (axis cs:0,-0.13) -- (axis cs:0,0.13);
+  \fill (axis cs:0,0) circle (2pt);
+  \node[font=\small, bookpitfall, anchor=west] at (axis cs:-0.1,0.105) {$\partial^2I/\partial x^2$};
+  \node[font=\small, anchor=north east] at (axis cs:0,-0.01) {edge};
+\end{axis}
+\end{tikzpicture}
+\caption{Cut through a vertical edge, here $I(x,y) = 1/(1 + e^{-x})$. Left: the intensity (black) and its first derivative (blue), which is largest at the edge. Right: the second derivative (red), which changes sign at the edge (black dot).}
+\label{convolution-filtering:fig:laplacian}
+\end{figure}
+
+\paragraph{The Canny detector} (Canny, \emph{A
+Computational Approach to Edge Detection}, IEEE TPAMI, 1986) returns thin, connected edges in four steps: smooth with a Gaussian;
+compute $G$ and $\theta$; keep a pixel only if $G$ has a local maximum there along the direction $\theta$, that is across the edge; and apply two thresholds, where the pixels above the high one start the edges, and the pixels between the two thresholds are kept only if they are connected to such a pixel.
 
 \section{From gradients to features}\label{convolution-filtering:sec:features}
 
-\paragraph{Corners.} On an edge the gradient has one direction; at a corner, several. The
-\emph{structure tensor} summarizes the gradients in a window $\mathcal W$ around a pixel, with weights
+To recognize an object, or to match two photographs of the same scene, one compares features. This section describes the classical ones, all computed from the gradient.
+
+\paragraph{Corners.} A corner is a good point for matching two images: along a straight edge all points look alike, but a corner is recognized exactly. What distinguishes the two? On an edge the gradient has one direction; at a corner, several (\cref{convolution-filtering:fig:corner}). The
+\emph{structure tensor} summarizes the gradients in a window $\mathcal W$ of pixels around a point, with weights
 $w_{ij}\geq0$ (often Gaussian):
 \[
-  M = \sum_{(i,j)\in\mathcal W}w_{ij}\begin{bmatrix}G_x^2 & G_xG_y\\ G_xG_y & G_y^2\end{bmatrix} .
+  M = \sum_{(i,j)\in\mathcal W}w_{ij}\begin{bmatrix}G_x[i,j]^2 & G_x[i,j]\,G_y[i,j]\\ G_x[i,j]\,G_y[i,j] & G_y[i,j]^2\end{bmatrix} .
 \]
-$M$ is symmetric, and for a vector $e = (e_1,e_2)$, $e^\top Me = \sum w_{ij}(G_xe_1 + G_ye_2)^2\geq0$: the weighted sum of the squared
-derivatives in the direction $e$ (up to the factor $8^2$ of Sobel). So $M$ is positive semi-definite, and its eigenvalues
-$\lambda_1\geq\lambda_2\geq0$ measure the variation of the image along its eigenvectors: both small in a flat region, $\lambda_1\gg\lambda_2\approx0$ on a straight edge, both large at
-a corner. Harris and Stephens (\emph{A Combined Corner and Edge Detector}, Alvey Vision
-Conference, 1988) avoid the eigenvalues with the response $R = \det M - \kappa(\tr M)^2 = \lambda_1\lambda_2 - \kappa(\lambda_1 + \lambda_2)^2$,
-$\kappa\approx0.05$, which is large and positive at corners and negative on edges (for $\lambda_2 = 0<\lambda_1$ it
-is $-\kappa\lambda_1^2$).
+This matrix is symmetric. For a unit vector $e = (e_1,e_2)$, and writing $G_x, G_y$ for the values at $(i,j)$,
+\[
+  e^\top Me = \sum_{(i,j)\in\mathcal W}w_{ij}\bigl(G_x^2e_1^2 + 2G_xG_ye_1e_2 + G_y^2e_2^2\bigr) = \sum_{(i,j)\in\mathcal W}w_{ij}\,(G_xe_1 + G_ye_2)^2\geq0 .
+\]
+The number $G_xe_1 + G_ye_2$ is, up to the factor $8$ of Sobel, the derivative of $I$ in the direction $e$: so $e^\top Me$ measures how much the image varies in the direction $e$ inside the window. As $M$ is symmetric and positive semi-definite, it has two eigenvalues
+$\lambda_1\geq\lambda_2\geq0$, which are the largest and the smallest value of $e^\top Me$ over the unit vectors $e$, reached at the eigenvectors. Three cases:
+\begin{itemize}[nosep]
+  \item flat region: the image varies in no direction, and both eigenvalues are small;
+  \item straight edge: it varies across the edge and not along it, $\lambda_1\gg\lambda_2\approx0$;
+  \item corner: it varies in every direction, and both eigenvalues are large.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.72cm, y=0.72cm, >=Stealth]
+  \begin{scope}
+    \fill[gray!12] (0,0) rectangle (5,-5); \draw[step=1, gray!70] (0,0) grid (5,-5); \draw[thick] (0,0) rectangle (5,-5);
+    \foreach \i in {0,...,4} \foreach \j in {0,...,4} \fill[bookpitfall] (\j+0.5,-\i-0.5) circle (1pt);
+    \node[anchor=north, align=center, font=\small] at (2.5,-5.2) {flat region\\$M = 0$\\$\lambda_1 = \lambda_2 = 0$};
+  \end{scope}
+  \begin{scope}[shift={(7,0)}]
+    \fill[gray!70] (0,0) rectangle (2,-5); \fill[gray!12] (2,0) rectangle (5,-5); \draw[step=1, gray!70] (0,0) grid (5,-5); \draw[thick] (0,0) rectangle (5,-5);
+    \foreach \i in {0,...,4} \foreach \j in {1,2} \draw[->, thick, bookpitfall] (\j+0.1,-\i-0.5) -- (\j+0.9,-\i-0.5);
+    \node[anchor=north, align=center, font=\small] at (2.5,-5.2) {straight edge\\$M = \begin{bsmallmatrix}160&0\\0&0\end{bsmallmatrix}$\\$\lambda_1 = 160$, $\lambda_2 = 0$};
+  \end{scope}
+  \begin{scope}[shift={(14,0)}]
+    \fill[gray!70] (0,0) rectangle (5,-5); \fill[gray!12] (2,-2) rectangle (5,-5); \draw[step=1, gray!70] (0,0) grid (5,-5); \draw[thick] (0,0) rectangle (5,-5);
+    \foreach \i/\j/\gx/\gy in {1/1/1/1, 1/2/1/3, 1/3/0/4, 1/4/0/4, 2/1/3/1, 2/2/3/3, 2/3/0/4, 2/4/0/4, 3/1/4/0, 3/2/4/0, 4/1/4/0, 4/2/4/0}
+      \draw[->, thick, bookpitfall] ({\j+0.5-0.1*\gx},{-\i-0.5+0.1*\gy}) -- ({\j+0.5+0.1*\gx},{-\i-0.5-0.1*\gy});
+    \node[anchor=north, align=center, font=\small] at (2.5,-5.2) {corner\\$M = \begin{bsmallmatrix}84&16\\16&84\end{bsmallmatrix}$\\$\lambda_1 = 100$, $\lambda_2 = 68$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Three $5\times5$ windows of images with the values $0$ (dark) and $1$ (light), and the Sobel gradients (red arrows, with a length proportional to $G$; in the flat region they are $0$, drawn as dots). Below, the structure tensor with all weights $1$ and its eigenvalues.}
+\label{convolution-filtering:fig:corner}
+\end{figure}
+
+Harris and Stephens (\emph{A Combined Corner and Edge Detector}, Alvey Vision
+Conference, 1988) avoid computing the eigenvalues. Since $\det M = \lambda_1\lambda_2$ and $\tr M = \lambda_1 + \lambda_2$, the \emph{Harris response}
+\[
+  R = \det M - \kappa(\tr M)^2 = \lambda_1\lambda_2 - \kappa(\lambda_1 + \lambda_2)^2,\qquad\kappa\approx0.05,
+\]
+is a function of the eigenvalues that needs only the entries of $M$. On a perfect edge, $\lambda_2 = 0<\lambda_1$, it is $-\kappa\lambda_1^2<0$. For two equal eigenvalues $\lambda$ it is $(1 - 4\kappa)\lambda^2>0$, which is large when $\lambda$ is large. In a flat region it is close to $0$.
+In \cref{convolution-filtering:fig:corner}, with $\kappa = 0.05$: $R = -0.05\cdot160^2 = -1280$ for the edge, and $R = 100\cdot68 - 0.05\cdot168^2 = 6800 - 1411.2 = 5388.8$ for the corner. For $\kappa = 0.05$ the response is positive exactly when
+$\lambda_2>0.056\,\lambda_1$ (solve $t - 0.05(1 + t)^2 = 0$ for $t = \lambda_2/\lambda_1$ in $[0,1]$).
 
 \paragraph{Histograms of oriented gradients.} HOG (Dalal and Triggs,
 \emph{Histograms of Oriented Gradients for Human Detection}, CVPR, 2005)
 divides
 the image into cells of, say, $8\times8$ pixels, builds in each cell a histogram of the directions $\theta$
-weighted by the magnitudes $G$, normalizes the histograms over overlapping blocks of cells,
-and concatenates them. (For pedestrians the paper found it better to ignore the sign of the
-gradient, that is to take $\theta$ modulo $180^\circ$.) The descriptor is robust to small shifts and to
-lighting changes; with a linear SVM (\cref{ch:svm}) it was a reference method for detecting
-pedestrians before CNNs.
-SIFT (Lowe, \emph{Distinctive Image Features from Scale-Invariant Keypoints}, IJCV, 2004)
-detects keypoints as extrema of differences of Gaussians across scales and describes each
-by gradient histograms in a rotated local frame, which aims at invariance to scale and
-rotation.
+weighted by the magnitudes $G$ (the range of the angles is cut into, say, nine intervals, and each pixel adds its $G$ to the interval that contains its $\theta$), normalizes the histograms over overlapping blocks of cells,
+and concatenates them into one long vector, the \emph{descriptor} of the image. (For pedestrians the paper found it better to ignore the sign of the
+gradient, that is to take $\theta$ modulo $180^\circ$.) Why these steps? A small shift of the object moves few pixels from one cell to another, so the histograms change little; a stronger light multiplies all the $G$ of a block by the same factor, which the normalization removes. With a linear SVM (\cref{ch:svm}), HOG was a reference method for detecting
+pedestrians before convolutional networks.
+
+\paragraph{SIFT} (scale-invariant feature transform; Lowe, \emph{Distinctive Image Features from Scale-Invariant Keypoints}, IJCV, 2004)
+chooses a set of \emph{keypoints} in the image and describes the surroundings of each one. The image is smoothed with Gaussians of increasing width $s$, and two consecutive results are subtracted; the keypoints are the local extrema of these differences in position and in width, and the width at the extremum gives the
+size of the detail. The descriptor consists of gradient histograms, computed in a window of this size whose axes are rotated to the main direction of the gradients. So it is nearly unchanged when the image is enlarged or rotated.
 
 \paragraph{Learned filters.} The first layer of a convolutional network trained on natural
 images learns, among others, oriented edge detectors similar to Sobel kernels, and
 colour-blob detectors (Krizhevsky, Sutskever and Hinton, NeurIPS, 2012, Fig.~3). The
 following chapters replace hand-designed filters by learned ones, stacked in many layers.
 
-\paragraph{In code.} The gradient of an image \texttt{I}, with the borders reflected:
+\Needspace{16\baselineskip}
+\paragraph{In code.} The gradient of an image \texttt{I} (a two-dimensional array), with the borders reflected:
 \begin{lstlisting}[language=Python]
 import numpy as np
 from scipy.signal import correlate2d
@@ -330,18 +573,21 @@ theta = np.degrees(np.arctan2(Gy, Gx))                    # in (-180, 180]
 \begin{exercise}\label{convolution-filtering:exr:1}
 Compute $x * k$ and $x\star k$ for $x = (1, 2, 3)$ (positions $0,1,2$) and $k = (1, -1)$ (positions $0,1$). Which one computes
 the backward difference $x[n] - x[n - 1]$, and what does the other compute?
+\hint{write both sums for general $n$ first; only $m = 0$ and $m = 1$ occur in $k[m]$.}
 \solutionlink{convolution-filtering:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{convolution-filtering:exr:2}
 Show that the transpose of the $4\times3$ Toeplitz matrix $T$ of $x\mapsto x * k$ (full convolution, $k = (k_1,k_2)$) is the
 matrix of a valid cross-correlation with $k$, mapping $\R^4\to\R^3$.
+\hint{write $T^\top$ and compute one coordinate of $T^\top y$.}
 \solutionlink{convolution-filtering:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{convolution-filtering:exr:3}
-Show that the Scharr kernel gives $32\,\partial I/\partial x$ on a linear image, and that the Laplacian kernel gives $0$ on
-any image of the form $aj + bi + c$ and $2$ on $I[i,j] = j^2$.
+Show that the Scharr kernel gives $32\,\partial I/\partial x$ on an image $I[i,j] = aj + bi + c$, and that the Laplacian kernel gives $0$ on
+the same image, and $2$ on $I[i,j] = j^2$.
+\hint{write the Laplacian as the sum of a second difference in the row and one in the column.}
 \solutionlink{convolution-filtering:exr:3}
 \end{exercise}
 
@@ -349,6 +595,7 @@ any image of the form $aj + bi + c$ and $2$ on $I[i,j] = j^2$.
 Compute the structure tensor (all weights $1$) of the $3\times3$ block of $(G_x, G_y)$ in
 \cref{convolution-filtering:ex:sobel}, its eigenvalues, and the Harris response with $\kappa = 0.05$. Then do the
 same for the top row alone. Which looks more like a corner?
+\hint{the eigenvalues of a symmetric $2\times2$ matrix are $\frac12\tr M\pm\sqrt{\frac14(\tr M)^2 - \det M}$.}
 \solutionlink{convolution-filtering:exr:4}
 \end{exercise}
 
