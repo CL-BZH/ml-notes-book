@@ -77,8 +77,9 @@ the partner of view $i$. Each view is an anchor whose candidates are the $2B - 1
   \ell_i = -\log\frac{e^{s_{i\pi(i)}/\tau}}{\sum_{l\neq
   i}e^{s_{il}/\tau}},\qquad\mathcal L = \frac1{2B}\sum_{i=1}^{2B}\ell_i .
 \]
-It is the symmetric in-batch InfoNCE of \cref{contrastive-learning:sec:batch} with $N = 2B - 1$ candidates, $2B - 2$ of them
-negatives. A batch is a $2B\times2B$ similarity matrix: the diagonal is excluded, each row is a softmax
+It is an in-batch InfoNCE (\cref{contrastive-learning:sec:batch}) in which both views of every other image are negatives: $N = 2B - 1$ candidates, $2B - 2$ of them
+negatives. The two views of one image are not independent of each other, so the hypothesis of \cref{contrastive-learning:thm:bound} on the negatives is not satisfied, and
+that theorem does not say that $\log(2B - 1) - \mathcal L$ is, in expectation, a lower bound of the mutual information. A batch is a $2B\times2B$ similarity matrix: the diagonal is excluded, each row is a softmax
 classification, and the target column of row $i$ is $\pi(i)$. In code:
 \begin{lstlisting}[language=Python]
 import torch
@@ -131,7 +132,7 @@ A self-supervised representation is judged by what it makes easy downstream.
   \item \textbf{Fine-tuning and transfer.} Use the encoder as initialization and train it on a
         downstream task, possibly with few labels, as in \cref{ch:transfer-learning}.
 \end{itemize}
-The contrastive loss itself is a poor guide: a lower InfoNCE loss is a
+The contrastive loss itself is a poor guide: for a given $N$, a lower InfoNCE loss is a
 tighter bound on the mutual information between the views, and a larger
 mutual information does not imply a better downstream accuracy
 (\cref{contrastive-learning:rem:mi}).
@@ -179,7 +180,7 @@ def moco_step(x_q, x_k):                       # two augmented views of the same
     queue = torch.cat([k, queue])[:K]          # enqueue the new keys, drop the oldest
     return loss
 \end{lstlisting}
-MoCo~v2 added SimCLR's projection head and stronger augmentations, and matched its accuracy
+MoCo~v2 (Chen, Fan, Girshick and He, \emph{Improved Baselines with Momentum Contrastive Learning}, 2020) added SimCLR's projection head and stronger augmentations, and exceeded its accuracy
 with batches of $256$.
 
 \section{CLIP: contrasting images with text}\label{contrastive-practice:sec:clip}
@@ -199,8 +200,8 @@ column (which image matches text $j$?):
   \frac12\Bigl(-\frac1B\sum_i\log\frac{e^{s_{ii}/\tau}}{\sum_je^{s_{ij}/\tau}}
   - \frac1B\sum_j\log\frac{e^{s_{jj}/\tau}}{\sum_ie^{s_{ij}/\tau}}\Bigr).
 \]
-The batch size is $32\,768$, and the temperature is learned, as a log-parametrized scale initialized to
-$1/0.07$ and clipped at $100$. Because the text encoder can embed any phrase, CLIP classifies images
+The batch size is $32\,768$, and the temperature is learned: the trained parameter is $\log(1/\tau)$, with $1/\tau$ initialized to
+$1/0.07$ and never allowed above $100$. Because the text encoder can embed any phrase, CLIP classifies images
 \emph{zero-shot}: embed the prompts ``a photo of a \{label\}'' for every class name, and assign the image to
 the class whose prompt embedding has the highest cosine with the image embedding.
 
@@ -265,7 +266,7 @@ that the second term is minimized by encoders whose representations are
 uniformly distributed on the sphere, when such an encoder exists; $\mathcal
 L_{\mathrm{uniform}}$ measures the same spreading in a related form. The
 contrastive loss thus
-trades off two goals: make positives coincide, and spread everything else out. Wang and Isola
+combines two goals: make positives coincide, and spread everything else out. Wang and Isola
 find that directly optimizing $\mathcal L_{\mathrm{align}} + \lambda\mathcal L_{\mathrm{uniform}}$ gives representations as good as InfoNCE, and that
 both quantities predict downstream accuracy.
 
@@ -273,7 +274,7 @@ both quantities predict downstream accuracy.
 
 \paragraph{Two kinds of collapse.} \emph{Complete collapse} maps every input to the same vector: the
 positive pairs are perfectly aligned and the representation is useless. \emph{Dimensional
-collapse} is subtler: the representations vary, but only in a subspace of dimension much lower
+collapse} is subtler: the representations vary, but they stay in, or close to, an affine subspace of dimension much lower
 than $d$. It is measured by the spectrum of the covariance matrix of the representations,
 $\Sigma = \E\bigl[(\phi(x) - \mu)(\phi(x) - \mu)^\top\bigr]$ with $\mu =
 \E\phi(x)$: many near-zero eigenvalues indicate dimensional collapse. Negatives
@@ -296,16 +297,16 @@ collapse. Several methods nonetheless learn good representations from positives 
         by exchanging the two views.
   \item \textbf{SimSiam} (Chen and He, \emph{Exploring Simple Siamese Representation Learning}, 2021):
         no momentum encoder; the same network on both views, a predictor on one side and a
-        \emph{stop-gradient} on the other. The authors show that removing the stop-gradient makes
-        training collapse immediately.
+        \emph{stop-gradient} on the other. The authors observe that training collapses quickly when the stop-gradient is removed, and also
+        when the predictor is removed.
   \item \textbf{Barlow Twins} (Zbontar et al., \emph{Barlow Twins:
         Self-Supervised Learning via Redundancy Reduction}, 2021): standardize
         each dimension of the two batches of
         embeddings, compute their $d\times d$ cross-correlation matrix $C$, and minimize
         $\sum_i(1 - C_{ii})^2 + \lambda\sum_{i\neq j}C_{ij}^2$: corresponding dimensions of the two views must agree, different
         dimensions must be decorrelated, which penalizes both complete and
-        dimensional collapse (neither is compatible with the minimum $0$ of
-        this loss).
+        dimensional collapse of the embeddings: the loss is $0$ only for $C = I$, and then every dimension takes the same standardized values in the two views, so $C$ is
+        also the correlation matrix of the embeddings, which has full rank.
   \item \textbf{VICReg} (Bardes, Ponce and LeCun, \emph{VICReg:
         Variance-Invariance-Covariance Regularization for Self-Supervised
         Learning}, 2022): an invariance term (mean squared distance
@@ -313,9 +314,9 @@ collapse. Several methods nonetheless learn good representations from positives 
         dimension above a threshold) and a covariance term (penalizing off-diagonal
         covariances).
 \end{itemize}
-The first two avoid collapse through the dynamics of training, not through the loss, whose
-global minimum is still the constant solution; why the asymmetric architecture and the
-stop-gradient prevent the optimizer from reaching it is the subject of ongoing analysis. The last
+The first two avoid collapse, in the reported experiments, through the dynamics of training, not through the loss, whose
+global minimum is also attained by constant solutions; why the asymmetric architecture and the
+stop-gradient prevent the optimizer from reaching them is the subject of ongoing analysis. The last
 two put explicit anti-collapse terms in the loss, playing the role that negatives play in
 InfoNCE.
 
@@ -339,7 +340,7 @@ having negatives does not rule out dimensional collapse.
   \item With many negatives the contrastive loss decomposes into an alignment term and a
         uniformity term on the sphere.
   \item Complete collapse is prevented by negatives or by explicit variance/decorrelation terms
-        (Barlow Twins, VICReg); BYOL and SimSiam avoid it through asymmetry and stop-gradients.
+        (Barlow Twins, VICReg); BYOL and SimSiam avoid it in practice through asymmetry and stop-gradients.
         Dimensional collapse can still occur in contrastive methods,
         negatives notwithstanding.
 \end{itemize}
@@ -379,7 +380,7 @@ which the weights sum to about $63\%$.
 Compute the Barlow Twins cross-correlation matrix $C$ and the loss when every embedding is the same vector
 (complete collapse), assuming the standardization divides by the standard deviation plus a small
 $\varepsilon > 0$. What is the loss for two views whose standardized embeddings are equal and whose dimensions
-are uncorrelated?
+are uncorrelated, if $\varepsilon$ is neglected?
 \solutionlink{contrastive-practice:exr:5}
 \end{exercise}
 \end{notechapter}
