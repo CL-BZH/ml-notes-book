@@ -11,22 +11,31 @@ advances, and then compares aligned samples. The best alignment is found by dyna
 programming in time proportional to the product of the lengths. You will learn
 \begin{itemize}[nosep]
   \item alignment paths and the DTW recursion, on a worked example;
-  \item an implementation, checked on the worked example, its cost, and the
-        usual band constraint;
+  \item an implementation, checked on the worked example, its cost, the
+        usual band constraint and a cheap lower bound;
   \item why DTW is not a distance in the mathematical sense;
   \item soft-DTW, a differentiable relaxation, and what its gradient means.
 \end{itemize}
-\prerequisites{none beyond basic algorithms; \cref{sigmoid-softmax:sec:numerics} for the
-log-sum-exp.}
+\prerequisites{none beyond basic algorithms; the softmax and the log-sum-exp
+(\cref{ch:sigmoid-softmax}) for the last section.}
 \end{chapterintro}
 
 \section{Alignments}\label{dtw:sec:alignment}
 
-Let $x = (x_1,\dots,x_n)$ and $y = (y_1,\dots,y_m)$ be sequences of vectors in $\R^d$ (the lengths $n, m\geq1$ may differ),
-and $c(a, b) = \norm{a - b}^q$ a local cost with $q\geq1$, usually $q = 2$.
+The sequences $x = (0, 0, 1, 0)$ and $y = (0, 1, 0, 0)$ show the same event, a peak of
+height $1$, one moment apart. Their Euclidean distance is $\sqrt{0 + 1 + 1 + 0} = \sqrt2$,
+as large as if the peaks had nothing in common. If we let $y$ wait at its first sample while
+$x$ advances, the two peaks face each other, and all the differences are $0$. DTW makes this
+precise.
 
-\begin{definition}[Alignment path]
-An \emph{alignment path} is a sequence of index pairs $\pi = ((i_1, j_1),\dots,(i_K, j_K))$ such that
+Let $x = (x_1,\dots,x_n)$ and $y = (y_1,\dots,y_m)$ be sequences of vectors of $\R^d$ (the
+lengths $n, m\geq1$ may differ),
+and let $c(a, b) = \norm{a - b}^q$ be the \emph{local cost} of matching the samples $a$ and
+$b$, with $q\geq1$, usually $q = 2$.
+
+\begin{definition}[Alignment path, DTW]\label{dtw:def:path}
+An \emph{alignment path} is a sequence of index pairs $\pi = ((i_1, j_1),\dots,(i_K, j_K))$
+such that
 \begin{enumerate}[nosep]
   \item $(i_1, j_1) = (1, 1)$ and $(i_K, j_K) = (n, m)$ (the ends are matched);
   \item each step is $(1, 0)$, $(0, 1)$ or $(1, 1)$: $x$ advances, $y$ advances, or both.
@@ -37,15 +46,23 @@ The \emph{DTW cost} is the smallest total cost over all paths, and the DTW dista
 \]
 \end{definition}
 
-The conditions say that time runs forward in both sequences, no sample is skipped,
-and a sample may be repeated (matched with several consecutive samples of the other
-sequence) to absorb a difference of speed. There is always a path (for example, let $x$ advance to its end, then $y$), and there are finitely
-many of them, so the minimum exists. When $n$ and $m$ grow together the number of paths grows exponentially
-(\cref{dtw:exr:1}), but the cost is additive along the path, so the minimum satisfies a
-recursion.
+The conditions say that time runs forward in both sequences, that no sample is skipped,
+and that a sample may be repeated (matched with several consecutive samples of the other
+sequence) to absorb a difference of speed. In the example above, the path $(1,1), (2,1),
+(3,2), (4,3), (4,4)$ has the total cost $0$: the first sample of $y$ is matched with the
+first two of $x$, and the last sample of $x$ with the last two of $y$.
+
+There is always a path (for example, let $x$ advance to its end, then $y$), and there are finitely
+many of them, because every step increases $i + j$; so the minimum exists. How can it be
+found? When $n$ and $m$ grow together the number of paths grows exponentially
+(\cref{dtw:exr:1}), and trying them all is hopeless. But the cost is a sum along the path,
+and this gives a
+recursion on the end point of the path.
 
 \begin{proposition}[DTW recursion]\label{dtw:prop:recursion}
-For $1\leq i\leq n$ and $1\leq j\leq m$, let $D(i, j)$ be the minimal cost of a path from $(1, 1)$ to $(i, j)$. With $D(0, 0) = 0$ and $D(i, 0) = D(0, j) = +\infty$
+For $1\leq i\leq n$ and $1\leq j\leq m$, let $D(i, j)$ be the minimal cost of a path from
+$(1, 1)$ to $(i, j)$ with the steps of \cref{dtw:def:path}. With $D(0, 0) = 0$ and $D(i, 0)
+= D(0, j) = +\infty$
 for $i, j\geq1$,
 \[
   D(i, j) = c(x_i, y_j) + \min\bigl(D(i - 1, j),\ D(i, j - 1),\ D(i - 1, j - 1)\bigr),
@@ -54,40 +71,79 @@ and $\mathrm{DTW}_q(x, y)^q = D(n, m)$.
 \end{proposition}
 
 \begin{proof}
-At $(1, 1)$ the formula gives $c(x_1, y_1) + \min(+\infty, +\infty, 0)$, the cost of the only path. For $(i, j)\neq(1, 1)$,
-the last step of an optimal path to $(i, j)$ comes from one of the three predecessors that lie in the table, and the
-part of the path before this step costs at least the value of $D$ at this predecessor; so $D(i, j)$ is at least the
-right-hand side. Conversely, an optimal path to any of these predecessors, followed by $(i, j)$, is a path to $(i, j)$; so
-$D(i, j)$ is at most the right-hand side. The predecessors outside the table have the value $+\infty$ and do not count.
+\emph{Path.} We remove the last pair of a path to $(i, j)$: what remains is a path to one of
+its three possible predecessors.
+
+\emph{Start.} The only path from $(1, 1)$ to $(1, 1)$ is the single pair, with the cost
+$c(x_1, y_1)$. The formula gives $c(x_1, y_1) + \min(+\infty, +\infty, 0)$, the same number.
+
+\emph{Decomposition.} Let $(i, j)\neq(1, 1)$. The last step of a path to $(i, j)$ is $(1,
+0)$, $(0, 1)$ or $(1, 1)$, so the pair before $(i, j)$ is one of
+\[
+  (i - 1, j),\qquad(i, j - 1),\qquad(i - 1, j - 1),
+\]
+restricted to those with both indices $\geq1$; call $\mathcal P$ the set of these pairs.
+Removing the last pair turns a path $\pi$ to $(i, j)$ into a path $\pi'$ to an element of
+$\mathcal P$. Conversely, adding $(i, j)$ at the end of a path $\pi'$ to an element of
+$\mathcal P$ gives a path $\pi$ to $(i, j)$. In both cases
+\[
+  \mathrm{cost}(\pi) = \mathrm{cost}(\pi') + c(x_i, y_j),
+\]
+where the cost of a path is the sum of the local costs of its pairs.
+
+\emph{Minimum.} So the paths to $(i, j)$ are obtained by choosing first $p\in\mathcal P$,
+then a path $\pi'$ to $p$, and
+\[
+  D(i, j) = \min_{p\in\mathcal P}\ \min_{\pi'\text{ to }p}\bigl(\mathrm{cost}(\pi') + c(x_i,
+  y_j)\bigr) = c(x_i, y_j) + \min_{p\in\mathcal P}D(p) .
+\]
+The predecessors outside $\mathcal P$ have the value $+\infty$ in the table, so they do not
+change the minimum. This is the formula. Finally, the paths to $(n, m)$ are the alignment
+paths; hence $D(n, m) = \mathrm{DTW}_q(x, y)^q$.
 \end{proof}
 
-The table $D$ is filled row by row in $O(nm)$ time; an optimal path is
-recovered by walking back from $(n, m)$ to the predecessor with the smallest
-$D$ at each step. There may be several optimal paths: when two predecessors
-tie, either choice gives one.
+The table $D$ is filled row by row, each entry with one addition and two comparisons:
+$O(nm)$ operations. The proof also tells how to recover an optimal path. If $p$ is a
+predecessor of $(i, j)$ with the smallest $D(p)$, an optimal path to $p$ followed by $(i,
+j)$ is an
+optimal path to $(i, j)$. So we walk back from $(n, m)$, moving at each step to a
+predecessor with the smallest
+$D$, until $(1, 1)$. When two predecessors
+tie, either choice gives an optimal path: there may be several.
 
+\Needspace{12\baselineskip}
 \begin{example}[A worked table]\label{dtw:ex:table}
-Let $x = (1, 3, 4, 2)$ and $y = (1, 2, 4, 3, 2)$ (scalars, $q = 2$). The local costs $(x_i - y_j)^2$ and the
+Let $x = (1, 3, 4, 2)$ and $y = (1, 2, 4, 3, 2)$ (scalars, $q = 2$). The local costs $(x_i -
+y_j)^2$ and the
 cumulative costs $D(i, j)$ are
 \[
   C = \begin{bmatrix}0&1&9&4&1\\4&1&1&0&1\\9&4&0&1&4\\1&0&4&1&0\end{bmatrix},\qquad
-  D = \begin{bmatrix}\mathbf0&1&10&14&15\\4&\mathbf1&2&2&3\\13&5&\mathbf1&\mathbf2&6\\14&5&5&2&\mathbf2\end{bmatrix}.
+  D =
+  \begin{bmatrix}\mathbf0&1&10&14&15\\4&\mathbf1&2&2&3\\13&5&\mathbf1&\mathbf2&6\\14&5&5&2&\mathbf2\end{bmatrix}.
 \]
-For instance $D(2, 3) = C(2, 3) + \min(D(1, 3), D(2, 2), D(1, 2)) = 1 + \min(10, 1, 1) = 2$. The cost is $D(4, 5) = 2$ and
+In the first row of $D$ the only predecessor is on the left, so the entries are the
+cumulative sums of the first row of $C$: $0$, $0 + 1$, $1 + 9$, $10 + 4$, $14 + 1$; in the
+first column likewise $0$, $0 + 4$, $4 + 9$, $13 + 1$. Then
+\begin{align*}
+  D(2, 2) &= C_{22} + \min\bigl(D(1, 2), D(2, 1), D(1, 1)\bigr) = 1 + \min(1, 4, 0) = 1,\\
+  D(2, 3) &= C_{23} + \min\bigl(D(1, 3), D(2, 2), D(1, 2)\bigr) = 1 + \min(10, 1, 1) = 2,
+\end{align*}
+and so on. The cost is $D(4, 5) = 2$ and
 $\mathrm{DTW}_2 = \sqrt2$. Walking back along the bold entries gives the path
 $(1,1), (2,2), (3,3), (3,4), (4,5)$: $x_3 = 4$ is matched with both $y_3 = 4$
 and $y_4 = 3$, and the total cost $0 + 1 + 0 + 1 + 0 = 2$ comes from the pairs
 of values $(3, 2)$ and $(4, 3)$ (\cref{dtw:fig:alignment}). This optimal path
 is not the only one: the predecessors $(3, 4)$ and $(4, 4)$ of $(4, 5)$ tie,
-$D(3, 4) = D(4, 4) = 2$, and $(1,1), (2,2), (3,3), (4,4), (4,5)$ has cost
-$0 + 1 + 0 + 1 + 0 = 2$ as well. The Euclidean distance is not even defined
+$D(3, 4) = D(4, 4) = 2$, and $(1,1), (2,2), (3,3), (4,4), (4,5)$ has the cost
+$0 + 1 + 0 + 1 + 0 = 2$ as well. There are $129$ alignment paths in all, and these two are
+the best. The Euclidean distance is not even defined
 here, since the lengths differ.
 \end{example}
 
 \begin{figure}[ht]
-\centering
-\begin{tikzpicture}
-\begin{axis}[width=10cm, height=6cm, xmin=0.5, xmax=5.5, ymin=-0.3, ymax=11.3,
+\noindent
+\begin{tikzpicture}[baseline=(current bounding box.center)]
+\begin{axis}[width=0.55\textwidth, height=6cm, xmin=0.5, xmax=5.5, ymin=-0.3, ymax=11.3,
   xlabel={index}, xtick={1,...,5}, ytick=\empty,
   tick label style={font=\scriptsize}, clip=false]
   \addplot[thin, gray] coordinates {(1,7) (1,1)};
@@ -111,13 +167,28 @@ here, since the lengths differ.
   \node[bookaccent, anchor=west] at (axis cs:4.2,8.4) {$x$};
   \node[bookexample, anchor=west] at (axis cs:5.1,2.6) {$y$};
 \end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[x=1cm, y=0.85cm, font=\small, baseline=(current bounding box.center)]
+  \foreach \i/\j in {1/1,2/2,3/3,3/4,4/5}
+    \fill[bookaccent!25] (\j-0.5,-\i-0.5) rectangle (\j+0.5,-\i+0.5);
+  \foreach \i/\j/\v in {1/1/0,1/2/1,1/3/10,1/4/14,1/5/15,2/1/4,2/2/1,2/3/2,2/4/2,2/5/3,
+    3/1/13,3/2/5,3/3/1,3/4/2,3/5/6,4/1/14,4/2/5,4/3/5,4/4/2,4/5/2}
+    \node at (\j,-\i) {$\v$};
+  \foreach \j in {0.5,1.5,...,5.5} \draw[gray] (\j,-4.5) -- (\j,-0.5);
+  \foreach \i in {0.5,1.5,...,4.5} \draw[gray] (0.5,-\i) -- (5.5,-\i);
+  \foreach \j/\v in {1/1,2/2,3/4,4/3,5/2} \node[bookexample] at (\j,-0.1) {$\v$};
+  \foreach \i/\v in {1/1,2/3,3/4,4/2} \node[bookaccent] at (0.1,-\i) {$\v$};
+  \node[bookexample] at (3,0.5) {$y_j$};
+  \node[bookaccent] at (-0.45,-2.5) {$x_i$};
 \end{tikzpicture}
-\caption{The alignment of \cref{dtw:ex:table}. The sequence $x = (1, 3, 4, 2)$
+\caption{The optimal path of \cref{dtw:ex:table} seen in two ways. Left: the sequence $x = (1, 3, 4, 2)$
 (solid line, discs) is drawn $6$ units above $y = (1, 2, 4, 3, 2)$ (dashed
 line, squares) so that the two do not overlap; the value of each sample is
 written next to it. The five grey segments join the pairs
-$(1,1), (2,2), (3,3), (3,4), (4,5)$ of the optimal path found by
-backtracking: $x_3$ is matched with both $y_3$ and $y_4$.}
+$(1,1), (2,2), (3,3), (3,4), (4,5)$ of the path: $x_3$ is matched with both $y_3$ and $y_4$.
+Right: the same path in the table $D(i, j)$
+(shaded cells). A path goes from the top left cell to the bottom right one, by steps down,
+to the right, or along the diagonal.}
 \label{dtw:fig:alignment}
 \end{figure}
 
@@ -127,6 +198,7 @@ The following function implements \cref{dtw:prop:recursion} with an infinite
 border and backtracking. In case of a tie it prefers the diagonal
 predecessor, then $(i - 1, j)$.
 
+\Needspace{12\baselineskip}
 \begin{lstlisting}[language=Python]
 import numpy as np
 
@@ -169,65 +241,144 @@ both copies: the distance is $0$. The file
 \texttt{code/dtw/dtw.py} of the repository contains this function with these
 two checks, and a few more, as assertions.
 
-\paragraph{Cost and constraints.} Time and memory are $O(nm)$; for long sequences this is
-too much, and unconstrained paths may also produce pathological alignments (one
-sample matched with half of the other sequence). The \emph{Sakoe--Chiba band}
+\paragraph{Cost and constraints.} Time and memory are $O(nm)$. For two sequences of $10^4$
+samples this is $10^8$ table entries. Moreover, unconstrained paths may produce pathological
+alignments, with one
+sample matched with half of the other sequence. The \emph{Sakoe--Chiba band}
 (Sakoe and Chiba, \emph{Dynamic programming algorithm optimization for spoken
 word recognition}, IEEE Transactions on Acoustics, Speech and Signal
-Processing 26, 1978) restricts paths to $\abs{i - j}\leq w$ with $w\geq1$ (for sequences of
-equal length; for different lengths a path exists only if $w\geq\abs{n - m}$), which reduces the time to $O(nw)$ and limits how far one
-sequence may run ahead. The minimum over fewer paths can only be larger, so the constrained cost is an upper bound of
+Processing 26, 1978) restricts the paths to the pairs with $\abs{i - j}\leq r$, where the
+\emph{radius} $r\geq1$ is chosen in advance. Only these cells of the table are computed,
+about $2r + 1$ per row: the time is $O(nr)$. The band also limits how far one
+sequence may run ahead. It is meant for sequences of
+equal length; for different lengths a path exists only if $r\geq\abs{n - m}$, since the last
+pair is $(n, m)$. The minimum over fewer paths can only be larger, so the constrained cost
+is an upper bound of
 the DTW cost. Another constraint, the \emph{Itakura parallelogram} (Itakura,
 \emph{Minimum prediction residual principle applied to speech recognition},
-same journal 23, 1975) limits the local slope instead. Lower bounds such as
-LB\_Keogh (Keogh and Ratanamahatana, \emph{Exact indexing of dynamic time
-warping}, Knowledge and Information Systems 7, 2005), a lower bound of the DTW constrained by a band for sequences of the same length, are cheap to compute and let a
-nearest-neighbour search discard many candidates without computing their
-DTW.
+same journal 23, 1975), limits the local slope of the path instead.
+
+\paragraph{A cheap lower bound.} Suppose that we look for the sequence closest to $x$ in a
+large collection, and that the best DTW cost found so far is $B$. If a quantity that is
+cheap to compute and never larger than the DTW cost exceeds $B$ for a candidate $y$, this
+candidate can be discarded without computing its DTW. The following bound costs $O(n)$ once
+the \emph{envelope} of $x$ is known.
+
+\begin{proposition}[LB\_Keogh]\label{dtw:prop:keogh}
+Let $x$ and $y$ be sequences of real numbers of the same length $n$, and let
+\[
+  U_j = \max_{\abs{i - j}\leq r}x_i,\qquad L_j = \min_{\abs{i - j}\leq r}x_i\qquad(1\leq i\leq n) .
+\]
+For $q = 2$ the DTW cost constrained by the band $\abs{i - j}\leq r$ is at least
+$\sum_{j=1}^n\delta_j^2$, where $\delta_j$ is the distance from $y_j$ to the interval $[L_j,
+U_j]$: $\delta_j = \max(0,\ y_j - U_j,\ L_j - y_j)$.
+\end{proposition}
+
+\begin{proof}
+Let $\pi$ be a path in the band. For each $j$ it contains at least one pair $(i, j)$,
+because no sample is skipped; choose one, $(i_j, j)$. Since $\abs{i_j - j}\leq r$, $x_{i_j}$
+is in $[L_j, U_j]$, so $\abs{x_{i_j} - y_j}\geq\delta_j$. The pairs $(i_1, 1),\dots,(i_n,
+n)$ are different pairs of the path, and the other pairs have costs $\geq0$. Hence
+$\mathrm{cost}(\pi)\geq\sum_j(x_{i_j} - y_j)^2\geq\sum_j\delta_j^2$. This holds for every
+path in the band, so also for the best one.
+\end{proof}
+
+For $x = (1, 3, 4, 2, 1)$, $y = (0, 5, 6, 4, 1)$ and $r = 1$, $L = (1, 1, 2, 1, 1)$ and $U =
+(3, 4, 4, 4, 2)$. Then $\delta = (1, 1, 2, 0, 0)$, and the bound is $1 + 1 + 4 = 6$; the
+constrained DTW cost is $10$. The bound is due to Keogh and Ratanamahatana (\emph{Exact
+indexing of dynamic time
+warping}, Knowledge and Information Systems 7, 2005).
 
 \begin{pitfall}[DTW is not a metric]
 DTW is symmetric and non-negative, but two different sequences can be at distance $0$ (a
-sequence and its copy with a repeated sample), and the triangle inequality fails. With
-$q = 1$ and absolute differences, the sequences $u = (0, 0)$, $v = (0, 1)$ and
-$w = (0, 1, 1)$ give $\mathrm{DTW}(u, v) = 1$, $\mathrm{DTW}(v, w) = 0$ and
-$\mathrm{DTW}(u, w) = 2>1 + 0$ (\cref{dtw:exr:2}). Algorithms that rely on the
+sequence and its copy with a repeated sample), and the triangle inequality fails. Take
+$q = 1$ and the sequences of numbers $u = (0, 0)$, $v = (0, 1)$ and
+$w = (0, 1, 1)$.
+\begin{itemize}[nosep]
+  \item $\mathrm{DTW}_1(u, v) = 1$: the $1$ of $v$ must be matched with a $0$ at least once,
+  and the diagonal path does it once.
+  \item $\mathrm{DTW}_1(v, w) = 0$: the $1$ of $v$ is matched with both $1$s of $w$.
+  \item $\mathrm{DTW}_1(u, w) = 2$: each of the two $1$s of $w$ must be matched with a $0$
+  (\cref{dtw:exr:2}).
+\end{itemize}
+So $\mathrm{DTW}_1(u, w) = 2>1 + 0 = \mathrm{DTW}_1(u, v) + \mathrm{DTW}_1(v, w)$: going
+through $v$, the cost of a $1$ is paid once instead of twice. Algorithms that rely on the
 triangle inequality
-(metric trees, some clustering guarantees) do not apply as such.
+(metric trees, some clustering guarantees) do not apply to DTW as such.
 \end{pitfall}
 
 \section{Soft-DTW}\label{dtw:sec:soft}
 
-With $q = 2$ the DTW cost is a minimum of finitely many smooth functions of $x$ and $y$, one per path. In general it is not differentiable
-where two optimal paths tie. To use it as a loss (to train a network to output sequences, or to
-average sequences), Cuturi and Blondel (\emph{Soft-DTW: a Differentiable Loss Function for
+Suppose that a network outputs a sequence $x$, and that we want $x$ to be close to a target
+$y$ up to a change of speed. DTW is a natural loss, but a loss is minimized with gradients.
+With $q = 2$ the DTW cost is a minimum of finitely many smooth functions of $x$ and $y$, one
+per path. Where the optimal path is unique, the gradient is that of the cost of this path;
+where two optimal paths tie, the cost is in general not differentiable, like $\min(a, b)$ on
+the line $a = b$. Cuturi and Blondel (\emph{Soft-DTW: a Differentiable Loss Function for
 Time-Series}, ICML, 2017) replace the minimum by a smooth one.
 
-\begin{definition}[Soft minimum, soft-DTW]
-For $\gamma>0$,
+\Needspace{10\baselineskip}
+\begin{definition}[Soft minimum, soft-DTW]\label{dtw:def:soft}
+For $\gamma>0$, the \emph{soft minimum} of the numbers $a_1,\dots,a_k$ is
 \[
   \operatorname{min}^\gamma(a_1,\dots,a_k) = -\gamma\log\sum_{l=1}^ke^{-a_l/\gamma},
 \]
-and soft-DTW is obtained by using $\operatorname{min}^\gamma$ in the recursion of \cref{dtw:prop:recursion}.
+with $e^{-\infty} = 0$ if some $a_l = +\infty$. \emph{Soft-DTW} is obtained by using
+$\operatorname{min}^\gamma$ in the place of $\min$ in the recursion of
+\cref{dtw:prop:recursion}.
 \end{definition}
 
-The soft minimum is $-\gamma\,\mathrm{LSE}(-a/\gamma)$, so by \cref{sigmoid-softmax:prop:lse}
+\begin{proposition}[Properties of the soft minimum]\label{dtw:prop:softmin}
+For real numbers $a_1,\dots,a_k$,
 \[
-  \min_la_l - \gamma\log k\leq\operatorname{min}^\gamma(a_1,\dots,a_k)\leq\min_la_l,
+  \min_la_l - \gamma\log k\leq\operatorname{min}^\gamma(a_1,\dots,a_k)\leq\min_la_l .
 \]
-and it tends to the minimum as $\gamma\to0$; its gradient with respect to $a$ is the softmax
-$\softmax(-a/\gamma)$ (\cref{dtw:exr:3}). Write $D_\gamma(i, j)$ for the table
+So the soft minimum tends to the minimum when $\gamma\to0$. It is a smooth function of $a =
+(a_1,\dots,a_k)$, and its gradient is $\softmax(-a/\gamma)$.
+\end{proposition}
+
+\begin{proof}
+Let $\mu = \min_la_l$. In the sum $\sum_le^{-a_l/\gamma}$ the term of the minimum is
+$e^{-\mu/\gamma}$, and each of the $k$ terms is at most $e^{-\mu/\gamma}$. So
+$e^{-\mu/\gamma}\leq\sum_le^{-a_l/\gamma}\leq k\,e^{-\mu/\gamma}$. Taking the logarithm and
+multiplying by $-\gamma<0$ reverses the inequalities:
+$\mu\geq\operatorname{min}^\gamma(a)\geq\mu - \gamma\log k$. The gradient is \cref{dtw:exr:3}.
+\end{proof}
+
+For the numbers $1$, $1.2$ and $3$, the soft minimum is $0.330$ for $\gamma = 1$, $0.987$
+for $\gamma = 0.1$ and $1.000$ for $\gamma = 0.01$: it is always below the minimum.
+\Cref{dtw:fig:softmin} shows how the corner of $\min(a, 0)$ is rounded.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=9cm, height=5cm, xmin=-2, xmax=2, ymin=-2.2, ymax=0.4, xlabel={$a$}, grid=major, grid style={gray!15},
+  tick label style={font=\scriptsize}, legend style={font=\small, draw=none, at={(1.03,0.5)}, anchor=west}, legend cell align=left]
+  \addplot[thick, black, dashed] coordinates {(-2,-2) (0,0) (2,0)};
+  \addlegendentry{$\min(a, 0)$}
+  \addplot[very thick, bookaccent, domain=-2:2, samples=120] {-0.25*ln(exp(-4*x) + 1)};
+  \addlegendentry{$\operatorname{min}^\gamma(a, 0)$, $\gamma = 0.25$}
+  \addplot[very thick, bookexample, densely dotted, domain=-2:2, samples=120] {-ln(exp(-x) + 1)};
+  \addlegendentry{$\operatorname{min}^\gamma(a, 0)$, $\gamma = 1$}
+\end{axis}
+\end{tikzpicture}
+\caption{The minimum of $a$ and $0$ (black, dashed) has a corner at $a = 0$. The soft minimum is smooth and lies below it, by $\gamma\log2$ at the corner.}
+\label{dtw:fig:softmin}
+\end{figure}
+
+Write $D_\gamma(i, j)$ for the table
 of
 the soft recursion, $\mathrm{sDTW}_\gamma(x, y) = D_\gamma(n, m)$ for its last
-entry, and $\mathrm{cost}(\pi) = \sum_{(i,j)\in\pi}c(x_i, y_j)$.
+entry, $C_{ij} = c(x_i, y_j)$ for the local costs, and $\mathrm{cost}(\pi) =
+\sum_{(i,j)\in\pi}C_{ij}$. The recursion takes soft minima of three numbers at a time. What
+does it compute in the end? A soft minimum over all the paths at once.
 
 \begin{proposition}[Soft-DTW as a sum over paths]\label{dtw:prop:soft}
-For every $\gamma>0$,
-\[
-  \mathrm{sDTW}_\gamma(x, y)
-  = -\gamma\log\sum_\pi\exp\Bigl(-\frac{\mathrm{cost}(\pi)}\gamma\Bigr),
-\]
-the sum being over all alignment paths: a soft minimum over \emph{all} paths.
-Its partial derivative with respect to the entry $C_{ij} = c(x_i, y_j)$ of the
+Let $\gamma>0$, and let the sums below be over all alignment paths.
+\begin{enumerate}[nosep]
+  \item $\displaystyle\mathrm{sDTW}_\gamma(x, y)
+  = -\gamma\log\sum_\pi\exp\Bigl(-\frac{\mathrm{cost}(\pi)}\gamma\Bigr)$.
+  \item The partial derivative with respect to the entry $C_{ij}$ of the
 cost matrix, the entries being taken as independent variables, is
 \[
   \frac{\partial\,\mathrm{sDTW}_\gamma}{\partial C_{ij}}
@@ -235,49 +386,110 @@ cost matrix, the entries being taken as independent variables, is
          {\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}}
   = P_\gamma\bigl((i, j)\in\pi\bigr),
 \]
-the probability that a path passes through $(i, j)$ under the Gibbs
-distribution $P_\gamma(\pi)\propto\exp(-\mathrm{cost}(\pi)/\gamma)$ over paths.
+the probability that a path passes through $(i, j)$ when the path $\pi$ is drawn with the
+probability $P_\gamma(\pi)$ proportional to $e^{-\mathrm{cost}(\pi)/\gamma}$ (a \emph{Gibbs
+distribution} over the paths).
+\end{enumerate}
 \end{proposition}
 
 \begin{proof}
-Let $V(i, j) = e^{-D_\gamma(i, j)/\gamma}$. Since
-$e^{-\operatorname{min}^\gamma(a_1, a_2, a_3)/\gamma} = \sum_le^{-a_l/\gamma}$,
-the soft recursion reads
+\emph{1. The recursion for the exponentials.} Let $V(i, j) = e^{-D_\gamma(i, j)/\gamma}$. By
+the definition of the soft minimum
+$e^{-\operatorname{min}^\gamma(a_1, a_2, a_3)/\gamma} = e^{-a_1/\gamma} + e^{-a_2/\gamma} +
+e^{-a_3/\gamma}$, so
+the soft recursion becomes
 \[
   V(i, j) = e^{-C_{ij}/\gamma}\bigl(V(i - 1, j) + V(i, j - 1)
             + V(i - 1, j - 1)\bigr),
 \]
-with $V(0, 0) = 1$ and $V = 0$ on the rest of the border ($D_\gamma = +\infty$
-there). By induction on $i + j$,
-$V(i, j) = \sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}$, the sum being over the
-paths
-from $(1, 1)$ to $(i, j)$: this holds at $(1, 1)$, where $V =
-e^{-C_{11}/\gamma}$,
-and a path to $(i, j)$ is a path to one of the three predecessors followed
-by the cell $(i, j)$, which multiplies its weight by $e^{-C_{ij}/\gamma}$. At
-$(n, m)$ this is the first formula. For the second, a path visits each cell
-at most once (every step increases $i + j$), so
-$\partial\,\mathrm{cost}(\pi)/\partial C_{ij} = \bbone[(i, j)\in\pi]$, and
-differentiating $-\gamma\log\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}$ gives the
-ratio stated.
+with $V(0, 0) = 1$ and $V = 0$ on the rest of the border, where $D_\gamma = +\infty$.
+
+\emph{Claim: $V(i, j) = \sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}$, over the
+paths $\pi$
+from $(1, 1)$ to $(i, j)$.} At $(1, 1)$, $V(1, 1) =
+e^{-C_{11}/\gamma}$ is the term of the only path. For another pair $(i, j)$, suppose that
+the claim holds for its predecessors. By the decomposition in the proof of
+\cref{dtw:prop:recursion}, a path to $(i, j)$ is a path $\pi'$ to a predecessor followed
+by $(i, j)$, and $e^{-\mathrm{cost}(\pi)/\gamma} =
+e^{-C_{ij}/\gamma}\,e^{-\mathrm{cost}(\pi')/\gamma}$. Adding over all $\pi$ gives the
+right-hand side of the recursion, so the claim holds for $(i, j)$. By induction on $i + j$
+it holds everywhere. At
+$(n, m)$ it says $e^{-\mathrm{sDTW}_\gamma(x, y)/\gamma} = \sum_\pi
+e^{-\mathrm{cost}(\pi)/\gamma}$, which is the first formula.
+
+\emph{2. The derivative.} A path visits each pair
+at most once, since every step increases $i + j$. So
+$\partial\,\mathrm{cost}(\pi)/\partial C_{ij} = \bbone[(i, j)\in\pi]$, and by the chain rule
+\[
+  \frac\partial{\partial C_{ij}}\Bigl(-\gamma\log\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}\Bigr)
+  = -\gamma\,\frac{\sum_\pi-\frac1\gamma\,\bbone[(i,
+  j)\in\pi]\,e^{-\mathrm{cost}(\pi)/\gamma}}{\sum_\pi e^{-\mathrm{cost}(\pi)/\gamma}}
+  = \frac{\sum_{\pi\ni(i,j)}e^{-\mathrm{cost}(\pi)/\gamma}}{\sum_\pi
+  e^{-\mathrm{cost}(\pi)/\gamma}} . \qedhere
+\]
 \end{proof}
 
-The recursion still takes $O(nm)$ time, and so does the gradient: the matrix
-$E_{ij} = P_\gamma((i, j)\in\pi)$, the \emph{expected alignment matrix}, is
-computed by a backward recursion over the table (Cuturi and Blondel, cited
-above). The gradient in $x$ and $y$ follows by the chain rule, when $c$ is differentiable ($q = 2$). As $\gamma\to0$, $P_\gamma$ concentrates on the optimal
-path (with equal probabilities if there are several); for larger $\gamma$ it spreads over near-optimal ones, and as $\gamma\to\infty$ it
-becomes uniform over all paths.
+The matrix with the entries
+$E_{ij} = P_\gamma((i, j)\in\pi)$ is called the \emph{expected alignment matrix}. It
+replaces the $0$--$1$ matrix of one optimal path.
+
+\begin{example}[Expected alignments]\label{dtw:ex:soft}
+For the sequences of \cref{dtw:ex:table}, two optimal paths have the cost $2$, and they
+differ in the fourth pair only: $(3, 4)$ or $(4, 4)$. Adding over the $129$ paths gives, for
+$\gamma = 0.1$ and $\gamma = 1$,
+\[
+  E = \begin{bmatrix}1&0&0&0&0\\0&1&0&0&0\\0&0&1&0.50&0\\0&0&0&0.50&1\end{bmatrix},\qquad
+  E =
+  \begin{bmatrix}1&0.44&0&0&0\\0.01&0.76&0.58&0.16&0\\0&0.01&0.69&0.70&0.02\\0&0&0.01&0.48&1\end{bmatrix}
+\]
+(rounded to two decimals). The soft-DTW values are $1.931$ and $-0.080$, for a DTW cost of
+$2$. For small $\gamma$ the gradient is shared between the two optimal paths; for a larger
+$\gamma$ it spreads over near-optimal ones. The corners always have the probability $1$,
+since every path passes there.
+\end{example}
+
+The two limits are general. When $\gamma\to0$, $e^{-\mathrm{cost}(\pi)/\gamma}$ divided by
+$e^{-\mathrm{cost}(\pi_0)/\gamma}$, for an optimal path $\pi_0$, tends to $1$ if $\pi$ is
+optimal and to $0$ if not: $P_\gamma$ concentrates on the optimal
+paths, with equal probabilities. When $\gamma\to\infty$ all these numbers tend to $1$, and
+$P_\gamma$
+becomes uniform over all the paths.
+
+\paragraph{Computing the gradient.} One does not enumerate the paths. A path through $(i,
+j)$ is a path from $(1, 1)$ to $(i, j)$ followed by a path from $(i, j)$ to $(n, m)$. The
+first ones contribute $V(i, j)$. Let $W(i, j)$ be the corresponding sum for the second ones,
+without the cost of $(i, j)$ itself: $W(n, m) = 1$ and
+\[
+  W(i, j) = \sum_{p}e^{-C_p/\gamma}\,W(p),
+\]
+where $p$ runs over those of the pairs $(i + 1, j)$, $(i, j + 1)$, $(i + 1, j + 1)$ that lie
+in the table. Then
+\[
+  E_{ij} = \frac{V(i, j)\,W(i, j)}{V(n, m)} .
+\]
+The table $V$ is filled from the first cell to the last, $W$ from the last to the first: the
+gradient takes $O(nm)$ operations, as the value. (Cuturi and Blondel write an equivalent
+backward recursion for $E$. In a program one works with logarithms, because the exponentials
+can underflow.) The gradient in $x$ follows by the chain rule, for $q = 2$ with $\partial
+C_{ij}/\partial x_i = 2(x_i - y_j)$:
+\[
+  \nabla_{x_i}\,\mathrm{sDTW}_\gamma = \sum_{j=1}^mE_{ij}\,2(x_i - y_j) .
+\]
+Each $x_i$ is pulled towards the samples of $y$ with which it is probably aligned.
 
 \begin{pitfall}[Soft-DTW of a sequence with itself]
 $\mathrm{sDTW}_\gamma(x, x)$ is not $0$: it is negative as soon as $n\geq2$. In
 the sum of \cref{dtw:prop:soft}, the diagonal path has cost $0$ and
 contributes $e^0 = 1$, and every other path contributes a positive term, so
 the sum exceeds $1$ and its logarithm is positive (for $n = 1$ there is one
-path and $\mathrm{sDTW}_\gamma(x, x) = 0$). Minimizing $\mathrm{sDTW}_\gamma(x,
+path and $\mathrm{sDTW}_\gamma(x, x) = 0$). For $x = (0, 1)$ and $\gamma = 1$ the three
+paths cost $0$, $1$ and $1$, so $\mathrm{sDTW}_1(x, x) = -\log(1 + 2e^{-1})\approx-0.551$.
+Minimizing $\mathrm{sDTW}_\gamma(x,
 y)$ over $y$ therefore need not return $y = x$.
+
 Blondel, Mensch and Vert (2021) proposed the \emph{soft-DTW divergence}
-$\mathrm{sDTW}_\gamma(x, y) - \frac12\mathrm{sDTW}_\gamma(x, x) - \frac12\mathrm{sDTW}_\gamma(y, y)$ (\emph{Differentiable Divergences
+$\mathrm{sDTW}_\gamma(x, y) - \frac12\mathrm{sDTW}_\gamma(x, x) -
+\frac12\mathrm{sDTW}_\gamma(y, y)$ (\emph{Differentiable Divergences
 Between Time Series}, AISTATS, 2021). They prove it non-negative and zero iff $x = y$ for
 two modified costs (a log-augmented squared Euclidean cost, and the absolute value in
 dimension~$1$); for the plain squared Euclidean cost they only conjecture it, with
@@ -291,13 +503,18 @@ constraints and barycentres.
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
-  \item An alignment path matches the ends and moves by $(1, 0)$, $(0, 1)$ or $(1, 1)$; DTW is the minimal
-        total cost over paths, computed by $D(i, j) = c(x_i, y_j) + \min(D(i - 1, j), D(i, j - 1), D(i - 1, j - 1))$ in $O(nm)$.
-  \item Bands and lower bounds make DTW practical on long sequences and large
+  \item An alignment path matches the ends and moves by $(1, 0)$, $(0, 1)$ or $(1, 1)$; DTW
+  is the minimal
+        total cost over paths, computed by $D(i, j) = c(x_i, y_j) + \min(D(i - 1, j), D(i, j
+        - 1), D(i - 1, j - 1))$ in $O(nm)$.
+  \item A band $\abs{i - j}\leq r$ and lower bounds such as LB\_Keogh make DTW practical on
+  long sequences and large
         collections.
   \item DTW can vanish between different sequences and can violate the triangle inequality.
-  \item Soft-DTW replaces $\min$ by $-\gamma\log\sum e^{-a/\gamma}$; it is differentiable, and its gradient is the
-        expected alignment under a Gibbs distribution over paths. Its divergence version is
+  \item Soft-DTW replaces $\min$ by $-\gamma\log\sum e^{-a/\gamma}$; it is differentiable,
+  and its gradient is the
+        expected alignment under a Gibbs distribution over paths, computed in $O(nm)$. Its
+        divergence version is
         provably zero exactly on identical sequences for suitable costs (conjectured for the
         squared Euclidean one).
 \end{itemize}
@@ -308,19 +525,24 @@ constraints and barycentres.
 
 \begin{exercise}\label{dtw:exr:1}
 Show that the number of alignment paths between sequences of lengths $n$ and $m$ is at least
-$\binom{n + m - 2}{n - 1}$ (count the paths that use only steps $(1, 0)$ and $(0, 1)$).
+$\binom{n + m - 2}{n - 1}$, and that for $n = m$ this number is at least $2^{n - 1}$.
+\hint{count the paths that use only the steps $(1, 0)$ and $(0, 1)$; then write the binomial
+coefficient as a product of $n - 1$ factors.}
 \solutionlink{dtw:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{dtw:exr:2}
-Compute $\mathrm{DTW}_1(u, w)$ for $u = (0, 0)$ and $w = (0, 1, 1)$ with
-absolute
-differences, filling the table $D$, and find an optimal path.
+Compute $\mathrm{DTW}_1(u, w)$ for $u = (0, 0)$ and $w = (0, 1, 1)$ ($q = 1$), filling the
+table $D$, and find an optimal path.
+\hint{the first row and the first column are cumulative sums.}
 \solutionlink{dtw:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{dtw:exr:3}
-Show that $\frac{\partial}{\partial a_l}\operatorname{min}^\gamma(a_1,\dots,a_k) = \softmax(-a/\gamma)_l$, and that $\operatorname{min}^\gamma(a, a) = a - \gamma\log2$.
+Show that $\frac{\partial}{\partial a_l}\operatorname{min}^\gamma(a_1,\dots,a_k) =
+\softmax(-a/\gamma)_l$ for $a = (a_1,\dots,a_k)$, and that $\operatorname{min}^\gamma(t, t)
+= t - \gamma\log2$ for every real $t$.
+\hint{$\softmax(z)_l = e^{z_l}/\sum_se^{z_s}$.}
 \solutionlink{dtw:exr:3}
 \end{exercise}
 \end{notechapter}
