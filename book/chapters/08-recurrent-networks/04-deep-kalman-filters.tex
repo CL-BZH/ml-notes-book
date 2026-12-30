@@ -10,7 +10,7 @@ exactly. The deep Kalman filter (DKF) replaces the linear maps by neural network
 this exactness: the posterior must be approximated by an \emph{inference network}, trained
 together with the model by maximizing the ELBO. This chapter builds that network from the
 conditional independences of the model, read off its graph by d-separation. The answer is
-precise: the posterior factor of $z_t$ needs $z_{t-1}$ and a summary of the \emph{future} observations, which
+precise: the posterior factor of $z_t$ needs $z_{t-1}$ and a summary of the present and \emph{future} observations $x_{t:T}$, which
 is exactly what a backward RNN provides (\cref{ch:sequence-models}). Making the dynamics depend
 on the \emph{past} observations through a forward RNN changes the answer, and the inference
 network must change with it. The chapter follows the report and the code of the repository
@@ -60,8 +60,8 @@ the structure and replaces the linear maps by neural networks:
   x_t\sim\mathcal N\bigl(\mu^x_\theta(z_t),\ \diag\sigma^{x\,2}_\theta(z_t)\bigr),
 \]
 for $t = 1,\dots,T$, from an initial state $z_0$ (fixed at $0$ or learned); the observation distribution can be
-any distribution whose parameters a network outputs. Nonlinear networks destroy the
-Gaussianity of the posterior: $p_\theta(z_{1:T}\mid x_{1:T})$ has no closed form, and it is approximated by a
+any distribution whose parameters a network outputs. With nonlinear networks the posterior
+$p_\theta(z_{1:T}\mid x_{1:T}, u_{1:T})$ is in general no longer Gaussian and has no closed form, and it is approximated by a
 distribution $q_\phi(z_{1:T}\mid x_{1:T})$ computed by an inference network, as in a variational autoencoder.
 The question of this chapter is which form $q_\phi$ should have.
 
@@ -149,8 +149,8 @@ correlated in the population but independent among patients known to have the fl
 \emph{Colliders: explaining away.} Let $A$ = ``it rained'', $C$ = ``the sprinkler was on'', and $B$ = ``the
 grass is wet'', $A\to B\leftarrow C$. Rain and sprinkler are independent causes. Once the grass is known to be
 wet, learning that it rained makes the sprinkler \emph{less} likely, because the rain already
-explains the wet grass: observing a common effect makes its causes dependent. This
-phenomenon, and only this one, is called \emph{explaining away}.
+explains the wet grass: observing a common effect makes its causes dependent in general. This
+phenomenon, and not the screening off of chains and forks, is called \emph{explaining away}.
 
 \begin{intuition}
 Information flows through a chain or a fork unless the middle node is known, and through
@@ -265,7 +265,7 @@ surprise and changes what $z_t$ must have been.
 where from now on there are no inputs, as in the datasets of the repository. Then the
 family of $q_\phi$ has the conditional independences of the true posterior, so its structure does
 not prevent the ELBO from being tight; the remaining restriction is the form of each factor. The first DKF paper experimented with mean-field inference networks
-that ignore $z_{t-1}$, conditioning $z_t$ on $x_t$, on $x_{t-1:t+1}$, on $x_{1:t}$ or on $x_{1:T}$. They cannot represent the strong
+that ignore $z_{t-1}$, conditioning $z_t$ on $x_t$, on $x_{t-1:t+1}$, on $x_{1:t}$ or on $x_{1:T}$. Given the observations, the states are independent under such a $q_\phi$: it cannot represent the
 dependence between successive states of the posterior. The follow-up (Krishnan, Shalit and
 Sontag, \emph{Structured Inference Networks for Nonlinear State Space Models}, 2017) builds
 networks of the form \eqref{dkf:eq:q}, called the deep Kalman smoother, from $z_{t-1}$ and an RNN summary of
@@ -394,7 +394,7 @@ by the forward pass above, gives the unbiased estimator
 For $q = \mathcal N(\mu_q, \diag\sigma_q^2)$ and $p = \mathcal N(\mu_p,
 \diag\sigma_p^2)$ on $\R^d$,
 with $\sigma_q^2 = (\sigma_{q,1}^2,\dots,\sigma_{q,d}^2)$ the vector of the
-variances of $q$, and likewise for $p$,
+variances of $q$, all positive, and likewise for $p$,
 \[
   \mathrm{KL}(q\,\Vert\,p) =
   \frac12\sum_{j=1}^d\Bigl(\log\frac{\sigma_{p,j}^2}{\sigma_{q,j}^2} +
@@ -452,11 +452,11 @@ decode $\hat x_{T+1} = \mu^x_\theta(\dot z_{T+1})$, and repeat. The forecast dep
 
 \section{The autoregressive DKF: a transition that depends on the past}\label{dkf:sec:ar}
 
-On sine waves, the vanilla DKF reconstructs the observed part of a sequence well but
-forecasts it poorly: in the repository's experiments its prediction error is worse than that
-of the constant prediction $0$. Its forecasts rely entirely on the learned transition
-$p_\theta(z_t\mid z_{t-1})$, and nothing in training forces $z_t$ to carry the information needed to continue the
-signal far ahead. The \emph{autoregressive DKF} (AR DKF), designed in the repository, gives the
+On sine waves, the vanilla DKF reconstructs the observed part of a sequence well, but its
+forecasts are less accurate: in the repository's experiments they oscillate with the right amplitude and
+roughly the right frequency, and drift out of phase with the signal over the $30$ predicted steps. The forecasts rely entirely on the learned transition
+$p_\theta(z_t\mid z_{t-1})$, and the training rewards this transition only through one-step terms, not for
+continuing the signal far ahead. The \emph{autoregressive DKF} (AR DKF), designed in the repository, gives the
 dynamics direct access to the history: its transition is
 \[
   p_\theta(z_t\mid z_{t-1}, x_{0:t-1}),
@@ -479,7 +479,8 @@ The joint distribution becomes
 It is still a causal generative model: in the order $z_1, x_1, z_2, x_2,\dots$ each variable depends only on
 variables generated before it, so ancestral sampling works and the product is normalized
 (the argument of \cref{sequence-models:prop:normalized}). In the graph, the new factor adds an edge from
-every past observation to $z_t$ (\cref{dkf:fig:ar}).
+every past observation to $z_t$ (\cref{dkf:fig:ar}). For a given sequence $x_{1:T}$ the new transitions are still functions of $(z_{t-1}, z_t)$, so
+the ELBO and its estimator keep the form of \cref{dkf:sec:elbo}, with $p_\theta(\cdot\mid z_{t-1}, x_{0:t-1})$ in the KL terms.
 
 \begin{figure}[ht]
 \centering
@@ -549,8 +550,8 @@ $p_\theta(x_T\mid z_T)$, a function of $z_T$ in which the past observations do
 not appear: it changes with $x_{0:T-1}$ whenever the transition does.
 
 In the vanilla DKF the past observations influence $z_t$ only \emph{through} $z_{t-1}$, so knowing $z_{t-1}$ makes
-them redundant. In the AR DKF they influence $z_t$ \emph{directly}, and they can never become
-redundant: the inference network for $z_t$ must see the past as well as the future.
+them redundant. In the AR DKF they influence $z_t$ \emph{directly} as well, and knowing $z_{t-1}$ does not make them
+redundant, unless the transition ignores them: the inference network for $z_t$ must see the past as well as the future.
 
 \paragraph{Three inference networks.} The repository implements three variants with the
 generative model \eqref{dkf:eq:ar}, which differ only in the inference network:
@@ -565,11 +566,13 @@ BAR DKF & $q_\phi(z_t\mid z_{t-1}, x_{1:T})$: one bidirectional LSTM & yes
 In the FAR DKF (``forward autoregressive'') the combiner receives two summaries, $b_t$ of $x_{t:T}$ and
 $\overrightarrow h_t$ of $x_{1:t}$, each with its own weight. In the BAR DKF (``bidirectional autoregressive'') the two
 directions are merged inside a bidirectional RNN (\cref{sequence-models:sec:bidirectional}) before the
-combiner. By \cref{dkf:prop:ar-posterior}, the AR DKF inference network cannot represent the
-posterior of its own generative model, even with unlimited capacity: unless the true
-posterior happens not to depend on the past observations, the gap
+combiner. The inference network of the AR DKF has a structural limit, whatever its capacity. Take two sequences with the same
+suffix $x_{t:T}$ and different pasts, for which the posterior factors of $z_t$ differ: $q_\phi(\cdot\mid z_{t-1}, x_{t:T})$ is the
+same for both and cannot be equal to both. So the gap
 $\mathrm{KL}\bigl(q_\phi\,\Vert\,p_\theta(\cdot\mid x)\bigr)$ between the ELBO and the log-likelihood (\cref{em-algorithm:prop:gap}) cannot be
-closed. The FAR and BAR variants remove this obstruction.
+closed for all sequences at once. The restriction costs little if the suffix nearly determines the past, as for a sine wave of known
+frequency with little noise, except for the last values of $t$, where the suffix is short. The FAR and BAR variants remove this
+obstruction; the Gaussian form of the factors remains one.
 
 \paragraph{Prediction.} Forecasting works as for the DKF, except that each transition step
 also needs the summary of the observations so far: after a forecast $\hat x_{T+s}$ is produced, it is
@@ -581,13 +584,14 @@ appended and the oldest element dropped, and the RNN is re-run from the start of
 window), whereas in training the RNN always starts from $x_0$; the summaries seen at prediction
 time are therefore computed slightly differently from those seen in training.
 
-\paragraph{What the experiments show.} On the sine waves, the AR DKF forecasts far better
-than the DKF: the prediction mean squared error is $0.876$ for the DKF and $0.0052$ for the AR DKF at
-frequency $1$, and $0.571$ against $0.0094$ at frequency $2$ (always predicting $0$ gives $0.5$ for a unit
-sine). On windows of the Lorenz attractor, over four training runs per model, the AR, FAR
-and BAR DKF reconstruct equally well, none forecasts consistently better than the others,
-and their estimated ELBO gaps are the same. The advantage that \cref{dkf:prop:ar-posterior}
-suggests for the FAR and BAR DKF is not visible in these experiments: a structural argument
+\paragraph{What the experiments show.} On the sine waves, the AR DKF forecasts better
+than the DKF: over four training runs, the mean squared error of the forecasts is on average $0.0390$ for the DKF and $0.0041$ for the AR DKF at
+frequency $1$, and $0.0226$ against $0.0051$ at frequency $2$ (always predicting $0$ gives $0.5$ for a unit
+sine, over whole periods). The AR DKF has the lower error in every run. On three windows of the Lorenz attractor, with four training runs per model,
+none of the AR, FAR and BAR DKF forecasts consistently better than the others. The gap between the ELBO and the log-likelihood,
+estimated from below, is on average larger for the AR DKF on two of the three windows ($0.25$ and $0.28$ nats per time step, against $0.19$ to
+$0.23$ for the other two models), which is the direction that \cref{dkf:prop:ar-posterior}
+suggests; but these differences are of the order of the spread between runs of one model, and the order is different on the third window. A structural argument
 says what an inference network \emph{cannot} do, not how much the restriction costs in practice.
 
 \begin{chaptersummary}
@@ -612,7 +616,7 @@ says what an inference network \emph{cannot} do, not how much the restriction co
 \addcontentsline{toc}{section}{Exercises}
 
 \begin{exercise}\label{dkf:exr:1}
-In the DKF without inputs, decide with d-separation whether (a) $x_1\indep x_3\mid z_2$; (b) $x_1\indep x_3$;
+In the DKF without inputs, decide with d-separation whether the graph implies (a) $x_1\indep x_3\mid z_2$; (b) $x_1\indep x_3$;
 (c) $z_1\indep z_3\mid x_2$.
 \solutionlink{dkf:exr:1}
 \end{exercise}
@@ -637,7 +641,7 @@ $\mathrm{KL}(q\Vert p) = 0$ if and only if $q = p$ for two diagonal Gaussians.
 \end{exercise}
 
 \begin{exercise}\label{dkf:exr:5}
-Is $z_t\indep x_{t-2}\mid z_{t-1}, x_{t-1}$ in the DKF? In the AR DKF?
+Let $t\geq3$. Does the graph imply $z_t\indep x_{t-2}\mid z_{t-1}, x_{t-1}$ in the DKF without inputs? In the AR DKF?
 \solutionlink{dkf:exr:5}
 \end{exercise}
 
