@@ -7,7 +7,9 @@ In a simple RNN, the loss at time $s$ reaches the state at time $t$ through a pr
 Jacobians $\diag(\phi'(z_r))\,W_{hh}$, where $z_r$ is the pre-activation of step $r$, and such products often shrink exponentially
 (\cref{rnn-bptt:sec:vanishing}). The long short-term memory (LSTM) adds a second state, the
 \emph{cell}, which is updated by addition instead of by a matrix product followed by a
-squashing function. Along the cell, the Jacobian of one step is a diagonal matrix of
+squashing function.
+
+Along the cell, the Jacobian of one step is a diagonal matrix of
 ``forget'' values, which the network can learn to keep close to $1$. The gated recurrent unit (GRU)
 obtains a similar effect with a single state. You will learn
 \begin{itemize}[nosep]
@@ -26,9 +28,13 @@ obtains a similar effect with a single state. You will learn
 \section{The idea: an additive memory}\label{gated-rnn:sec:idea}
 
 How can a state be updated without multiplying the gradient by a matrix at each step? Suppose that it were updated by \emph{adding} something to it, $c_t = c_{t-1} + u_t$, where $u_t$
-does not depend on $c_{t-1}$. Then $\partial c_t/\partial c_{t-1} = I$. If no $u_r$ depends on the earlier cells, $c_s = c_t + u_{t+1} + \dots + u_s$ gives $\partial c_s/\partial c_t = I$ for every $s\geq t$: a gradient arriving at $c_s$ reaches $c_t$
-unchanged, however large $s - t$ is. Hochreiter and Schmidhuber (\emph{Long Short-Term Memory}, 1997), in the paper that introduced
-the LSTM, called this identity path the \emph{constant error carousel}. A pure accumulator is useless,
+does not depend on $c_{t-1}$. Then $\partial c_t/\partial c_{t-1} = I$.
+
+If no $u_r$ depends on the earlier cells, $c_s = c_t + u_{t+1} + \dots + u_s$ gives $\partial c_s/\partial c_t = I$ for every $s\geq t$: a gradient arriving at $c_s$ reaches $c_t$
+unchanged, however large $s - t$ is. Hochreiter and Schmidhuber (\emph{Long Short-Term Memory}, Neural Computation, 1997), in the paper that introduced
+the LSTM, called this identity path the \emph{constant error carousel}.
+
+A pure accumulator is useless,
 however: it can never forget, and every input is written into it. The LSTM therefore puts
 three multiplicative \emph{gates} around it, each a vector of numbers in $(0,1)$ computed from the
 current input and the previous output:
@@ -39,7 +45,7 @@ current input and the previous output:
         the network.
 \end{itemize}
 The original LSTM of 1997 had input and output gates only; the forget gate was added by
-Gers, Schmidhuber and Cummins (\emph{Learning to Forget: Continual Prediction with LSTM},
+Gers, Schmidhuber and Cummins (\emph{Learning to Forget: Continual Prediction with LSTM}, Neural Computation,
 2000), and the version with forget gate is the one used today.
 
 \section{The LSTM equations}\label{gated-rnn:sec:lstm}
@@ -58,8 +64,9 @@ by default). With $\sigma$ the logistic sigmoid, applied coordinatewise,
 with $W_{i\bullet}\in\R^{m\times n}$, $W_{h\bullet}\in\R^{m\times m}$ and $b_\bullet\in\R^m$, where $\bullet$ stands for one of the letters $i$, $f$, $g$, $o$.
 \end{definition}
 
-The notation is that of PyTorch. The first index of a matrix says what the matrix multiplies ($i$ for the input $x_t$, $h$ for $h_{t-1}$), the second one which quantity it computes; so $W_{if}$ goes from the input to the forget gate, and $W_{ii}$ from the input to the input gate. The letter $o_t$ is now the output \emph{gate};
-in \cref{ch:rnn-bptt} it was the vector of the output scores, which are computed here from $h_t$ by a separate linear layer.
+The notation is that of PyTorch. The first index of a matrix says what the matrix multiplies ($i$ for the input $x_t$, $h$ for $h_{t-1}$), the second one which quantity it computes; so $W_{if}$ goes from the input to the forget gate, and $W_{ii}$ from the input to the input gate. 
+
+Two letters change their meaning. In \cref{ch:rnn-bptt}, $o_t = W_{ho}h_t + b_o$ was the vector of the output scores. Now $o_t$ is the output \emph{gate}, and $W_{ho}$ and $b_o$ belong to this gate; the output scores are computed from $h_t$ by a separate linear layer.
 
 The four pre-activations are four affine maps of the same vector $(x_t, h_{t-1})\in\R^{n+m}$, so they are
 computed by one matrix product with the stacked weights
@@ -143,7 +150,9 @@ gates of the next step see and what the output layer uses. The cell itself is se
 \section{The gradient along the cell}\label{gated-rnn:sec:gradient}
 
 How does a change of $c_{t-1}$ change $c_t$? There are two ways. In the unrolled graph, $c_{t-1}$ has two children: $c_t$ (through the product $f_t\odot c_{t-1}$) and $h_{t-1}$
-(through $\tanh(c_{t-1})$), and $h_{t-1}$ in turn feeds the three gates and the candidate of step $t$ (and the output layer). The first way is the cell path, the thick line of \cref{gated-rnn:fig:lstm}. The proposition computes it, then adds the second one.
+(through $\tanh(c_{t-1})$), and $h_{t-1}$ in turn feeds the three gates and the candidate of step $t$ (and the output layer).
+
+The first way is the cell path, the thick line of \cref{gated-rnn:fig:lstm}. The proposition computes it, then adds the second one.
 
 \begin{proposition}[Local Jacobian of the cell update]\label{gated-rnn:prop:cell}
 With $h_{t-1}$ and $x_t$ held fixed (so that $f_t$, $i_t$, $g_t$ are fixed),
@@ -167,7 +176,9 @@ where, for instance, $\partial f_t/\partial h_{t-1} = \diag\bigl(f_t\odot(1 - f_
   \frac{dc_t}{dc_{t-1}} = \diag(f_t) + \diag(c_{t-1})\frac{df_t}{dc_{t-1}} + \diag(g_t)\frac{di_t}{dc_{t-1}} + \diag(i_t)\frac{dg_t}{dc_{t-1}} ,
 \]
 because $u\odot v = \diag(u)\,v = \diag(v)\,u$. By the chain rule $\dfrac{df_t}{dc_{t-1}} = \dfrac{\partial f_t}{\partial h_{t-1}}\,\dfrac{dh_{t-1}}{dc_{t-1}}$, and the same holds with $i_t$ and $g_t$ in place of $f_t$. In $h_{t-1} = o_{t-1}\odot\tanh(c_{t-1})$ the gate $o_{t-1}$
-does not depend on $c_{t-1}$ (it is computed from $x_{t-1}$ and $h_{t-2}$), so $dh_{t-1}/dc_{t-1} = \diag(o_{t-1})\diag\bigl(1 - \tanh^2(c_{t-1})\bigr)$. Taking this common factor out on the right gives the formula.
+does not depend on $c_{t-1}$ (it is computed from $x_{t-1}$ and $h_{t-2}$), so $dh_{t-1}/dc_{t-1} = \diag(o_{t-1})\diag\bigl(1 - \tanh^2(c_{t-1})\bigr)$.
+
+Taking this common factor out on the right gives the formula.
 
 \emph{The example of $f_t$.} $f_t = \sigma(\cdots + W_{hf}h_{t-1} + b_f)$ and $\sigma' = \sigma(1 - \sigma)$, so $\partial f_t/\partial h_{t-1} = \diag\bigl(f_t\odot(1 - f_t)\bigr)W_{hf}$.
 \end{proof}
@@ -183,16 +194,23 @@ the gradient carries information about long-range dependencies.
 
 How close to $1$ is close enough? That depends on the distance $d = s - t$. If the gate has the constant value $f$, the product is $f^d$, and at least half of the gradient arrives if $f^d\geq\frac12$, that is $f\geq2^{-1/d}$:
 \begin{center}
-\begin{tabular}{l|ccc}
-distance $d$ & $10$ & $100$ & $1000$\\\hline
-value of $f$ needed for $f^d\geq\frac12$ & $0.933$ & $0.9931$ & $0.99931$
+\begin{tabular}{lccc}
+\toprule
+distance $d$ & $10$ & $100$ & $1000$\\
+\midrule
+value of $f$ needed for $f^d\geq\frac12$ & $0.933$ & $0.9931$ & $0.99931$\\
+\bottomrule
 \end{tabular}
 \end{center}
-The number $1 - f$ must be at most about $0.7/d$. A value that looks close to $1$ may be too small: $0.99^{100}\approx0.37$, and $0.99^{500}\approx0.007$. For gates that change with time there is a simple guarantee: for numbers $f_r\in[0,1]$,
+The number $1 - f$ must be at most about $0.7/d$. A value that looks close to $1$ may be too small: $0.99^{100}\approx0.37$, and $0.99^{500}\approx0.007$.
+
+For gates that change with time there is a simple guarantee: for numbers $f_r\in[0,1]$,
 \[
   \prod_{r=t+1}^sf_r\geq1 - \sum_{r=t+1}^s(1 - f_r) .
 \]
-(For two factors, $f_1f_2 = 1 - (1 - f_1) - (1 - f_2) + (1 - f_1)(1 - f_2)\geq1 - (1 - f_1) - (1 - f_2)$; the general case follows by induction.) So what counts is the \emph{sum} of the losses $1 - f_r$ over the whole distance. Only with $f = 1$ at every step, as in the LSTM of 1997, which had no forget gate,
+(For two factors, $f_1f_2 = 1 - (1 - f_1) - (1 - f_2) + (1 - f_1)(1 - f_2)\geq1 - (1 - f_1) - (1 - f_2)$; the general case follows by induction.)
+
+So what counts is the \emph{sum} of the losses $1 - f_r$ over the whole distance. Only with $f = 1$ at every step, as in the LSTM of 1997, which had no forget gate,
 is the gradient along the cell path exactly constant, a true carousel.
 
 \begin{pitfall}[``LSTMs have no vanishing gradient'']
@@ -231,10 +249,13 @@ $c_2 = 0.8808\cdot0.5568 = 0.4904$, $h_2 = 0.5\tanh(0.4904) = 0.2273$, and after
 \emph{Memory time.} The \emph{half-life} $\tau_{1/2}$ of the cell is the number of steps after which half of the
 pulse is left: $\sigma(b_f)^{\tau_{1/2}} = \frac12$. Taking logarithms, $\tau_{1/2}\log\sigma(b_f) = -\log2$, so $\tau_{1/2} = \log2/(-\log\sigma(b_f))$ (a real number; the cell itself changes at whole steps):
 \begin{center}
-\begin{tabular}{c|cccc}
-$b_f$ & $0$ & $1$ & $2$ & $3$\\\hline
+\begin{tabular}{ccccc}
+\toprule
+$b_f$ & $0$ & $1$ & $2$ & $3$\\
+\midrule
 $f = \sigma(b_f)$ & $0.5$ & $0.7311$ & $0.8808$ & $0.9526$\\
-$\tau_{1/2}$ (steps) & $1.00$ & $2.21$ & $5.46$ & $14.27$
+$\tau_{1/2}$ (steps) & $1.00$ & $2.21$ & $5.46$ & $14.27$\\
+\bottomrule
 \end{tabular}
 \end{center}
 The same factor $f^{s-t}$ multiplies the gradient along the cell from step $s$ back to step $t$.
@@ -260,10 +281,14 @@ The same factor $f^{s-t}$ multiplies the gradient along the cell from step $s$ b
 
 \paragraph{The initial forget bias.} The example explains a practical rule. With the usual initialization, all biases are near $0$,
 so every forget gate starts near $\sigma(0) = 0.5$: at the start of the training the old content of the cell, and the
-gradient along the cell, are halved at every step, and after $20$ steps the factor is $2^{-20}\approx10^{-6}$. A network that receives no gradient from distant steps can hardly learn to open its forget gates. With the bias $1$ the gates start near $\sigma(1) = 0.73$, and the factor after $20$ steps is $0.73^{20}\approx0.002$, two thousand times more.
+gradient along the cell, are halved at every step, and after $20$ steps the factor is $2^{-20}\approx10^{-6}$.
+
+A network that receives no gradient from distant steps can hardly learn to open its forget gates. With the bias $1$ the gates start near $\sigma(1) = 0.73$, and the factor after $20$ steps is $0.73^{20}\approx0.002$, two thousand times more.
 Jozefowicz, Zaremba and Sutskever (\emph{An Empirical Exploration of Recurrent Network
-Architectures}, 2015) recommend a forget bias of $1$ for every LSTM (an idea already in
-Gers et al., 2000); its effect in their experiments is described at the end of \cref{gated-rnn:sec:gru}. PyTorch does not do it by default;
+Architectures}, ICML, 2015) recommend a forget bias of $1$ for every LSTM (an idea already in
+Gers et al., 2000); its effect in their experiments is described at the end of \cref{gated-rnn:sec:gru}.
+
+PyTorch does not do it by default;
 with its stacking order $(i, f, g, o)$ the forget slice of each bias vector is the second
 quarter:
 \begin{lstlisting}[language=Python]
@@ -279,7 +304,7 @@ with torch.no_grad():
 \section{The gated recurrent unit}\label{gated-rnn:sec:gru}
 
 The GRU (Cho et al., \emph{Learning Phrase Representations using RNN
-Encoder--Decoder for Statistical Machine Translation}, 2014) merges cell and output into a single state and the input and
+Encoder--Decoder for Statistical Machine Translation}, EMNLP, 2014) merges cell and output into a single state and the input and
 forget gates into a single \emph{update gate}.
 
 \begin{definition}[GRU, PyTorch convention]\label{gated-rnn:def:gru}
@@ -291,6 +316,8 @@ Let $x_t\in\R^n$ be the input and $h_{t-1}\in\R^m$ the previous state. The GRU c
   h_t &= (1 - z_t)\odot n_t + z_t\odot h_{t-1} .
 \end{align*}
 \end{definition}
+
+Here $z_t$ is a gate, not the pre-activation $z_t$ of \cref{ch:rnn-bptt}.
 
 \begin{figure}[ht]
 \centering
@@ -330,14 +357,21 @@ Let $x_t\in\R^n$ be the input and $h_{t-1}\in\R^m$ the previous state. The GRU c
 \end{figure}
 
 The last line is a convex combination, coordinate by coordinate, of the old state and the
-candidate (\cref{gated-rnn:fig:gru}). For instance, with $h_{t-1,j} = 0.8$, $n_{t,j} = -0.5$ and $z_{t,j} = 0.9$ the new state is $0.1\cdot(-0.5) + 0.9\cdot0.8 = 0.67$: it moved a tenth of the way from the old state to the candidate. When the gates and the candidate are held fixed, the Jacobian $\partial h_t/\partial h_{t-1}$ is $\diag(z_t)$, as $\diag(f_t)$ was for the LSTM. So $z_t$
-plays the role of the forget gate, and $1 - z_t$ that of the input gate: here the two are tied, and what is written replaces what is forgotten. (In this convention
+candidate (\cref{gated-rnn:fig:gru}). For instance, with $h_{t-1,j} = 0.8$, $n_{t,j} = -0.5$ and $z_{t,j} = 0.9$ the new state is $0.1\cdot(-0.5) + 0.9\cdot0.8 = 0.67$: it moved a tenth of the way from the old state to the candidate.
+
+When the gates and the candidate are held fixed, the Jacobian $\partial h_t/\partial h_{t-1}$ is $\diag(z_t)$, as $\diag(f_t)$ was for the LSTM. So $z_t$
+plays the role of the forget gate, and $1 - z_t$ that of the input gate: here the two are tied, and what is written replaces what is forgotten.
+
+(In this convention
 $z_t$ close to $1$ \emph{keeps} the old state, in spite of the name ``update gate''.)
+
 The reset gate decides how much of the old state enters the candidate: with $r_t = 0$ the candidate depends on $x_t$ only, as if the sequence began at this step.
 
 \paragraph{Counting the parameters.} With one bias vector for each of $r_t$, $z_t$ and $n_t$, the GRU has $3m(n + m + 1)$ parameters, three quarters of those of an LSTM of
 the same width. PyTorch stores the six bias vectors of
-\cref{gated-rnn:def:gru} and reports $3m(n + m + 2)$. Are three of these vectors redundant, as for the LSTM? Not all: $b_{ir}$ and $b_{hr}$ enter only
+\cref{gated-rnn:def:gru} and reports $3m(n + m + 2)$.
+
+Are three of these vectors redundant, as for the LSTM? Not all: $b_{ir}$ and $b_{hr}$ enter only
 through their sum, and so do $b_{iz}$ and $b_{hz}$, but $b_{hn}$ is
 multiplied by $r_t$ and $b_{in}$ is not, so these two cannot be merged. Four bias vectors are needed, and the
 family of functions of \cref{gated-rnn:def:gru} has
@@ -348,14 +382,16 @@ The original paper writes the update as $h_t = z_t\odot h_{t-1} + (1 - z_t)\odot
 $\tilde h_t = \tanh\bigl(Wx_t + U(r_t\odot h_{t-1})\bigr)$: the reset gate is applied to $h_{t-1}$ \emph{before} the matrix $U$.
 PyTorch (and cuDNN) apply it \emph{after}, $r_t\odot(W_{hn}h_{t-1} + b_{hn})$. The two are different functions,
 since $U(r\odot h)\neq r\odot(Uh)$ in general (\cref{gated-rnn:exr:gru}); the second lets the product $W_{hn}h_{t-1}$ be computed
-together with the other two gates in one matrix product. Other texts also swap $z_t$ and $1 - z_t$.
+together with the other two gates in one matrix product.
+
+Other texts also swap $z_t$ and $1 - z_t$.
 Weights trained in one convention cannot be loaded into the other.
 \end{pitfall}
 
 \paragraph{LSTM or GRU?} There is no theorem that answers this question, and in the experiments neither unit is always the better one.
 \begin{itemize}
   \item Chung et al.\ (\emph{Empirical Evaluation of Gated Recurrent Neural
-Networks on Sequence Modeling}, 2014) compared the simple RNN, the LSTM and the GRU. On speech signals the two gated units were
+Networks on Sequence Modeling}, NeurIPS Workshop, 2014) compared the simple RNN, the LSTM and the GRU. On speech signals the two gated units were
 clearly better than the simple RNN. On four datasets of polyphonic music the three
 units were close, and on one of them the simple RNN was the best. Between the LSTM and the GRU they found no clear winner.
   \item Jozefowicz et al.\ (2015) compared a large number of architectures on several tasks. With the default initialization the GRU was better than
@@ -393,7 +429,7 @@ changes this. With \texttt{num\_layers=2}, the outputs $h_t$ of the first layer 
 second.
 
 \begin{chaptersummary}
-\begin{itemize}
+\begin{itemize}[nosep]
   \item The LSTM adds a cell $c_t = f_t\odot c_{t-1} + i_t\odot g_t$ to the recurrent state; three sigmoid gates control
         forgetting, writing and reading, and $h_t = o_t\odot\tanh(c_t)$.
   \item With the gates held fixed, $\partial c_t/\partial c_{t-1} = \diag(f_t)$: along the cell, the gradient is multiplied by
