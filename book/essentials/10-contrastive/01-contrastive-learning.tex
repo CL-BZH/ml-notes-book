@@ -64,7 +64,8 @@ is the pointwise mutual information, and
 \]
 is the mutual information. Draw $x\sim p(x)$, a positive
 $y_0\sim p(y\mid x)$ and $N-1$ negatives
-$y_1,\dots,y_{N-1}\sim p(y)$, independently. A \emph{critic} $f(x,y)$,
+$y_1,\dots,y_{N-1}\sim p(y)$, independent of each other and of
+$(x,y_0)$. A \emph{critic}, a real-valued function $f(x,y)$,
 for example $\cos(\phi_\theta(x),\phi_\theta(y))/\tau$, defines the
 classifier $\softmax_jf(x,y_j)$ over the candidates; its cross-entropy
 is the \emph{InfoNCE} loss (van den Oord, Li and Vinyals, 2018)
@@ -76,21 +77,23 @@ is the \emph{InfoNCE} loss (van den Oord, Li and Vinyals, 2018)
 
 \begin{essthm}[3]{Bayes-optimal identification}%
 {contrastive-learning:prop:bayes}
-In the setting above, place the positive at a uniformly random
-position among the $N$ candidates. Given $x$ and the candidates, the
-probability that candidate $j$ is the positive is
+In the setting above, let $J$ be uniform on $\{0,\dots,N-1\}$,
+independent of the rest, and $\tilde y$ the list of candidates in which
+$y_0$ and $y_J$ have been exchanged: the positive is at the position $J$.
+Then
 \[
-  \Prob(\text{positive}=j\mid x,y_0,\dots,y_{N-1})
-  =\frac{r(x,y_j)}{\sum_{k=0}^{N-1}r(x,y_k)}.
+  \Prob(J=j\mid x,\tilde y)
+  =\frac{r(x,\tilde y_j)}{\sum_{k=0}^{N-1}r(x,\tilde y_k)}.
 \]
 \end{essthm}
 
 \begin{essproof}[2]{Bayes' rule with a uniform prior}%
 {contrastive-learning:prop:bayes}
-If candidate $j$ is the positive, the candidates have density
-$p(y_j\mid x)\prod_{k\neq j}p(y_k)$; the posterior is proportional to
-it. Dividing by $\prod_kp(y_k)$, which does not depend on $j$, leaves
-$p(y_j\mid x)/p(y_j)=r(x,y_j)$.
+Given $x$ and $J=j$, the list $\tilde y$ has the density
+$p(\tilde y_j\mid x)\prod_{k\neq j}p(\tilde y_k)$; the posterior is
+proportional to it. Dividing by $\prod_kp(\tilde y_k)$, which does not
+depend on $j$, leaves
+$p(\tilde y_j\mid x)/p(\tilde y_j)=r(x,\tilde y_j)$.
 \end{essproof}
 
 \begin{essthm}[3]{The optimal critic}{contrastive-learning:thm:critic}
@@ -105,8 +108,8 @@ Assume that $p(y\mid x)>0$ wherever $p(x)\,p(y)>0$. Then:
         every $(x,y)$.
 \end{tight}
 \esswords{what training aims at: the similarity between two
-representations should be the pointwise mutual information of the
-inputs, up to a per-anchor constant. A critic of the form
+representations, divided by $\tau$, should be the pointwise mutual
+information of the inputs, up to a per-anchor constant. A critic of the form
 $\cos(\phi_\theta(x),\phi_\theta(y))/\tau$ can only approximate it.}
 \end{essthm}
 
@@ -124,7 +127,8 @@ depends on $x$ only.
 
 \begin{essthm}[3]{InfoNCE bounds the mutual information}%
 {contrastive-learning:thm:bound}
-For every critic $f$ and every number $N$ of candidates,
+Let the negatives be drawn from $p(y)$, independently of each other and of
+$(x,y_0)$. For every critic $f$ and every number $N$ of candidates,
 \[
   \mathrm I(X;Y)\ge\log N-\mathcal L_N(f).
 \]
@@ -200,10 +204,10 @@ With cosine similarities $s_j=s(x,y_j)\in[-1,1]$ and a temperature
 $\tau>0$, the critic is $s/\tau$ and the loss of one anchor is
 $\ell=-\log\bigl(e^{s_0/\tau}/\sum_{j=0}^{N-1}e^{s_j/\tau}\bigr)$.
 \begin{tight}
-  \item If $s_0>s_j$ for all $j\ge1$, then $\ell\to0$ as
-        $\tau\to0^+$; as $\tau\to\infty$, $\ell\to\log N$ whatever the
+  \item With the similarities fixed, if $s_0>s_j$ for all $j\ge1$,
+        then $\ell\to0$ as $\tau\to0^+$; as $\tau\to\infty$, $\ell\to\log N$ whatever the
         similarities.
-  \item $\ell\ge\log\bigl(1+(N-1)e^{-2/\tau}\bigr)>0$: with $\tau=1$
+  \item $\ell\ge\log\bigl(1+(N-1)e^{-2/\tau}\bigr)>0$ for $N\ge2$: with $\tau=1$
         and $N=4096$ the loss cannot go below $6.32$ (with
         $\tau=0.1$: $8.4\times10^{-6}$).
   \item $\nabla_\theta\ell=\frac1\tau\bigl(\sum_jp_j\nabla_\theta s_j
@@ -256,8 +260,7 @@ serve as negatives for $x_i$:
 If the $B$ pairs are i.i.d., $\E[\hat{\mathcal L}]=\mathcal L_B$: the
 batch loss is an unbiased estimate of the objective with $N=B$
 candidates (the terms share candidates and are dependent, which affects
-the variance, not the mean). When both sides are views of the same
-kind, the loss is averaged with the one obtained by exchanging the
+the variance, not the mean). The loss is often averaged with the one obtained by exchanging the
 roles of $x$ and $y$ (SimCLR, CLIP).
 \end{essdef}
 
@@ -282,7 +285,9 @@ $i$ with set of positives $P(i)$,
   \ell_i=-\frac1{\abs{P(i)}}\sum_{k\in P(i)}
   \log\frac{e^{f(x_i,x_k)}}{\sum_{l\neq i}e^{f(x_i,x_l)}},
 \]
-which removes the false negatives by construction.
+if $P(i)\neq\emptyset$: the samples of the class of $x_i$ are no longer
+negatives. They remain in the denominator, so the loss is at least
+$\log\abs{P(i)}$.
 \end{essdef}
 
 \begin{esspitfall}
@@ -296,15 +301,18 @@ which removes the false negatives by construction.
         ``because $y_j$ is independent of $x$''. The ratio at a sampled
         point is a random variable; only its mean under $p(x)p(y)$ is
         $1$, and under the joint distribution
-        $\E[r]=1+\chi^2\bigl(p(x,y)\Vert p(x)p(y)\bigr)\ge1$. Besides,
-        a statement about the optimal critic could not give a bound
-        valid for every critic.
+        $\E[r]=1+\chi^2\bigl(p(x,y)\Vert p(x)p(y)\bigr)\ge1$.
+  \item \emph{The negatives must be independent draws from $p(y)$,
+        independent of the pair $(x,y_0)$}, for the bound to hold; with
+        negatives chosen in another way (the hardest ones, say),
+        $\log N-\mathcal L_N(f)$ is no longer guaranteed to be below
+        $\mathrm I(X;Y)$.
   \item \emph{Mutual information is not the whole story}: any
         invertible function of a representation has the same mutual
         information with the other view, yet linear classifiers may
-        perform very differently on the two. The critic family, the
-        architecture and the augmentations matter as much as the
-        bound.
+        perform very differently on the two; in experiments a tighter
+        bound does not give better representations (Tschannen et al.,
+        2020).
   \item The batch loss is \emph{not} an unbiased estimate of the
         objective with more candidates: $\mathcal L_N$ is the
         expectation of a logarithm of a sum, and changes with $N$.

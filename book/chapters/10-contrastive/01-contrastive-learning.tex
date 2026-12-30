@@ -95,41 +95,42 @@ $p(x, y)/(p(x)p(y))$ between paired variables.
 \section{InfoNCE}\label{contrastive-learning:sec:infonce}
 
 \paragraph{Setting.} Let $(X, Y)$ be a pair of random variables with joint density $p(x, y)$, for instance two views of
-the same image (if one view is a deterministic function of the other there is no joint density, and the
+the same image (if one view has a density and is a deterministic function of the other, there is no joint density, and the
 mutual information below is infinite; see \cref{distributions-densities:sec:notation}), and let $r(x, y) = \frac{p(x, y)}{p(x)p(y)} = \frac{p(y\mid x)}{p(y)}$ be their \emph{density ratio}. Its logarithm is the pointwise
 mutual information, and its average under the joint distribution is the mutual information,
 \[
   \mathrm I(X; Y) = \E_{p(x,y)}\bigl[\log r(X, Y)\bigr] = \mathrm{KL}\bigl(p(x, y)\,\Vert\,p(x)p(y)\bigr) .
 \]
-Draw $x\sim p(x)$, a positive $y_0\sim p(y\mid x)$ and $N - 1$ negatives $y_1,\dots,y_{N-1}\sim p(y)$, independently, and place the positive at a
-uniformly random position among the $N$ candidates. Which candidate is the positive?
+Draw $x\sim p(x)$, a positive $y_0\sim p(y\mid x)$ and $N - 1$ negatives $y_1,\dots,y_{N-1}\sim p(y)$, independent of each other and of $(x, y_0)$. Then draw $J$
+uniformly in $\{0,\dots,N-1\}$, independently of all the rest, and let $\tilde y = (\tilde y_0,\dots,\tilde y_{N-1})$ be the list of candidates in
+which $y_0$ and $y_J$ have been exchanged: the positive is at the random position $J$. Given $x$ and the list $\tilde y$, but not $J$, which candidate is the positive?
 
 \begin{proposition}[Bayes-optimal identification]\label{contrastive-learning:prop:bayes}
-Given $x$ and the candidates, the probability that candidate $j$ is the positive is
+For $j = 0,\dots,N-1$, the probability that the candidate $\tilde y_j$ is the positive is
 \[
-  \Prob(\text{positive} = j\mid x, y_0,\dots,y_{N-1}) = \frac{r(x, y_j)}{\sum_{k=0}^{N-1}r(x, y_k)} .
+  \Prob(J = j\mid x, \tilde y) = \frac{r(x, \tilde y_j)}{\sum_{k=0}^{N-1}r(x, \tilde y_k)} .
 \]
 \end{proposition}
 
 \begin{proof}
-If candidate $j$ is the positive, the candidates have density $p(y_j\mid x)\prod_{k\neq j}p(y_k)$. With a uniform prior over $j$,
-Bayes' rule gives a posterior proportional to this density. Dividing by $\prod_kp(y_k)$, which does not depend on $j$,
-leaves $p(y_j\mid x)/p(y_j) = r(x, y_j)$.
+Given $x$ and $J = j$, the list $\tilde y$ has the density $p(\tilde y_j\mid x)\prod_{k\neq j}p(\tilde y_k)$. The prior of $J$ is uniform and $J$ is independent of $x$, so
+Bayes' rule gives a posterior proportional to this density. Dividing by $\prod_kp(\tilde y_k)$, which does not depend on $j$,
+leaves $p(\tilde y_j\mid x)/p(\tilde y_j) = r(x, \tilde y_j)$. (The sum of the ratios is positive with probability $1$, because the ratio of the positive is.)
 \end{proof}
 
-The ratio $r(x, y_j)$ is computed at the sampled point and is not $1$ for a negative: independence of $x$ and $y_j$ as
+The ratio $r(x, y_j)$ of a negative $y_j$ is computed at the sampled point and is in general not $1$: the independence of $x$ and $y_j$ as
 random variables does not make the ratio equal to $1$ at the points drawn, only its expectation under
 $p(x)p(y)$ (\cref{contrastive-learning:exr:1}).
 
-\paragraph{The loss.} A \emph{critic} $f(x, y)$, for example $f(x, y) =
-\cos(\phi_\theta(x), \phi_\theta(y))/\tau$, defines the classifier $\softmax_j
+\paragraph{The loss.} A \emph{critic} is a real-valued function $f(x, y)$, for example
+$\cos(\phi_\theta(x), \phi_\theta(y))/\tau$. It defines the classifier $\softmax_j
 f(x, y_j)$. Its
 cross-entropy, with the positive at index $0$, is the \emph{InfoNCE} loss (van den Oord, Li and Vinyals,
 \emph{Representation Learning with Contrastive Predictive Coding}, 2018):
 \[
   \mathcal L_N(f) = \E\Bigl[-\log\frac{e^{f(x, y_0)}}{\sum_{j=0}^{N-1}e^{f(x, y_j)}}\Bigr],
 \]
-the expectation being over $x$, $y_0\sim p(y\mid x)$ and the negatives. It is the softmax cross-entropy of
+the expectation being over $x$, $y_0\sim p(y\mid x)$ and the negatives (the variable is non-negative, so the expectation exists in $[0, \infty]$). It is the softmax cross-entropy of
 \cref{bigram-models:sec:gradient} over the $N$ candidates.
 
 \begin{theorem}[The optimal critic]\label{contrastive-learning:thm:critic}
@@ -148,11 +149,9 @@ negative. Then:
 \end{theorem}
 
 \begin{proof}
-\emph{Step 1: the loss is an expected cross-entropy.} Let $J$ be uniform on
-$\{0,\dots,N-1\}$ and independent of $(x, y_{0:N-1})$, and let
-$\tilde y = (\tilde y_0,\dots,\tilde y_{N-1})$ be the list of candidates in
-which $y_0$ and $y_J$ have been exchanged: the positive is at the random
-position $J$, as in the setting above. Let
+\emph{Step 1: the loss is an expected cross-entropy.} Let $J$ be the random
+position of the positive and $\tilde y$ the list of candidates in which $y_0$ and $y_J$ have been exchanged,
+as in the setting above. Let
 \[
   q_j = \softmax_jf(x, \tilde y_j)
   = \frac{e^{f(x, \tilde y_j)}}{\sum_{k=0}^{N-1}e^{f(x, \tilde y_k)}},
@@ -215,19 +214,20 @@ there: such pairs occur as negatives, the Bayes posterior gives them
 probability $0$, and a critic with finite values can only approach it.
 
 A critic of the form $\cos(\phi_\theta(x), \phi_\theta(y))/\tau$ can only
-approximate $f^*$, but the theorem says what training aims at: the
-similarity between two representations should be the pointwise mutual information of the
-inputs, up to a per-anchor constant.
+approximate $f^*$, but the theorem says what training aims at: the similarity between two representations, divided by $\tau$, should be the pointwise mutual information of the
+inputs, up to a constant that may depend on the anchor $x$.
 
 \begin{theorem}[InfoNCE bounds the mutual information]\label{contrastive-learning:thm:bound}
-For every critic $f$,
+Let $(x, y_0)\sim p(x, y)$, and let the negatives $y_1,\dots,y_{N-1}$ be drawn from $p(y)$, independently of each other and of $(x, y_0)$. For every critic $f$,
 \[
   \mathrm I(X; Y)\geq\log N - \mathcal L_N(f) .
 \]
 \end{theorem}
 
 \begin{proof}
-\emph{Step 1, a variational bound.} For distributions $P$, $Q$ and any function $T$,
+If $\mathcal L_N(f) = \infty$ or $\mathrm I(X; Y) = \infty$ there is nothing to prove; let both be finite.
+
+\emph{Step 1, a variational bound.} For distributions $P$, $Q$ and any function $T$ for which the two expectations are finite,
 $\mathrm{KL}(P\Vert Q)\geq\E_P[T] - \E_Q[e^{T-1}]$ (the bound of Nguyen,
 Wainwright and Jordan,
 \emph{Estimating Divergence Functionals and the Likelihood Ratio by Convex
@@ -252,15 +252,21 @@ the negatives carry no information about $x$. Now take
 Under $Q$ the $y_j$ are i.i.d.\ from $p(y)$ and independent of $x$, so the $N$ expectations $\E_Q\bigl[e^{f(x, y_k)}/m\bigr]$, $k = 0,\dots,N-1$,
 are equal; their average is $\E_Q[m/m] = 1$, hence $\E_Q[e^{T-1}] = \E_Q\bigl[e^{f(x, y_0)}/m\bigr] = 1$.
 
-\emph{Step 3, conclude.} $\mathrm I(X; Y)\geq\E_P[T] - 1 = \E\bigl[\log\frac{e^{f(x, y_0)}}{\frac1N\sum_je^{f(x, y_j)}}\bigr] = \log N - \mathcal L_N(f)$.
+\emph{Step 3, conclude.} The expectation $\E_P[T] = 1 + \log N - \mathcal L_N(f)$ is finite, so step 1 applies: $\mathrm I(X; Y)\geq\E_P[T] - 1 = \E\bigl[\log\frac{e^{f(x, y_0)}}{\frac1N\sum_je^{f(x, y_j)}}\bigr] = \log N - \mathcal L_N(f)$.
 \end{proof}
 
 \begin{pitfall}[A tempting but wrong proof]
 A frequently reproduced argument plugs in the optimal critic, claims that $r(x, y_j) = 1$ for the
 negatives ``because $y_j$ is independent of $x$'', and uses $\E_{p(x,y)}[r] = 1$. Both claims are false: $r(x, y_j)$ is a
 random variable with mean $1$ under $p(x)p(y)$, and under the joint distribution
-$\E_{p(x,y)}[r] = 1 + \chi^2\bigl(p(x, y)\Vert p(x)p(y)\bigr)\geq1$. Moreover, a statement about the optimal critic could not give a bound valid for
-every critic, which is what training needs. The proof above uses neither claim.
+$\E_{p(x,y)}[r] = 1 + \chi^2\bigl(p(x, y)\Vert p(x)p(y)\bigr)\geq1$, with equality only if $X$ and $Y$ are independent. The proof above uses neither claim. (To treat
+the optimal critic only is not the mistake: $\mathcal L_N(f)\geq\mathcal L_N(f^*)$ by \cref{contrastive-learning:thm:critic}, so the bound for $f^*$ implies the bound for every $f$.)
+\end{pitfall}
+
+\begin{pitfall}[The hypothesis on the negatives]
+The bound supposes that the negatives are independent draws from $p(y)$, independent of $(x, y_0)$: this is what makes $\E_Q[e^{T-1}] = 1$. If the negatives are chosen
+in another way, for example the hardest ones for $x$, or excluding the inputs that resemble $x$, the loss can still be minimized, but $\log N - \mathcal L_N(f)$ is no longer
+guaranteed to be below $\mathrm I(X; Y)$ (Tschannen et al., \emph{On Mutual Information Maximization for Representation Learning}, 2020).
 \end{pitfall}
 
 \paragraph{The $\log N$ ceiling.} Since $\mathcal L_N\geq0$, the bound never exceeds $\log N$: with $N$ candidates, InfoNCE can certify at
@@ -318,10 +324,10 @@ large mutual information the bound is limited by $\log N$.}
 \label{contrastive-learning:rem:mi}
 Maximizing a mutual-information bound does not by itself produce good representations:
 any invertible function of a representation has the same mutual information with the other
-view, yet linear classifiers may perform very differently on the two (Tschannen et al., \emph{On
-Mutual Information Maximization for Representation Learning}, 2020). The success of
-contrastive learning depends as much on the critic family (normalized dot products), the
-encoder architecture and the augmentations as on the bound.
+view, yet linear classifiers may perform very differently on the two. Tschannen et al.\ (\emph{On
+Mutual Information Maximization for Representation Learning}, 2020) give experiments in which the quality of the representations
+depends on the critic family and on the
+encoder architecture, and in which a tighter bound does not give better representations.
 \end{remark}
 
 \section{Temperature}\label{contrastive-learning:sec:temperature}
@@ -336,8 +342,8 @@ the two representations and $\tau > 0$ is a temperature:
 
 \begin{proposition}[Effect of the temperature]\label{contrastive-learning:prop:temperature}
 \begin{enumerate}[nosep]
-  \item If $s_0 > s_j$ for all $j\geq1$, then $\ell\to0$ as $\tau\to0^+$; as $\tau\to\infty$, $\ell\to\log N$ whatever the similarities.
-  \item With $s\in[-1, 1]$, $\ell\geq\log\bigl(1 + (N - 1)e^{-2/\tau}\bigr) > 0$: with $\tau = 1$ and $N = 4096$, the loss cannot go below $6.32$.
+  \item With the similarities fixed, if $s_0 > s_j$ for all $j\geq1$, then $\ell\to0$ as $\tau\to0^+$; as $\tau\to\infty$, $\ell\to\log N$ whatever the similarities.
+  \item With $s\in[-1, 1]$ and $N\geq2$, $\ell\geq\log\bigl(1 + (N - 1)e^{-2/\tau}\bigr) > 0$: with $\tau = 1$ and $N = 4096$, the loss cannot go below $6.32$.
   \item $\nabla_\theta\ell = \frac1\tau\bigl(\sum_jp_j\nabla_\theta s_j - \nabla_\theta s_0\bigr)$ with $p_j = \softmax_j(s_j/\tau)$: each negative is pushed with weight $p_j$.
 \end{enumerate}
 \end{proposition}
@@ -350,8 +356,8 @@ $e^{(s_j - s_0)/\tau}\geq e^{-2/\tau}$ since $s_j - s_0\geq-2$. For $\tau = 1$, 
 
 Point (2) explains why a small temperature is needed with cosine similarities: the
 logits are confined to an interval of width $2/\tau$, and with $\tau = 1$ the classifier cannot become confident.
-Point (3) explains its other effect: as $\tau$ decreases the weights $p_j$ concentrate on the negatives with the
-highest similarity, the \emph{hard negatives}, which dominate the gradient; as $\tau$ increases all negatives
+Point (3) explains its other effect: as $\tau$ decreases, the weights $p_j$, $j\geq1$, taken relatively to their sum, concentrate on the negatives with the
+highest similarity, the \emph{hard negatives}, which dominate the repulsion; as $\tau$ increases all negatives
 are pushed alike. Typical values are $\tau = 0.07$ (memory-bank methods and MoCo), $0.1$ to $0.5$ (SimCLR), or a
 learned temperature (CLIP), see \cref{ch:contrastive-practice}.
 
@@ -369,8 +375,8 @@ batch serve as negatives for $x_i$:
         mean.) It is \emph{not} an unbiased estimate of the objective with more candidates: $\mathcal L_N$ is the
         expectation of a nested quantity, a logarithm of a sum, and changes with $N$, as in the nested
         estimators of \cref{monte-carlo:sec:nested}.
-  \item \emph{Symmetric version.} When both sides are views of the same kind, the loss is averaged with
-        the same loss with the roles of $x$ and $y$ exchanged (SimCLR, CLIP).
+  \item \emph{Symmetric version.} The loss is often averaged with
+        the same loss with the roles of $x$ and $y$ exchanged, when both sides are views of the same kind (SimCLR) and also for two modalities (CLIP).
   \item \emph{False negatives.} The negatives are drawn from $p(y)$, not from ``inputs with a different
         meaning'': a negative may show an object of the same class as the anchor. With $C$
         equally frequent classes, a batch of $B$ images gives each anchor about $(B - 1)/C$ same-class
@@ -413,17 +419,18 @@ set of positives $P(i)$,
   \ell_i = -\frac1{\abs{P(i)}}\sum_{k\in P(i)}\log\frac{e^{f(x_i,
   x_k)}}{\sum_{l\neq i}e^{f(x_i, x_l)}},
 \]
-which removes the false negatives by construction.
+if $P(i)\neq\emptyset$. The samples of the class of $x_i$ are no longer negatives. They all remain in the denominator: with $m = \abs{P(i)}$, the loss is therefore at least
+$\log m$, and it approaches this value when the softmax probability of each positive approaches $1/m$.
 
 \begin{chaptersummary}
 \begin{itemize}
   \item Contrastive learning trains an encoder so that positive pairs (views sharing their meaning)
         are similar and negatives dissimilar; negatives prevent the trivial constant encoder.
   \item Every softmax likelihood has the gradient $g_x - \E_{p_\theta}[g]$: positive phase minus negative phase.
-        A step raises $\log p$ of the observed item by $\eta\norm{g_x - \bar g}^2$ and conserves probability.
+        To first order, a step raises $\log p$ of the observed item by $\eta\norm{g_x - \bar g}^2$ and conserves probability.
   \item InfoNCE is the cross-entropy of identifying the positive among $N$ candidates; the Bayes
         posterior is $r(x, y_j)/\sum_kr(x, y_k)$ and the optimal critic is $\log r(x, y) + c(x)$, the pointwise mutual information.
-  \item $\mathrm I(X; Y)\geq\log N - \mathcal L_N(f)$ for every critic, so the certified mutual information never exceeds $\log N$.
+  \item $\mathrm I(X; Y)\geq\log N - \mathcal L_N(f)$ for every critic, when the negatives are independent draws from $p(y)$, so the certified mutual information never exceeds $\log N$.
   \item The temperature scales the logits: needed for confident classification with cosine
         similarities, and it controls how much the hardest negatives dominate the gradient.
   \item The in-batch loss is unbiased for the $N = B$ objective; it contains false negatives.
