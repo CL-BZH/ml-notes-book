@@ -44,14 +44,14 @@ Context}, ECCV, 2014), with $80$ object classes and instance masks.
 \section{Geometry of boxes}\label{detection-segmentation:sec:boxes}
 
 \begin{definition}[Intersection over union]\label{detection-segmentation:def:iou}
-For two boxes (or masks) $A$ and $B$, $\mathrm{IoU}(A,B) = \abs{A\cap B}/\abs{A\cup B}\in[0,1]$, with $\abs{\cdot}$ the area.
+For two boxes (or masks) $A$ and $B$ of positive area, $\mathrm{IoU}(A,B) = \abs{A\cap B}/\abs{A\cup B}\in[0,1]$, with $\abs{\cdot}$ the area.
 \end{definition}
 
 For boxes, the intersection is the box $[\max(x_1, x_1'), \min(x_2, x_2')]\times[\max(y_1, y_1'), \min(y_2, y_2')]$ when both
-intervals are non-empty, and $\abs{A\cup B} = \abs A + \abs B - \abs{A\cap B}$.
+intervals are non-empty (otherwise the intersection is empty and the IoU is $0$), and $\abs{A\cup B} = \abs A + \abs B - \abs{A\cap B}$.
 
 \begin{example}[IoU]\label{detection-segmentation:ex:iou}
-$A = (0,0,4,4)$ and $B = (2,1,6,5)$ in corner form: the intersection is $[2,4]\times[1,4]$, of area $6$; the
+Let $A = (0,0,4,4)$ and $B = (2,1,6,5)$ in corner form: the intersection is $[2,4]\times[1,4]$, of area $6$; the
 union has area $16 + 16 - 6 = 26$; $\mathrm{IoU} = 6/26 = 0.23$ (\cref{detection-segmentation:fig:iou}). Two boxes of the
 same size shifted by a quarter of their width already have $\mathrm{IoU} = 0.6$: the measure is strict.
 \end{example}
@@ -89,13 +89,14 @@ anchor) into a predicted box by predicting four numbers $t = (t_x, t_y, t_w, t_h
 \[
   x = x_a + w_at_x,\qquad y = y_a + h_at_y,\qquad w = w_ae^{t_w},\qquad h = h_ae^{t_h} .
 \]
+Here $(x_a,y_a)$ is the centre of the reference box, $w_a$ and $h_a$ are its width and height.
 Offsets are relative to the reference size, so that small and large boxes are treated alike,
 and sizes are on a log scale, so that the predicted size is always positive
 (this
 parametrization is that of R-CNN, cited below). The training targets are
 obtained by inverting these formulas for the ground-truth
-box, and the loss is a smooth $L^1$ (Huber) loss on $t$. For the anchor $(50, 50, 20, 40)$ and the
-ground truth $(54, 46, 30, 40)$, the targets are $t = (0.2, -0.1, \log1.5, 0) = (0.2, -0.1, 0.405, 0)$.
+box, and the loss is, since Fast R-CNN, a smooth $L^1$ (Huber) loss on $t$. For the anchor $(50, 50, 20, 40)$ and the
+ground truth $(54, 46, 30, 40)$, the targets are $t = \bigl(\frac{54 - 50}{20},\,\frac{46 - 50}{40},\,\log\frac{30}{20},\,\log\frac{40}{40}\bigr) = (0.2, -0.1, 0.405, 0)$.
 
 \section{The R-CNN family}\label{detection-segmentation:sec:rcnn}
 
@@ -129,8 +130,10 @@ Object Detection with Region Proposal Networks}, NeurIPS, 2015) replaces Selecti
 Search by a \emph{region proposal network} (RPN) sharing the backbone. At every position of the
 feature map, $A$ \emph{anchors} (reference boxes of several scales and aspect ratios, e.g.\ $3\times3 = 9$) are
 placed; a small fully convolutional head predicts for each anchor an \emph{objectness} score (object
-or background, regardless of class) and a box regression $t$. Anchors with IoU above $0.7$ with a
-ground-truth box are positive, below $0.3$ negative. The top proposals after NMS go to the
+or background, regardless of class) and a box regression $t$. An anchor is positive if its IoU with some
+ground-truth box is above $0.7$, or if it is the anchor with the highest IoU for some ground-truth box (so that every
+object has at least one); it is negative if its IoU is below $0.3$ with all of them; the others are
+not used in the training. The top proposals after NMS go to the
 Fast R-CNN head. The whole detector is one network, two stages
 (\cref{detection-segmentation:fig:faster}).
 
@@ -169,7 +172,7 @@ large ones on coarse levels.
 
 \paragraph{The quantization problem.} RoI pooling rounds the proposal and the bins to
 integer cells of the feature map. At stride $16$, an error of half a cell is $8$ pixels in the image:
-harmless for classification, damaging for pixel-accurate masks.
+of little effect on classification, damaging for pixel-accurate masks.
 
 \paragraph{RoI Align} (He, Gkioxari, Dollár and Girshick, \emph{Mask R-CNN}, ICCV, 2017)
 removes all rounding. The proposal is projected with real coordinates, divided into $7\times7$ bins
@@ -194,11 +197,12 @@ points of average precision.
 \section{One-stage detectors and instance segmentation}\label{detection-segmentation:sec:onestage}
 
 Two-stage detectors are accurate but run a head per proposal. One-stage detectors predict
-classes and boxes densely, directly from the feature maps:
+classes and boxes at every position of the feature maps, without proposals:
 \begin{itemize}
-  \item \textbf{YOLO} (Redmon, Divvala, Girshick and Farhadi, \emph{You Only Look Once},
-        CVPR, 2016) divides the image into an $S\times S$ grid; each cell predicts a few boxes with
-        confidences and class probabilities, in one forward pass, in real time.
+  \item \textbf{YOLO} (Redmon, Divvala, Girshick and Farhadi, \emph{You Only Look Once: Unified,
+        Real-Time Object Detection},
+        CVPR, 2016) divides the image into an $S\times S$ grid; each cell predicts a few boxes, each with a
+        confidence, and one vector of class probabilities, in one forward pass, in real time.
   \item \textbf{SSD} (Liu et al., \emph{SSD: Single Shot MultiBox Detector},
         ECCV, 2016) predicts anchor-based boxes from several feature maps of
         different resolutions.
@@ -223,9 +227,28 @@ A predicted box is a true positive if its IoU with a not-yet-matched ground-trut
 same class is at least a threshold (predictions are matched greedily in order of decreasing
 score); otherwise it is a false positive. Unmatched ground-truth boxes are false negatives.
 Sweeping the score threshold traces a precision--recall curve (\cref{ch:measuring-performance});
-its area is the \emph{average precision} (AP) of the class, and mAP averages over classes. PASCAL VOC
+the area under it is the \emph{average precision} (AP) of the class. In practice the curve is first made
+non-increasing: at each recall $r$ the precision is replaced by the largest precision reached at
+a recall $\geq r$, and recalls that are never reached count with precision $0$. (Some benchmarks
+then evaluate the curve only at fixed recall values, $101$ of them for COCO.) The mAP is the average of the AP over the classes. PASCAL VOC
 uses IoU $0.5$ (AP$_{50}$); COCO averages AP over IoU thresholds $0.5, 0.55,\dots,0.95$, which rewards precise
 localization. Masks are evaluated in the same way with mask IoU.
+
+\begin{example}[Average precision]\label{detection-segmentation:ex:ap}
+A class has $3$ ground-truth boxes, and the detector returns $5$ boxes. In order of
+decreasing score they are: true, false, false, true, true positive. After each of them, the
+precision and the recall are
+\[
+  \begin{array}{c|ccccc}
+    \text{boxes kept} & 1 & 2 & 3 & 4 & 5\\\hline
+    \text{precision} & 1 & 1/2 & 1/3 & 2/4 & 3/5\\
+    \text{recall} & 1/3 & 1/3 & 1/3 & 2/3 & 1
+  \end{array}
+\]
+The largest precision at a recall $\geq r$ is $1$ for $0<r\leq\frac13$ and $\frac35$ for $\frac13<r\leq1$, so
+$\mathrm{AP} = \frac13\cdot1 + \frac23\cdot\frac35 = \frac{11}{15}\approx0.733$. If the last box had not been found, the recall would stop at $\frac23$:
+$\mathrm{AP} = \frac13\cdot1 + \frac13\cdot\frac12 = \frac12$.
+\end{example}
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]

@@ -34,7 +34,7 @@ masks.
 
 \begin{essdef}[3]{Intersection over union}%
 {detection-segmentation:def:iou}
-For two boxes (or masks) $A$ and $B$,
+For two boxes (or masks) $A$ and $B$ of positive area,
 $\mathrm{IoU}(A,B)=\abs{A\cap B}/\abs{A\cup B}\in[0,1]$, with
 $\abs\cdot$ the area. For boxes $(x_1,y_1,x_2,y_2)$ and
 $(x_1',y_1',x_2',y_2')$ in corner form, the intersection is the box
@@ -110,8 +110,8 @@ $t=(t_x,t_y,t_w,t_h)$, decoded as
 Offsets are relative to the reference size, so that small and large
 boxes are treated alike; sizes are on a log scale, so that the decoded
 size is always positive. The training targets are obtained by inverting
-these formulas for the ground-truth box, and the loss is a smooth $L^1$
-(Huber) loss on $t$.
+these formulas for the ground-truth box, and the loss is (since Fast
+R-CNN) a smooth $L^1$ (Huber) loss on $t$.
 \end{essdef}
 
 \begin{essex}[2]{Encoding and decoding}{detection-segmentation:sec:boxes}
@@ -149,9 +149,10 @@ $t=(0.1,-0.25,\log2,0)$ gives $x=106.4$, $y=72$, $w=128$, $h=32$.
         several scales and aspect ratios, for instance $3\times3=9$)
         are placed; a small fully convolutional head predicts for each
         anchor an \emph{objectness} score (object or background,
-        regardless of class) and a box regression. Anchors with IoU
-        above $0.7$ with a ground-truth box are positive, below $0.3$
-        negative. The top proposals after NMS go to the Fast R-CNN
+        regardless of class) and a box regression. An anchor is
+        positive if its IoU with some ground-truth box is above $0.7$,
+        or the highest for that box; negative if it is below $0.3$ with
+        all of them; the others are not used in the training. The top proposals after NMS go to the Fast R-CNN
         head: one network, two stages.
 \end{tight}
 A \emph{feature pyramid network} adds a top-down path with lateral
@@ -191,8 +192,8 @@ per image; the heads run once per proposal on fixed-size RoI features.}
 {detection-segmentation:sec:mask}
 RoI pooling rounds the proposal and the bins to integer cells of the
 feature map; at stride $16$ an error of half a cell is $8$ pixels in
-the image, harmless for classification but damaging for pixel-accurate
-masks. \emph{RoI Align} removes all rounding: the proposal is projected
+the image, of little effect on classification but damaging for
+pixel-accurate masks. \emph{RoI Align} removes all rounding: the proposal is projected
 with real coordinates and divided into $7\times7$ bins of real size; in
 each bin a few regularly spaced sample points (for instance $2\times2$)
 are evaluated by \emph{bilinear interpolation} of the four surrounding
@@ -256,8 +257,9 @@ Two-stage detectors are accurate but run a head per proposal;
 feature maps.
 \begin{tight}
   \item \emph{YOLO} divides the image into an $S\times S$ grid; each
-        cell predicts a few boxes with confidences and class
-        probabilities, in one forward pass, in real time.
+        cell predicts a few boxes, each with a confidence, and one
+        vector of class probabilities, in one forward pass, in real
+        time.
   \item \emph{SSD} predicts anchor-based boxes from several feature
         maps of different resolutions.
   \item \emph{RetinaNet}: a dense detector has about $100\,000$ anchors
@@ -282,12 +284,20 @@ feature maps.
         positive}. Unmatched ground-truth boxes are \emph{false
         negatives}.
   \item Sweep the score threshold to trace a precision--recall curve;
-        its area is the \emph{average precision} (AP) of the class.
+        the area under it is the \emph{average precision} (AP) of the
+        class. In practice the precision at recall $r$ is replaced by
+        the largest precision at a recall $\ge r$; recalls never
+        reached count with precision $0$.
   \item Average over classes: mAP. PASCAL VOC uses the IoU threshold
         $0.5$ (AP$_{50}$); COCO averages AP over the thresholds
         $0.5,0.55,\dots,0.95$, which rewards precise localization.
         Masks are evaluated in the same way with the mask IoU.
 \end{steps}
+Example~\bk{detection-segmentation:ex:ap}: $3$ ground-truth boxes,
+predictions in order of score true, false, false, true, true: precision
+$1,\frac12,\frac13,\frac24,\frac35$, recall
+$\frac13,\frac13,\frac13,\frac23,1$, and
+$\mathrm{AP}=\frac13\cdot1+\frac23\cdot\frac35=\frac{11}{15}$.
 \end{essmethod}
 
 \begin{esspitfall}
@@ -295,13 +305,13 @@ feature maps.
   \item NMS can remove a true object heavily overlapped by another one
         (a crowd); Soft-NMS lowers scores instead of removing boxes.
   \item NMS depends on the scores and on $\tau$: with $\tau=0.7$ the
-        four boxes of the example are all kept; with the scores of
-        $b_1$ and $b_2$ exchanged it keeps $\{b_2,b_3,b_4\}$, two boxes
-        on what was one object (\exr{detection-segmentation:exr:2}).
+        four boxes of the example are kept; with the scores of $b_1$
+        and $b_2$ exchanged, $\{b_2,b_3,b_4\}$
+        (\exr{detection-segmentation:exr:2}).
   \item A regression target $w-w_a$ depends on the absolute scale and
         can decode to a negative width; use $\log(w/w_a)$.
-  \item Rounding in RoI pooling misaligns features and masks; use RoI
-        Align for pixel-accurate outputs.
+  \item The rounding of RoI pooling misaligns the masks; RoI Align
+        avoids it.
   \item The mask head uses one sigmoid per class, not a softmax over
         classes.
 \end{tight}
