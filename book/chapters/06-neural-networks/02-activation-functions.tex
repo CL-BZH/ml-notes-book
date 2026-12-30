@@ -15,8 +15,9 @@ learn
   \item what saturation and vanishing or exploding gradients are, and how the derivative of
         $\phi$ enters them;
   \item what the ``zero-centred'' argument really says, and its limits;
-  \item why ReLU units can die;
-  \item how to initialize the weights so that variances are preserved (LeCun, Glorot, He).
+  \item why ReLU units can ``die'', that is, stop learning;
+  \item why the initial weights must be random, and which variance keeps the signals at the same scale
+        from layer to layer (LeCun, Glorot, He).
 \end{itemize}
 \prerequisites{\cref{ch:feedforward-networks}; the backward recursion of
 \cref{backpropagation:sec:algorithm} is used in \cref{activation-functions:sec:vanishing},
@@ -25,15 +26,16 @@ and can be taken on trust at first reading.}
 
 \section{What an activation should do}\label{activation-functions:sec:properties}
 
+What do we ask of the function $\phi:\R\to\R$? Four properties matter.
 \begin{itemize}
   \item \textbf{Nonlinearity.} Required, and by \cref{feedforward-networks:thm:uat} any
         continuous non-polynomial $\phi$ gives universal approximation. Expressiveness is therefore
         not what distinguishes the usual choices.
   \item \textbf{Differentiability almost everywhere.} Gradient methods need $\phi'$. A finite
-        number of kinks is harmless in practice: at a kink, software uses a fixed one-sided value (for
-        ReLU, $\phi'(0) = 0$), and pre-activations land exactly on a kink with probability $0$
-        when they have a density. They have none when a unit has bias $0$ and all its inputs are $0$:
-        then $z = 0$, and the convention decides
+        number of kinks (points where the left and right derivatives differ) is harmless in practice: at a kink, software uses a fixed one-sided value (for
+        ReLU, $\phi'(0) = 0$). If the pre-activation $z$ of a unit is a random variable with a density, it falls exactly on a kink with probability $0$.
+        It has no density when the unit has bias $0$ and all its inputs are $0$:
+        then $z = 0$ for certain, and the convention decides
         (\cref{backpropagation:sec:algorithm} says what it computes).
   \item \textbf{Derivative not too small, not too large.} Backpropagation multiplies by $\phi'(z)$
         at every layer (\cref{activation-functions:sec:vanishing}). This is the property
@@ -52,15 +54,17 @@ centred), and their role is discussed below.
   \sigma(z) &= \frac1{1 + e^{-z}}, & \sigma'(z) &= \sigma(z)\bigl(1 - \sigma(z)\bigr)\leq\tfrac14,\\
   \tanh(z) &= \frac{e^z - e^{-z}}{e^z + e^{-z}} = 2\sigma(2z) - 1, & \tanh'(z) &= 1 - \tanh^2(z)\leq1 .
 \end{align*}
-Both are smooth, bounded and saturating: $\phi'(z)\to0$ as $\abs z\to\infty$. Because $\tanh$ is an
-affine function of $\sigma(2\,\cdot)$, a tanh network and a sigmoid network represent the same functions
+(The derivatives are computed in \cref{activation-functions:exr:1}.) Both functions are smooth and bounded, and they become flat far from $0$: $\phi'(z)\to0$ as $\abs z\to\infty$. One says that they
+\emph{saturate}. Because $\tanh z = 2\sigma(2z) - 1$ is an
+affine function of $\sigma(2z)$, a tanh network and a sigmoid network represent the same functions
 (\cref{activation-functions:exr:2}); they differ in how training behaves. The sigmoid
 remains the output unit for binary classification (\cref{ch:sigmoid-softmax}); as a hidden
 activation of feedforward networks it has largely been replaced by the functions below, and
 it survives in the gates of recurrent networks (\cref{ch:gated-rnn}).
 
-\paragraph{ReLU and its variants.} The rectified linear unit $\mathrm{ReLU}(z) = \max(0, z)$ has derivative
-$\bbone[z>0]$: it does not saturate for $z>0$, and its exact zeros make activations sparse. It was
+\paragraph{ReLU and its variants.} The rectified linear unit $\mathrm{ReLU}(z) = \max(0, z)$ has the derivative
+$1$ for $z>0$ and $0$ for $z<0$; with the convention $\phi'(0) = 0$ this is $\bbone[z>0]$. It does not saturate for $z>0$, and it is exactly $0$ for $z\leq0$, so that
+many activations of a layer are $0$ (they are \emph{sparse}). It was
 popularized by Nair and Hinton (\emph{Rectified Linear Units Improve Restricted Boltzmann
 Machines}, ICML, 2010) and Glorot, Bordes and Bengio (\emph{Deep Sparse Rectifier Neural
 Networks}, AISTATS, 2011). For $z<0$ the derivative is $0$, which can kill units
@@ -78,8 +82,8 @@ Networks}, AISTATS, 2011). For $z<0$ the derivative is $0$, which can kill units
         $0<\mathrm{softplus}(z) - \mathrm{ReLU}(z)\leq\log2$.
 \end{itemize}
 
-\paragraph{Smooth gated units.} Write the unit as the input times a gate in $[0,1]$:
-ReLU is $z\cdot\bbone[z>0]$. Replacing the hard gate by a smooth one gives
+\paragraph{Smooth gated units.} Write the activation as the input times a \emph{gate}, a number in $[0,1]$ that says how much of the input
+passes: $\mathrm{ReLU}(z) = z\cdot\bbone[z>0]$ has a gate that is open ($1$) or closed ($0$). Replacing this hard gate by a smooth one gives
 \[
   \mathrm{GELU}(z) = z\,\Phi(z),\qquad\mathrm{SiLU}(z) = z\,\sigma(z),
 \]
@@ -90,7 +94,8 @@ in Reinforcement Learning}, Neural Networks 107, 2018; also called Swish by
 Ramachandran, Zoph and Le, \emph{Searching for Activation Functions}, 2017,
 who add a slope $z\sigma(\beta z)$). Both
 are smooth, slightly negative for $z<0$ (with a minimum about $-0.17$ for GELU and $-0.28$ for
-SiLU), not monotone, and close to ReLU for large $\abs z$. Many transformers use them: GELU in BERT and in the GPT models,
+SiLU), not monotone, and close to ReLU for large $\abs z$. For instance $\mathrm{GELU}(-1) = -\Phi(-1)\approx-0.159$ and
+$\mathrm{SiLU}(-1) = -\sigma(-1)\approx-0.269$, where ReLU is $0$; at $z = 4$, where ReLU is $4$, $\mathrm{GELU}(4)\approx3.9999$ and $\mathrm{SiLU}(4)\approx3.93$. Many transformers use them: GELU in BERT and in the GPT models,
 SiLU in the gated layers of several later language models.
 Since $\Phi$ has no closed form, $\mathrm{GELU}(z)\approx\frac z2\bigl(1 + \tanh\bigl(\sqrt{2/\pi}(z + 0.044715z^3)\bigr)\bigr)$ is
 often used. \Cref{activation-functions:fig:catalogue} shows four of these
@@ -98,9 +103,9 @@ functions with their derivatives, and
 \cref{activation-functions:tab:catalogue} collects the formulas.
 
 \begin{figure}[H]
-\centering
+\noindent
 \begin{tikzpicture}
-\begin{axis}[name=f, width=7.2cm, height=5.6cm, xmin=-4, xmax=4, ymin=-1.3, ymax=3.2,
+\begin{axis}[width=7.4cm, height=5.6cm, xmin=-4, xmax=4, ymin=-1.3, ymax=3.2,
   xlabel={$z$}, title={$\phi(z)$}, grid=major, grid style={gray!20},
   legend style={font=\small, draw=none, fill=none, at={(0.03,0.97)}, anchor=north west}, legend cell align=left]
   \addplot[very thick, bookaccent, domain=-4:4, samples=81] {1/(1+exp(-x))}; \addlegendentry{sigmoid}
@@ -108,7 +113,9 @@ functions with their derivatives, and
   \addplot[very thick, bookpitfall, domain=-4:4, samples=3] {max(0,x)}; \addlegendentry{ReLU}
   \addplot[very thick, bookdef, densely dotted, domain=-4:4, samples=81] {x/(1+exp(-x))}; \addlegendentry{SiLU}
 \end{axis}
-\begin{axis}[at={(f.east)}, anchor=west, xshift=1.1cm, width=7.2cm, height=5.6cm, xmin=-4, xmax=4,
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=7.4cm, height=5.6cm, xmin=-4, xmax=4,
   ymin=-0.2, ymax=1.2, xlabel={$z$}, title={$\phi'(z)$}, grid=major, grid style={gray!20}]
   \addplot[very thick, bookaccent, domain=-4:4, samples=81] {exp(-x)/(1+exp(-x))^2};
   \addplot[very thick, bookexample, dashed, domain=-4:4, samples=81] {1-tanh(x)^2};
@@ -118,7 +125,7 @@ functions with their derivatives, and
     {1/(1+exp(-x))*(1+x*(1-1/(1+exp(-x))))};
 \end{axis}
 \end{tikzpicture}
-\caption{Four activations and their derivatives. The sigmoid's derivative never exceeds $\frac14$;
+\caption{Four activations (left) and their derivatives (right): sigmoid (solid blue), tanh (dashed orange), ReLU (solid red), SiLU (dotted green). The sigmoid's derivative never exceeds $\frac14$;
 tanh's reaches $1$ at $0$ only; both tend to $0$ as $\abs z\to\infty$. ReLU's
 derivative is $0$ for
 $z<0$ and $1$ for $z>0$ (a step at $0$). SiLU's
@@ -144,35 +151,83 @@ SiLU & $z\sigma(z)$ & $\sigma(z)\bigl(1 + z(1 - \sigma(z))\bigr)$ & $[-0.28,\inf
 \bottomrule
 \end{tabular}
 \caption{Usual activations; $\varphi$ is the standard normal density, $0<\alpha<1$ for the leaky ReLU
-and $\alpha>0$ for ELU. The derivative of ReLU at $0$ is the convention of software, not a derivative.}
+and $\alpha>0$ for ELU. Where two formulas are given, the first one is for $z>0$, the second one for $z<0$. The value given for the derivative of ReLU at $0$ is the convention of software: ReLU has no derivative there.}
 \label{activation-functions:tab:catalogue}
 \end{table}
 
 \section{Saturation, vanishing and exploding gradients}\label{activation-functions:sec:vanishing}
 
-\paragraph{The product structure.} Backpropagation
-(\cref{backpropagation:thm:backprop}) computes, for one example, the error signals $\delta^{(l)} = \nabla_{z^{(l)}}\ell$ by
+Why does the derivative $\phi'$ matter so much? Because the gradients of the first layers contain many factors $\phi'$, one for each
+layer between them and the output.
+
+\paragraph{The product structure.} Consider one example, with the loss $\ell$. The \emph{error signal} of layer $l$ is the vector
+$\delta^{(l)} = \nabla_{z^{(l)}}\ell\in\R^{n_l}$: its coordinate $\delta^{(l)}_j$ is the derivative of the loss with respect to the pre-activation of unit $j$. Backpropagation
+(\cref{backpropagation:thm:backprop}) computes the error signals from the last layer to the first by
 \[
   \delta^{(l)} = D^{(l)}W^{(l+1)\top}\delta^{(l+1)},\qquad D^{(l)} = \diag\bigl(\phi'(z^{(l)})\bigr),
 \]
-so that $\delta^{(l)} = D^{(l)}W^{(l+1)\top}D^{(l+1)}W^{(l+2)\top}\cdots D^{(L-1)}W^{(L)\top}\delta^{(L)}$, and the gradient for $W^{(l)}$ is
-$\delta^{(l)}a^{(l-1)\top}$. Taking operator norms,
+and the matrix of the derivatives of $\ell$ with respect to the entries of $W^{(l)}$ is
+$\delta^{(l)}a^{(l-1)\top}$. Applying the first formula at the layers $l, l + 1,\dots,L - 1$,
+\[
+  \delta^{(l)} = D^{(l)}W^{(l+1)\top}\,D^{(l+1)}W^{(l+2)\top}\cdots D^{(L-1)}W^{(L)\top}\,\delta^{(L)} .
+\]
+How large can this vector be? Let $\norm A$ be the operator norm of a matrix $A$, the largest value of $\norm{Av}$ for $\norm v = 1$. Then $\norm{Av}\leq\norm A\norm v$ and $\norm{A^\top} = \norm A$, and
+the norm of a diagonal matrix is the largest absolute value on its diagonal, so $\norm{D^{(k)}}\leq\sup\abs{\phi'}$. Using these three facts for each factor,
 \[
   \norm{\delta^{(l)}}\leq\Bigl(\prod_{k=l}^{L-1}\sup\abs{\phi'}\,\norm{W^{(k+1)}}\Bigr)\norm{\delta^{(L)}} .
 \]
-The signal reaching layer $l$ is a product of $L - l$ factors. If they are typically below $1$,
+
+\begin{example}[One unit per layer]\label{activation-functions:ex:chain}
+If every layer has a single unit, the matrices are numbers: $\delta^{(l)} = \phi'(z^{(l)})\,w^{(l+1)}\,\delta^{(l+1)}$. Suppose that the factor $c = \phi'(z^{(l)})\,w^{(l+1)}$ is
+the same at every layer. After ten layers the error signal is multiplied by $c^{10}$, after fifty layers by $c^{50}$:
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+$c$ & $0.25$ & $0.9$ & $1$ & $1.5$ \\
+\midrule
+$c^{10}$ & $9.5\times10^{-7}$ & $0.35$ & $1$ & $58$ \\
+$c^{50}$ & $7.9\times10^{-31}$ & $0.0052$ & $1$ & $6.4\times10^8$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The value $0.25$ is the best case of a sigmoid unit with $w = 1$, reached at $z = 0$; the value $1$ is a ReLU unit with $z>0$ and $w = 1$.
+On the logarithmic scale of \cref{activation-functions:fig:powers} the signal is a straight line, and only the factor $1$ keeps it horizontal.
+\end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{semilogyaxis}[width=11cm, height=5.4cm, xmin=0, xmax=50, ymin=1e-10, ymax=1e10, clip=true,
+  xlabel={number of layers $k$ crossed backwards}, ylabel={$c^k$}, tick label style={font=\scriptsize}, label style={font=\small},
+  ytick={1e-10,1e-5,1,1e5,1e10}, grid=major, grid style={gray!20}]
+  \addplot[very thick, bookaccent, domain=0:16.6, samples=2] {0.25^x};
+  \addplot[very thick, bookexample, domain=0:50, samples=2] {0.9^x};
+  \addplot[very thick, black, domain=0:50, samples=2] {1};
+  \addplot[very thick, bookpitfall, domain=0:50, samples=2] {1.5^x};
+  \node[font=\small, bookaccent, anchor=west] at (axis cs:13.5,1e-7) {$c = 0.25$ (sigmoid, at best)};
+  \node[font=\small, bookexample, anchor=north] at (axis cs:42,6e-3) {$c = 0.9$};
+  \node[font=\small, anchor=south] at (axis cs:42,1.3) {$c = 1$};
+  \node[font=\small, bookpitfall, anchor=south east] at (axis cs:33,2e6) {$c = 1.5$};
+\end{semilogyaxis}
+\end{tikzpicture}
+\caption{Size of an error signal multiplied by the same factor $c$ at each layer, on a logarithmic scale: it vanishes for $c<1$ (blue, orange), explodes
+for $c>1$ (red) and is preserved for $c = 1$ (black).}
+\label{activation-functions:fig:powers}
+\end{figure}
+
+In general the signal reaching layer $l$ is a product of $L - l$ matrix factors. If their effect is typically to shrink the vector,
 it decreases geometrically with depth: the \emph{vanishing gradient} problem, first
 analysed by Hochreiter (diploma thesis, 1991) and by Bengio, Simard and Frasconi
 (\emph{Learning Long-Term Dependencies with Gradient Descent is Difficult}, IEEE Transactions
-on Neural Networks, 1994) for recurrent networks. If they are typically above $1$, it grows
+on Neural Networks, 1994) for recurrent networks. If they typically stretch it, it grows
 geometrically: the \emph{exploding gradient} problem. The first layers then learn much more
 slowly, or much more erratically, than the last ones.
 
-\paragraph{The sigmoid.} With $\phi = \sigma$, every factor $\phi'$ is at most $\frac14$, so
+\paragraph{The sigmoid.} With $\phi = \sigma$, $\sup\abs{\phi'} = \frac14$, so the bound becomes
 \[
-  \norm{\delta^{(l)}}\leq4^{-(L-l)}\prod_{k=l}^{L-1}\norm{W^{(k+1)}}\,\norm{\delta^{(L)}} :
+  \norm{\delta^{(l)}}\leq4^{-(L-l)}\Bigl(\prod_{k=l}^{L-1}\norm{W^{(k+1)}}\Bigr)\norm{\delta^{(L)}} .
 \]
-ten layers contribute a factor of at most $4^{-10}\approx10^{-6}$, which the weights would have to compensate. This bound holds even when no unit is saturated.
+Ten layers contribute a factor of at most $4^{-10}\approx10^{-6}$, which the weights would have to compensate. This bound holds even when no unit is saturated.
 
 \paragraph{Saturation.} A unit is \emph{saturated} when its pre-activation lies where $\phi$ is flat:
 $\abs z$ large for sigmoid and tanh, $z<0$ for ReLU. Its derivative is then nearly $0$ (exactly $0$ for ReLU), and it
@@ -183,27 +238,32 @@ initialization, can cause saturation.
 
 \paragraph{Remedies.} Non-saturating activations (ReLU family), an initialization that
 keeps the factors near $1$ on average (\cref{activation-functions:sec:init}), normalization
-layers (\cref{ch:normalization}), and residual connections $a^{(l)} = a^{(l-1)} + F(a^{(l-1)})$
-help against vanishing gradients. The Jacobian of a residual connection is $I + J_F$, and
+layers (\cref{ch:normalization}), and residual connections
+help against vanishing gradients. A \emph{residual connection} adds to its input the output of a few layers $F$: $a^{(l)} = a^{(l-1)} + F(a^{(l-1)})$. The Jacobian of this map is $I + J_F$, where $J_F$ is the
+Jacobian of $F$, so an error signal $\delta$ at its output becomes $(I + J_F)^\top\delta = \delta + J_F^\top\delta$ at its input. By the triangle inequality,
 \[
-  \norm{(I + J_F)^\top\delta}\geq\norm\delta - \norm{J_F^\top\delta}\geq(1 - \norm{J_F})\,\norm\delta :
+  \norm{(I + J_F)^\top\delta}\geq\norm\delta - \norm{J_F^\top\delta}\geq(1 - \norm{J_F})\,\norm\delta .
 \]
-it transmits the signal almost unchanged as long as $\norm{J_F}$ is small, whereas a plain layer with a
-small Jacobian transmits almost nothing. \emph{Gradient clipping},
-which rescales the gradient when its norm exceeds a threshold (Pascanu, Mikolov and Bengio,
-\emph{On the Difficulty of Training Recurrent Neural Networks}, ICML, 2013), addresses
+The signal is transmitted almost unchanged as long as $\norm{J_F}$ is small, whereas a plain layer with a
+small Jacobian transmits almost nothing. With $\norm{J_F}\leq0.1$ in ten successive layers, at least the fraction $0.9^{10}\approx0.35$ of the signal arrives with residual connections, and at most
+$0.1^{10}$ without them.
+
+\emph{Gradient clipping} replaces a gradient $g$ whose norm exceeds a threshold $\tau$ by $\tau g/\norm g$, which has the norm $\tau$ (Pascanu, Mikolov and Bengio,
+\emph{On the Difficulty of Training Recurrent Neural Networks}, ICML, 2013). It addresses
 exploding gradients only: it bounds the size of a step and does nothing for gradients that
 are too small.
 
 \section{Zero-centred activations}\label{activation-functions:sec:centred}
 
-The gradient for the incoming weights $w_j$ of unit $j$ of layer $l$ is, for one example,
+Sigmoid outputs are all positive, tanh outputs have both signs. It is often said that activations should be ``zero-centred''. What is lost if they are not?
+Let $w_j$ be the vector of the incoming weights of unit $j$ of layer $l$, and $\delta_j = \delta^{(l)}_j$ the error signal of this unit. Its pre-activation is $z_j = w_j^\top a^{(l-1)} + b_j$, so the gradient for $w_j$ is, for one example,
 \[
-  \nabla_{w_j}\ell = \delta_j\,a^{(l-1)},
+  \nabla_{w_j}\ell = \frac{\partial\ell}{\partial z_j}\nabla_{w_j}z_j = \delta_j\,a^{(l-1)},
 \]
-the activation vector of the previous layer multiplied by a scalar.
+the activation vector of the previous layer multiplied by a number.
 
-\begin{proposition}\label{activation-functions:prop:orthant}
+\Needspace{9\baselineskip}
+\begin{proposition}[Steps on a single example]\label{activation-functions:prop:orthant}
 If the activations $a^{(l-1)}$ are all positive (sigmoid outputs, or the non-zero ReLU outputs),
 the coordinates of $\nabla_{w_j}\ell$ for a single example all have the sign of $\delta_j$. A gradient step on
 this example then increases all the weights of $w_j$, or decreases all of them
@@ -221,7 +281,8 @@ the sign of $-\delta_j$: all of them increase if $\delta_j<0$, all decrease if
 $\delta_j>0$.
 \end{proof}
 
-The update of $w_j$ is confined to the positive or the negative orthant. If the weights must
+For example, with $a^{(l-1)} = (0.5, 0.2)$, $\delta_j = 0.8$ and $\eta = 1$, the step is $-(0.4, 0.16)$: both weights decrease; with $\delta_j = -0.8$ both increase. The step on
+$w_j$ always lies in the positive orthant (all coordinates $\geq0$) or in the negative one (all coordinates $\leq0$). If the weights must
 move in a direction with mixed signs, say $(+1,-1)$, gradient descent on single examples can
 only follow it by combining steps in the two allowed orthants, a zig-zag
 (\cref{activation-functions:fig:orthant}). This is the argument of LeCun, Bottou, Orr and
@@ -245,45 +306,80 @@ Trade}, Springer, 1998) for zero-mean inputs and activations, such as tanh.
   \draw[->, thick, bookexample] (1.85,-0.2) -- (1.7,-0.9);
   \node[font=\scriptsize, bookexample] at (1.15,0.55) {steps};
 \end{tikzpicture}
-\caption{With positive inputs, each single-example step for the weights of one unit lies in
-the first or the third quadrant (shaded). Reaching a direction like $(1,-\frac12)$ takes a
+\caption{With positive inputs, each single-example step (orange) for the weights of one unit points into
+the first or the third quadrant (shaded). Moving in a direction like $(1,-\frac12)$ (green) takes a
 zig-zag of steps of both kinds.}
 \label{activation-functions:fig:orthant}
 \end{figure}
 
 \begin{pitfall}[What the argument does not say]
-The constraint holds per example. A mini-batch gradient $\frac1B\sum_i\delta_j^{(i)}a^{(i)}$ sums vectors with
-different signs of $\delta_j^{(i)}$ and different directions $a^{(i)}$, and is not confined to an orthant.
-The effect that survives averaging is a matter of conditioning. For a linear unit $w^\top a$ with the squared
-error $\frac12(w^\top a - y)^2$, the Hessian in $w$ of the mean loss is
-\[
-  \frac1n\sum_{i=1}^na^{(i)}a^{(i)\top} = C + mm^\top,
-\]
-with $m$ the mean and $C$ the covariance matrix of the vectors $a^{(i)}$. Its largest eigenvalue is at least
-$\norm m^2$ (value of the quadratic form at $m/\norm m$), however small $C$ is: inputs whose mean is large compared with
-their spread make the Hessian badly conditioned (LeCun et al.\ 1998), which slows
-gradient descent as in the zig-zag of \cref{gradient-tangent-space:sec:zigzag}. Centring
-the inputs of a layer removes the term $mm^\top$, whatever the activation. (Batch
-normalization, placed before the activation as usual, centres the pre-activations $z$, not the outputs of a ReLU:
-\cref{ch:normalization}.) ReLU networks train well despite non-centred
+The constraint holds per example. A mini-batch gradient $\frac1B\sum_i\delta_j^{[i]}a^{[i]}$, where the index $[i]$ is the number of the example, sums vectors with
+different signs of $\delta_j^{[i]}$ and different directions $a^{[i]}$, and is not confined to an orthant: with $a^{[1]} = (1, 0.2)$, $\delta_j^{[1]} = 1$, $a^{[2]} = (0.2, 1)$ and
+$\delta_j^{[2]} = -1$ the mean is $(0.4, -0.4)$. ReLU networks train well despite non-centred
 activations.
 \end{pitfall}
+
+\paragraph{What survives averaging.} The mean of the inputs of a unit has another effect, on the conditioning of the problem. We compute it for a unit without activation.
+
+\Needspace{11\baselineskip}
+\begin{proposition}[Hessian of a linear unit]\label{activation-functions:prop:hessian}
+Let $a^{[1]},\dots,a^{[n]}$ be the input vectors of a linear unit $w^\top a$ and $y_1,\dots,y_n$ its targets. Let $m = \frac1n\sum_ia^{[i]}$ be the mean of the inputs and
+$C = \frac1n\sum_i(a^{[i]} - m)(a^{[i]} - m)^\top$ their covariance matrix. The Hessian of the mean loss
+$w\mapsto\frac1n\sum_{i=1}^n\frac12(w^\top a^{[i]} - y_i)^2$ is
+\[
+  H = \frac1n\sum_{i=1}^na^{[i]}a^{[i]\top} = C + mm^\top,
+\]
+and its largest eigenvalue is at least $\norm m^2$.
+\end{proposition}
+
+\begin{proof}
+The gradient of $\frac12(w^\top a - y)^2$ in $w$ is $(w^\top a - y)\,a$; its $j$-th coordinate has the derivative $a_ka_j$ with respect to $w_k$, so the Hessian of one term is $aa^\top$, and
+$H$ is the mean of these matrices. Now write $a^{[i]} = m + d_i$ with $d_i = a^{[i]} - m$, and expand:
+\[
+  \frac1n\sum_ia^{[i]}a^{[i]\top} = mm^\top + m\Bigl(\frac1n\sum_id_i\Bigr)^\top + \Bigl(\frac1n\sum_id_i\Bigr)m^\top + \frac1n\sum_id_id_i^\top = mm^\top + C,
+\]
+because $\sum_id_i = \sum_ia^{[i]} - nm = 0$. The largest eigenvalue of a symmetric matrix is the maximum of $v^\top Hv$ over the unit vectors $v$. If $m\neq0$, take $v = m/\norm m$: since
+$v^\top Cv = \frac1n\sum_i(v^\top d_i)^2\geq0$,
+\[
+  v^\top Hv = v^\top Cv + (v^\top m)^2\geq\norm m^2 .
+\]
+If $m = 0$ the claim is that the largest eigenvalue is $\geq0$, which holds because $v^\top Hv\geq0$ for every $v$.
+\end{proof}
+
+The term $mm^\top$ is large when the mean is far from $0$, however small the spread $C$ of the inputs is. The ratio of the largest to the smallest
+eigenvalue of $H$, its \emph{condition number}, is then large, and gradient descent is slow, as in the zig-zag of \cref{gradient-tangent-space:sec:zigzag}
+(\cref{optimizers:sec:gd} makes this precise). This is the lasting part of the argument of LeCun et al.\ (1998).
+
+\begin{example}[Inputs near $(1, 1)$]\label{activation-functions:ex:centring}
+Take the four inputs $(1.1, 1)$, $(0.9, 1)$, $(1, 1.1)$, $(1, 0.9)$. Their mean is $m = (1, 1)$, the deviations are $(\pm0.1, 0)$ and $(0, \pm0.1)$, so
+\[
+  C = \frac14\begin{bmatrix}0.02&0\\0&0.02\end{bmatrix} = \begin{bmatrix}0.005&0\\0&0.005\end{bmatrix},\qquad
+  H = C + \begin{bmatrix}1&1\\1&1\end{bmatrix} = \begin{bmatrix}1.005&1\\1&1.005\end{bmatrix} .
+\]
+The eigenvalues of $H$ are $2.005$ (eigenvector $(1, 1)$) and $0.005$ (eigenvector $(1, -1)$): the condition number is $401$. For the centred inputs $a^{[i]} - m$ the Hessian is $C$, with the condition number $1$.
+\end{example}
+
+Centring
+the inputs of a layer removes the term $mm^\top$, whatever the activation. (Batch
+normalization, placed before the activation as usual, centres the pre-activations $z$, not the outputs of a ReLU:
+\cref{ch:normalization}.)
 
 \section{Dead ReLU units}\label{activation-functions:sec:dead}
 
 A ReLU unit is \emph{dead} if its pre-activation $w_j^\top a + b_j$ is negative for every training input. Its
-output and its derivative are then $0$ on all the data, so the gradients for $w_j$ and $b_j$ vanish
-on every mini-batch, and gradient descent never changes them. (An optimizer with a memory, such as
-momentum, continues to move them for some steps with the gradients of the past, \cref{optimizers:sec:momentum}.)
-If its inputs do not change either
-(in the first layer), the unit stays dead; deeper, the training of earlier layers can move its
-inputs and revive it. (Weight decay with coefficient $\lambda$ and learning rate
-$\eta$, with
-$0<\eta\lambda<1$, does not help if it is applied to $w_j$ and $b_j$ alike: it
-multiplies both by $1 - \eta\lambda>0$ at each step, which keeps every
-pre-activation negative. Applied to $w_j$ only, as is common, it moves the
-pre-activation $(1 - \eta\lambda)^tw_j^\top a + b_j$ towards $b_j$ after $t$
-steps, and revives the unit only if $b_j>0$.) A unit
+output $\phi(z_j)$ and the derivative $\phi'(z_j)$ are then $0$ on all the data. The error signal of the unit contains the factor $\phi'(z_j)$, so $\delta_j = 0$, and the gradients
+$\nabla_{w_j}\ell = \delta_ja$ and $\partial\ell/\partial b_j = \delta_j$ are $0$
+on every mini-batch: gradient descent never changes $w_j$ and $b_j$. For instance $w_j = (0.5, 0.2, 0.3)$ and $b_j = -1.2$ give $z_j\leq0.5 + 0.2 + 0.3 - 1.2 = -0.2$ for all inputs $a\in[0,1]^3$
+(\cref{activation-functions:exr:5}). (An optimizer with a memory, such as
+momentum, continues to move $w_j$ and $b_j$ for some steps with the gradients of the past, \cref{optimizers:sec:momentum}.)
+
+Can a dead unit come back to life? In the first layer its inputs are the data, which do not change, and the unit stays dead. Deeper, the training of the earlier layers can move its
+inputs and revive it. \emph{Weight decay} is another way of changing the weights: at each step they are multiplied by $1 - \eta\lambda$, where $\eta$ is the learning rate and $\lambda$ a coefficient with
+$0<\eta\lambda<1$. It does not help if it is applied to $w_j$ and $b_j$ alike: every pre-activation is
+multiplied by $1 - \eta\lambda>0$ and stays negative. Applied to $w_j$ only, as is common, it gives after $t$ steps the
+pre-activation $(1 - \eta\lambda)^tw_j^\top a + b_j$, which tends to $b_j$ when $t$ grows; it revives the unit only if $b_j>0$.
+
+A unit
 switched off for a single example is not dead; that is the normal sparsity of ReLU, and
 the pitfall of \cref{backpropagation:sec:pitfalls} shows its effect on one gradient.
 
@@ -295,75 +391,127 @@ $z\to-\infty$: a unit whose pre-activations are all very negative still learns e
 
 \section{Initialization}\label{activation-functions:sec:init}
 
-Weights are initialized at random. If all the weights of each layer were equal (and all its biases too), the
-units of a hidden layer would compute the same function, and would receive the same gradient, since the loss does not change
-when two of them are exchanged; so they would stay equal forever (the \emph{symmetry} is
-never broken), and the layer would be worth a single unit. With all parameters equal to $0$ and $\phi(0) = 0$ (ReLU, tanh), it is even
-worse: all hidden activations and all error signals of the hidden layers are $0$, and only the biases of the output layer
-ever change. The scale of the random weights decides whether the signal shrinks or grows
+Gradient descent needs a starting point. Two questions: why not give all the weights the same value, and if they are random, with which variance?
+
+\begin{proposition}[Symmetry and zero initialization]\label{activation-functions:prop:symmetry}
+Consider an MLP with $L\geq2$ layers, trained by gradient descent, on the full data or on mini-batches.
+\begin{enumerate}[nosep]
+  \item Suppose that two units $j$ and $j'$ of a hidden layer $l$ have the same incoming weights, the same bias, and the same outgoing weights,
+        $W^{(l+1)}_{kj} = W^{(l+1)}_{kj'}$ for all $k$. Then this remains true after every step.
+  \item Suppose that $\phi(0) = 0$ (ReLU, tanh) and that all the weights and all the biases of the hidden layers are $0$. Then this remains true after every step: only
+        the biases of the output layer can change.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Backpropagation gives, for each example, $\partial\ell/\partial W^{(l)}_{jk} = \delta^{(l)}_ja^{(l-1)}_k$, $\partial\ell/\partial b^{(l)}_j = \delta^{(l)}_j$ and, for a hidden layer,
+$\delta^{(l)}_j = \phi'(z^{(l)}_j)\sum_kW^{(l+1)}_{kj}\delta^{(l+1)}_k$ (\cref{backpropagation:thm:backprop}).
+
+\emph{First part.} The two units have the same pre-activation, $z^{(l)}_j = z^{(l)}_{j'}$, hence the same activation, $a^{(l)}_j = a^{(l)}_{j'}$. As their outgoing weights are the same, the formula for
+the error signals gives $\delta^{(l)}_j = \delta^{(l)}_{j'}$. So the gradients of the three groups of parameters are the same for $j$ and $j'$:
+\[
+  \delta^{(l)}_ja^{(l-1)}_k = \delta^{(l)}_{j'}a^{(l-1)}_k,\qquad\delta^{(l)}_j = \delta^{(l)}_{j'},\qquad
+  \frac{\partial\ell}{\partial W^{(l+1)}_{kj}} = \delta^{(l+1)}_ka^{(l)}_j = \delta^{(l+1)}_ka^{(l)}_{j'} = \frac{\partial\ell}{\partial W^{(l+1)}_{kj'}} .
+\]
+Equal numbers from which equal numbers are subtracted remain equal.
+
+\emph{Second part.} In every hidden layer $z^{(l)} = 0$ and $a^{(l)} = \phi(0) = 0$. As $W^{(l+1)} = 0$, the error signals of the hidden layers are $\delta^{(l)} = 0$. So the gradients of $W^{(l)}$ and
+$b^{(l)}$ are $0$ for $l<L$, and the gradient $\delta^{(L)}a^{(L-1)\top}$ of $W^{(L)}$ is $0$ because $a^{(L-1)} = 0$. Only $\partial\ell/\partial b^{(L)} = \delta^{(L)}$ can be different from $0$, and after the step the hypothesis is
+satisfied again.
+\end{proof}
+
+In the first case the two units compute the same function forever: the \emph{symmetry} between them is never broken, and together they are worth a single unit. For instance, a network with
+two hidden ReLU units that are equal in this sense computes $x\mapsto2v\,\mathrm{ReLU}(w^\top x + c) + b$, a monotone function of $w^\top x + c$; it cannot solve the XOR problem of
+\cref{feedforward-networks:sec:linear}, although two different units can. Weights drawn at random from a distribution with a density are almost surely all different. The biases may start at $0$.
+
+It remains to choose the scale of the random weights. If it is too small or too large, the signal shrinks or grows
 with depth.
 
-\paragraph{Variance propagation.} Consider
-$z^{(l)}_j = \sum_{k=1}^{n_{l-1}}W_{jk}a^{(l-1)}_k$ (biases initialized at $0$),
-with the weights $W_{jk} = W^{(l)}_{jk}$ independent, of mean $0$ and variance
+\paragraph{Forward pass.} The weights are now random, and so are the pre-activations. We look for a variance of the weights such that the variance of the pre-activations is the same in all layers.
+
+\begin{proposition}[Variance propagation]\label{activation-functions:prop:variance}
+Let the biases be $0$, and let the weights $W_{jk} = W^{(l)}_{jk}$ of layer $l$ be independent, of mean $0$ and variance
 $s^2$ (which may depend on the layer), and independent of the activations
-$a^{(l-1)}$. Then $\E[z^{(l)}_j] = 0$ and
+$a^{(l-1)}$, whose coordinates have finite second moments. Then $\E[z^{(l)}_j] = 0$ for every unit $j$, and
 \[
   \Var\bigl(z^{(l)}_j\bigr)
-  = \sum_{k=1}^{n_{l-1}}s^2\,\E\bigl[(a^{(l-1)}_k)^2\bigr]
   = n_{l-1}\,s^2\,m_{l-1},\qquad
-  m_{l-1} = \frac1{n_{l-1}}\sum_{k=1}^{n_{l-1}}\E\bigl[(a^{(l-1)}_k)^2\bigr],
+  m_{l-1} = \frac1{n_{l-1}}\sum_{k=1}^{n_{l-1}}\E\bigl[(a^{(l-1)}_k)^2\bigr] .
 \]
-because $\E[W_{jk}^2a_k^2] = s^2\E[a_k^2]$ and the cross terms vanish: for two
-indices $k\neq r$,
+\end{proposition}
+
+\begin{proof}
+Write $a_k$ for $a^{(l-1)}_k$. By definition $z^{(l)}_j = \sum_{k=1}^{n_{l-1}}W_{jk}a_k$. The mean is $\sum_k\E[W_{jk}]\,\E[a_k] = 0$, by independence. So the variance is
+\[
+  \E\bigl[(z^{(l)}_j)^2\bigr] = \sum_{k=1}^{n_{l-1}}\E\bigl[W_{jk}^2a_k^2\bigr] + \sum_{k\neq r}\E\bigl[W_{jk}W_{jr}\,a_ka_r\bigr] .
+\]
+In the first sum, $\E[W_{jk}^2a_k^2] = \E[W_{jk}^2]\,\E[a_k^2] = s^2\,\E[a_k^2]$. In the second one, $W_{jk}$, $W_{jr}$ and the pair $(a_k, a_r)$ are independent, so
 \[
   \E[W_{jk}W_{jr}\,a_ka_r] = \E[W_{jk}]\,\E[W_{jr}]\,\E[a_ka_r] = 0 .
 \]
-The variance is the same for all units $j$ of layer $l$; call it
-$v_l$. It remains to relate the mean second moment $m_{l-1}$ of the
-activations to the variance $v_{l-1}$ of the pre-activations of the previous
-layer.
+There remains $s^2\sum_k\E[a_k^2] = n_{l-1}s^2m_{l-1}$.
+\end{proof}
 
-\begin{itemize}
-  \item \textbf{ReLU.} Assume moreover that the weights have a symmetric
-        distribution ($W^{(l-1)}$ and $-W^{(l-1)}$ have the same law, as for
-        centred Gaussian or uniform weights). Then
-        $z^{(l-1)} = W^{(l-1)}a^{(l-2)}$ and $-z^{(l-1)}$ have the same law:
-        each $z = z^{(l-1)}_k$ is symmetric about $0$, so
-                $\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2] = \frac12\Var(z)$
-        (\cref{activation-functions:exr:4}), and $m_{l-1} = \frac12v_{l-1}$.
-        Hence $v_l = \frac12n_{l-1}s^2\,v_{l-1}$ for $l\geq2$, and the
-        variance is preserved if $s^2 = 2/n_{l-1}$: the
-        initialization of He, Zhang, Ren and Sun (\emph{Delving Deep into Rectifiers},
-        ICCV, 2015).
-  \item \textbf{tanh.} Near $0$, $\tanh z\approx z$, so
-        $m_{l-1}\approx v_{l-1}$ as long as the pre-activations are small, and
-        $s^2 = 1/n_{l-1}$ approximately preserves the variance (LeCun et al.,
-        \emph{Efficient BackProp}, 1998, who combine it with a rescaled tanh).
-  \item \textbf{Backward pass.} The coordinate $j$ of $\delta^{(l)} = D^{(l)}W^{(l+1)\top}\delta^{(l+1)}$ is
-        $\phi'(z^{(l)}_j)\sum_kW^{(l+1)}_{kj}\delta^{(l+1)}_k$, a sum over the $n_{l+1}$ units of the next layer. Assume that
-        the weights $W^{(l+1)}$ are independent of $\delta^{(l+1)}$ and of $z^{(l)}$. For $z^{(l)}$ this is true; for
-        $\delta^{(l+1)}$ it is an approximation, since $\delta^{(l+1)}$ is computed from
-        $z^{(l+1)}$, which contains $W^{(l+1)}$. With $s^2$ the variance of the weights $W^{(l+1)}_{kj}$, and treating the factor
-        $\phi'(z^{(l)}_j)^2$ as independent of the sum too, the cross terms vanish as before and
-        \[
-          \E\bigl[(\delta^{(l)}_j)^2\bigr] = \E\bigl[\phi'(z^{(l)}_j)^2\bigr]\,s^2\sum_{k=1}^{n_{l+1}}\E\bigl[(\delta^{(l+1)}_k)^2\bigr] .
-        \]
-        For ReLU, $\E[\phi'(z)^2] = \Prob(z>0) = \frac12$, and for tanh near $0$ it is about $1$. So the backward signal keeps its scale if $s^2 = 2/n_{l+1}$
-        (ReLU) or $1/n_{l+1}$ (tanh), where the forward pass asks for $2/n_l$ or $1/n_l$ for the same matrix
-        $W^{(l+1)}$: the number of outputs of the layer in place of its number of inputs. Both hold only if $n_l = n_{l+1}$, but either choice is enough (He et al.): with $s^2 = 2/n_l$ for every layer,
-the mean square of the error signal is multiplied by $n_{l+1}/n_l$ from layer $l + 1$ to layer $l$, and the product of these factors from layer $L$ to layer $l$ is $n_L/n_l$, which
+The hypothesis of independence holds at initialization: $a^{(l-1)}$ is computed from the input and from the weights of the layers $1,\dots,l - 1$. The variance does not depend on the unit $j$ of layer $l$; call it
+$v_l$. For example, with an input whose coordinates have the second moment $1$ (so $m_0 = 1$), $n_0 = 256$ and $s^2 = 1/256$, the first layer has $v_1 = 256\cdot\frac1{256}\cdot1 = 1$.
+
+To go from layer to layer, we have to relate the mean second moment $m_{l-1}$ of the
+activations to the variance $v_{l-1}$ of the pre-activations of the previous
+layer ($l\geq2$). This is where $\phi$ enters.
+
+\emph{ReLU.} Assume moreover that the weights have a symmetric
+distribution ($W^{(l-1)}$ and $-W^{(l-1)}$ have the same law, as for
+centred Gaussian or uniform weights). Then
+$z^{(l-1)} = W^{(l-1)}a^{(l-2)}$ and $-z^{(l-1)}$ have the same law:
+each $z = z^{(l-1)}_k$ is symmetric about $0$. The function ReLU keeps the positive half of the values of $z$, and therefore half of the second moment:
+$\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2] = \frac12\Var(z)$
+(\cref{activation-functions:exr:4}). So $m_{l-1} = \frac12v_{l-1}$, and \cref{activation-functions:prop:variance} gives
+\[
+  v_l = \tfrac12\,n_{l-1}s^2\,v_{l-1}\qquad(l\geq2) .
+\]
+The variance is preserved if $\frac12n_{l-1}s^2 = 1$, that is $s^2 = 2/n_{l-1}$: the
+initialization of He, Zhang, Ren and Sun (\emph{Delving Deep into Rectifiers},
+ICCV, 2015).
+
+\emph{tanh.} Near $0$, $\tanh z\approx z$, so
+$m_{l-1}\approx v_{l-1}$ as long as the pre-activations are small, and $v_l\approx n_{l-1}s^2v_{l-1}$. So
+$s^2 = 1/n_{l-1}$ approximately preserves the variance (LeCun et al.,
+\emph{Efficient BackProp}, 1998, who combine it with a rescaled tanh).
+
+\paragraph{Backward pass.} The same question arises for the error signals: which variance keeps their size from layer $l + 1$ to layer $l$? The coordinate $j$ of $\delta^{(l)} = D^{(l)}W^{(l+1)\top}\delta^{(l+1)}$ is
+\[
+  \delta^{(l)}_j = \phi'(z^{(l)}_j)\sum_{k=1}^{n_{l+1}}W^{(l+1)}_{kj}\delta^{(l+1)}_k,
+\]
+a sum over the $n_{l+1}$ units of the next layer. Let $s^2$ be the variance of the weights $W^{(l+1)}_{kj}$. We compute as if these weights were independent of $z^{(l)}$ and of $\delta^{(l+1)}$, and
+as if the factor $\phi'(z^{(l)}_j)$ were independent of the sum. The independence of $W^{(l+1)}$ and $z^{(l)}$ is true; the two other assumptions are approximations, since $\delta^{(l+1)}$ is computed from
+$z^{(l+1)}$, which contains $W^{(l+1)}$ and $z^{(l)}$. As in the proof of \cref{activation-functions:prop:variance}, the cross terms vanish and
+\[
+  \E\bigl[(\delta^{(l)}_j)^2\bigr] = \E\bigl[\phi'(z^{(l)}_j)^2\bigr]\,s^2\sum_{k=1}^{n_{l+1}}\E\bigl[(\delta^{(l+1)}_k)^2\bigr]
+  = \E\bigl[\phi'(z^{(l)}_j)^2\bigr]\,s^2\,n_{l+1}\,q_{l+1},
+\]
+where $q_{l+1}$ is the mean of $\E[(\delta^{(l+1)}_k)^2]$ over the units $k$ of layer $l + 1$. For ReLU, $\E[\phi'(z)^2] = \Prob(z>0) = \frac12$ if $z$ has a symmetric law with $\Prob(z = 0) = 0$; for tanh near $0$ it is about $1$. So
+$q_l = q_{l+1}$ if $s^2 = 2/n_{l+1}$ (ReLU) or $s^2 = 1/n_{l+1}$ (tanh).
+
+\paragraph{Inputs or outputs?} For the same matrix $W^{(l+1)}$, which has $n_l$ inputs and $n_{l+1}$ outputs, the forward pass asks for $2/n_l$ and the backward pass for $2/n_{l+1}$ (ReLU). Both hold only if $n_l = n_{l+1}$. But either choice is enough (He et al.): with $s^2 = 2/n_l$ the backward formula gives
+\[
+  q_l = \frac12\cdot\frac2{n_l}\cdot n_{l+1}\,q_{l+1} = \frac{n_{l+1}}{n_l}\,q_{l+1},\qquad\text{hence}\qquad
+  q_l = \frac{n_{l+1}}{n_l}\cdot\frac{n_{l+2}}{n_{l+1}}\cdots\frac{n_L}{n_{L-1}}\,q_L = \frac{n_L}{n_l}\,q_L .
+\]
+The intermediate widths cancel: the ratio $n_L/n_l$ depends on the widths of two layers only, and
 does not grow or shrink geometrically with the depth. For a weight matrix $W^{(l)}$, Glorot and Bengio (\emph{Understanding the Difficulty of Training Deep Feedforward
-        Neural Networks}, AISTATS, 2010) compromise between the two passes with
-        $s^2 = 2/(n_{l-1} + n_l)$ (for activations close to the identity near $0$, such as tanh), often with a uniform distribution on $[-\sqrt{3}s,\sqrt3s]$, whose variance is $s^2$.
-\end{itemize}
+Neural Networks}, AISTATS, 2010) compromise between the two passes with
+$s^2 = 2/(n_{l-1} + n_l)$ (for activations close to the identity near $0$, such as tanh). The weights are drawn from a Gaussian distribution, or from the uniform distribution on $[-\sqrt{3}s,\sqrt3s]$, whose variance is $(\sqrt3s)^2/3 = s^2$.
+
+For the first matrix of the network $784\to128\to64\to10$, with $784$ inputs and $128$ outputs, the three rules give the standard deviations
+\[
+  \text{LeCun: }\sqrt{\tfrac1{784}}\approx0.036,\qquad\text{He: }\sqrt{\tfrac2{784}}\approx0.051,\qquad\text{Glorot: }\sqrt{\tfrac2{784 + 128}}\approx0.047 .
+\]
 
 \begin{example}[Fifty layers]\label{activation-functions:ex:init}
-A network of $50$ layers of width $n = 256$, fed with $1000$ standard Gaussian
-inputs, with Gaussian weights of variance $s^2$. The standard deviation of
+A network of $50$ layers of width $n = 256$ is fed with $1000$ inputs whose coordinates are independent standard Gaussian numbers; the biases are $0$ and the weights are Gaussian with variance $s^2$. The table gives the standard deviation of
 the pre-activations at several depths, for one random draw of the weights
 (the script \texttt{code/activation-init/init\_scale.py} of the repository,
-seed $0$):
+seed $0$); \cref{activation-functions:fig:init} draws it.
 
 \begin{center}
 \begin{tabular}{llcccc}
@@ -377,21 +525,50 @@ tanh & $1/n$ (LeCun) & $1.01$ & $0.23$ & $0.15$ & $0.090$ \\
 \end{tabular}
 \end{center}
 
-With $s^2 = 1/n$ and ReLU, each layer halves the variance: the prediction
+\emph{First row.} With $s^2 = 1/n$ and ReLU, $v_1 = 1$ (the inputs have the second moment $m_0 = 1$) and each further layer halves the variance: $v_l = 2^{-(l-1)}$. The prediction
 $\sqrt{v_l} = 2^{-(l-1)/2}$ gives $0.044$ at layer $10$, as observed, $0.0014$
 at
 layer $20$ and $4.2\times10^{-8}$ at layer $50$. The observed $0.0011$ and
-$1.9\times10^{-8}$ are smaller: the recursion is exact for the variance over
-the draws of the weights, whereas one draw at width $256$ fluctuates around
-it, and the fluctuations accumulate with depth (over twenty other draws the
-value at layer $20$ ranges from $0.0009$ to $0.0021$). He's initialization
-keeps the scale, up to the same fluctuations: with the same draw, its row is
-the first one multiplied by $2^{l/2}$, since ReLU commutes with positive
-factors (the first layer is $\sqrt2$ because its input is Gaussian rather than
-rectified). With tanh, the scale still decays slowly, because
-$\abs{\tanh z}<\abs z$ shrinks every layer a little.
+$1.9\times10^{-8}$ are smaller. The recursion is exact for $v_l$, a variance over
+the draws of the weights, whereas the table shows one draw. At width $256$ one draw fluctuates around
+the prediction, and the fluctuations accumulate with depth: over twenty other draws the
+value at layer $20$ ranges from $0.0009$ to $0.0021$.
+
+\emph{Second row.} He's initialization
+keeps the scale, up to the same fluctuations. With the same random numbers, its weights are those of the first row multiplied by $\sqrt2$; since $\mathrm{ReLU}(cz) = c\,\mathrm{ReLU}(z)$ for $c>0$, the pre-activations of layer $l$ are
+those of the first row multiplied by $(\sqrt2)^l = 2^{l/2}$. The prediction is therefore $2^{l/2}\cdot2^{-(l-1)/2} = \sqrt2\approx1.41$ in every layer.
+
+\emph{Third row.} With tanh, the scale still decays slowly, because
+$\abs{\tanh z}<\abs z$ for $z\neq0$ shrinks the signal a little at every layer.
 \end{example}
 
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{semilogyaxis}[width=9.6cm, height=5cm, xmin=0, xmax=52,
+  ymin=1e-8, ymax=30, xlabel={layer $l$},
+  ylabel={std of $z^{(l)}$}, tick label style={font=\scriptsize}, label style={font=\small},
+  legend style={font=\scriptsize, at={(1.03,0.5)}, anchor=west, draw=none},
+  legend cell align=left]
+  \addplot[thick, bookpitfall, domain=1:50, samples=2] {2^(-(x-1)/2)};
+  \addlegendentry{ReLU, $s^2 = 1/n$: $2^{-(l-1)/2}$}
+  \addplot[only marks, mark=*, mark size=2pt, bookpitfall]
+    coordinates {(1,1.01) (10,0.044) (20,0.0011) (50,1.9e-8)};
+  \addlegendentry{ReLU, $s^2 = 1/n$, observed}
+  \addplot[only marks, mark=square*, mark size=2pt, bookaccent]
+    coordinates {(1,1.42) (10,1.41) (20,1.10) (50,0.63)};
+  \addlegendentry{ReLU, $s^2 = 2/n$ (He), observed}
+  \addplot[only marks, mark=triangle*, mark size=2.5pt, bookdef]
+    coordinates {(1,1.01) (10,0.23) (20,0.15) (50,0.090)};
+  \addlegendentry{tanh, $s^2 = 1/n$, observed}
+\end{semilogyaxis}
+\end{tikzpicture}
+\caption{The four layers of the table of \cref{activation-functions:ex:init} on a logarithmic scale. Red line: the prediction for ReLU with $s^2 = 1/n$; red discs:
+the observed values. Blue squares: ReLU with He's variance. Green triangles: tanh with $s^2 = 1/n$.}
+\label{activation-functions:fig:init}
+\end{figure}
+
+\Needspace{20\baselineskip}
 \begin{chaptersummary}
 \begin{itemize}[nosep]
   \item Any continuous non-polynomial activation is expressive enough; what matters is $\phi'$, which
@@ -401,9 +578,9 @@ $\abs{\tanh z}<\abs z$ shrinks every layer a little.
   \item $\delta^{(l)}$ is a product of $L - l$ factors $D^{(k)}W^{(k+1)\top}$: it typically vanishes or explodes geometrically unless the
         factors are near $1$. Clipping treats explosion only.
   \item Positive activations restrict single-example updates of a unit's weights to an orthant;
-        the averaged effect is a conditioning problem, reduced by centring.
+        the averaged effect is a conditioning problem (Hessian $C + mm^\top$), reduced by centring.
   \item A ReLU unit negative on all the data gets zero gradient: it is dead, unless its inputs change.
-  \item Initial variance: $2/n_{\mathrm{in}}$ for ReLU (He), $1/n_{\mathrm{in}}$ for tanh (LeCun), $2/(n_{\mathrm{in}} + n_{\mathrm{out}})$ (Glorot).
+  \item Initial weights must differ from unit to unit, or the units stay equal. Their variance, for a layer with $n_{\mathrm{in}}$ inputs and $n_{\mathrm{out}}$ outputs: $2/n_{\mathrm{in}}$ for ReLU (He), $1/n_{\mathrm{in}}$ for tanh (LeCun), $2/(n_{\mathrm{in}} + n_{\mathrm{out}})$ (Glorot).
 \end{itemize}
 \end{chaptersummary}
 
@@ -416,19 +593,22 @@ Show that $\sigma' = \sigma(1 - \sigma)$, that $\sigma'\leq\frac14$ with equalit
 \end{exercise}
 
 \begin{exercise}\label{activation-functions:exr:2}
-Show that $\tanh z = 2\sigma(2z) - 1$. Deduce that every MLP with tanh hidden units equals an MLP
+Show that $\tanh z = 2\sigma(2z) - 1$. Deduce that every MLP with $L\geq2$ layers, tanh hidden units and the identity as last activation computes the same function as an MLP
 with sigmoid hidden units and the same widths, and give the change of parameters.
+\hint{replace $a^{(l)} = \tanh(z^{(l)})$ by $2\sigma(2z^{(l)}) - \mathbf 1$ in $z^{(l+1)} = W^{(l+1)}a^{(l)} + b^{(l+1)}$.}
 \solutionlink{activation-functions:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{activation-functions:exr:3}
 Show that $\mathrm{softplus}' = \sigma$ and that $0<\mathrm{softplus}(z) - \mathrm{ReLU}(z)\leq\log2$.
+\hint{compute the difference for $z\geq0$ and for $z<0$.}
 \solutionlink{activation-functions:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{activation-functions:exr:4}
 Let $z$ be a random variable with $\E[z^2]<\infty$ whose law is symmetric about $0$ ($z$ and $-z$ have the same law). Show that $\E[\mathrm{ReLU}(z)^2] = \frac12\E[z^2]$, and that
 $\E[\mathrm{ReLU}(z)] = \E[\abs z]/2$, which is not $0$ unless $z = 0$ almost surely.
+\hint{$\mathrm{ReLU}(z) = z\,\bbone[z>0]$; compare the events $z>0$ and $z<0$.}
 \solutionlink{activation-functions:exr:4}
 \end{exercise}
 
