@@ -11,26 +11,23 @@ convolution.}
 \esssection{The multichannel convolution}
 
 \begin{essdef}[3]{Convolutional layer}{convolutional-layers:def:conv}
-The input is a tensor $X\in\R^{C_{\mathrm{in}}\times H\times W}$
-(channels first; $W$ is the image width). A convolutional layer with
-$C_{\mathrm{out}}$ output channels and $k\times k$ kernels has weights
-$K\in\R^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}$ and
-biases $b\in\R^{C_{\mathrm{out}}}$. With stride $s$, zero padding $p$
-and dilation $d$, and indices from $0$,
+The input is an array $X\in\R^{C_{\mathrm{in}}\times H\times W}$ of $C_{\mathrm{in}}$ \emph{channels} of height $H$ and width $W$. A convolutional layer with
+$C_{\mathrm{out}}$ output channels and $k\times k$ kernels has the weights
+$K\in\R^{C_{\mathrm{out}}\times C_{\mathrm{in}}\times k\times k}$ and the
+biases $b\in\R^{C_{\mathrm{out}}}$.
+
+Let $s$ be the \emph{stride} (the step by which the kernel moves), $p$ the zero \emph{padding}
+and $d$ the \emph{dilation} (the distance in the image between two neighbouring weights). With indices from $0$, the output is
 \[
   Y[o,i,j]=b_o+\sum_{c=0}^{C_{\mathrm{in}}-1}\sum_{u=0}^{k-1}
   \sum_{v=0}^{k-1}K[o,c,u,v]\;X_p[c,\ si+du,\ sj+dv],
 \]
-where $X_p$ is $X$ padded with $p$ zeros on each side, at all positions
-where the kernel fits. Each output
-channel $o$ has its own kernel $K[o]$, a
+where $X_p$ is $X$ with $p$ rows and columns of zeros added on each side, at all positions
+where the kernel fits.
+\esswords{it is a cross-correlation (no flip). The output channel $o$, or \emph{feature map}, has its own kernel $K[o]$, a
 $C_{\mathrm{in}}\times k\times k$ block of weights that spans
-\emph{all} input channels.
-\esswords{it is a cross-correlation (no flip). Each output value is the
-dot product of a kernel with a $C_{\mathrm{in}}\times k\times k$ patch
-of the input, plus a bias; one output channel is one filter slid over
-the image, and the layer stacks $C_{\mathrm{out}}$ such \emph{feature
-maps}.}
+\emph{all} the input channels. Each output value is the sum of the $C_{\mathrm{in}}k^2$ products of this block with a patch
+of the input, plus a bias.}
 \end{essdef}
 
 \esstikz{\begin{tikzpicture}[x=0.5cm, y=0.5cm]
@@ -66,7 +63,7 @@ maps}.}
   \node[font=\small, anchor=south] at (15.6,4.4)
     {$\sum$ of $27$ products};
 \end{tikzpicture}}{One output value (book,
-Figure~\bk{convolutional-layers:fig:multichannel}): the
+Figure~\bk{convolutional-layers:fig:multichannel}). The
 $3\times3\times3$ kernel is multiplied entrywise by the
 $3\times3\times3$ patch of the input (the top-left window, outlined on
 each of the three channels) and the $27$ products are summed, which
@@ -74,7 +71,7 @@ gives the shaded top-left output value. Sliding the kernel gives one
 output map; $C_{\mathrm{out}}$ kernels give $C_{\mathrm{out}}$ maps.}
 
 \begin{essex}[2]{An RGB image}{convolutional-layers:ex:rgb}
-A $3\times3$ RGB image and one $3\times3\times3$ kernel:
+A $3\times3$ image with the channels $X_R$, $X_G$, $X_B$ (red, green, blue) and one $3\times3\times3$ kernel:
 \begin{gather*}
   X_R=\begin{bmatrix}1&2&3\\4&5&6\\7&8&9\end{bmatrix},\quad
   X_G=\begin{bmatrix}9&8&7\\6&5&4\\3&2&1\end{bmatrix},\quad
@@ -83,83 +80,131 @@ A $3\times3$ RGB image and one $3\times3\times3$ kernel:
   K_G=\begin{bmatrix}0&1&0\\-1&0&1\\0&-1&0\end{bmatrix},\quad
   K_B=\begin{bmatrix}-1&0&1\\0&0&0\\1&0&-1\end{bmatrix}.
 \end{gather*}
-Without padding the output is $1\times1$: red $(1+4+7)-(3+6+9)=-6$,
-green $8-6+4-2=4$, blue $-2+6+5-9=0$, total $-2$ (plus the bias). With
-padding $p=1$ the output is $3\times3$, with centre $-2$; on the right
-border the padding zeros create an artificial decrease in the red
-channel.
+Without padding the output is $1\times1$: the red channel gives $(1+4+7)-(3+6+9)=-6$, the
+green one $8-6+4-2=4$, the blue one $-2+6+5-9=0$. The output is $-6+4+0=-2$ (plus the bias).
+
+With
+the padding $p=1$ the output is $3\times3$, with the value $-2$ at the centre.
 \end{essex}
 
-\begin{essthm}[3]{Output size, parameters, cost}%
-{convolutional-layers:sec:layer}
-For a convolution with kernel size $k$, stride $s$, zero padding $p$
-and dilation $d$, along a dimension of size $n$ the output has size
+\begin{essthm}[3]{Output size}{convolutional-layers:sec:layer}
+A convolution or a pooling with the kernel size $k$, stride $s$, zero padding $p$
+and dilation $d$ maps a dimension of size $n$ to the size
 \[
-  n_{\mathrm{out}}=\Bigl\lfloor\frac{n+2p-d(k-1)-1}s\Bigr\rfloor+1.
+  n_{\mathrm{out}}=\Bigl\lfloor\frac{n+2p-d(k-1)-1}s\Bigr\rfloor+1,
 \]
-Common cases: $k=3$, $p=1$, $s=1$ keeps the size (``same''); $k=3$,
-$p=1$, $s=2$ halves it (rounding up); $k=3$, $p=0$ removes one pixel on
-each side. A dilation $d$ spreads the taps $d$ pixels apart: a
-$3\times3$ kernel covers a $(2d+1)\times(2d+1)$ window with $9$
-weights. The layer has $C_{\mathrm{out}}(C_{\mathrm{in}}k^2+1)$
-parameters, independent of the image size, and costs
-$C_{\mathrm{out}}C_{\mathrm{in}}k^2\,H_{\mathrm{out}}W_{\mathrm{out}}$
-multiply-adds.
+if the numerator is $\ge0$ (the dilated kernel is not longer than the padded input).
+
+\emph{Common cases}, with $d=1$: $k=3$, $p=1$, $s=1$ keeps the size (``same''); $k=3$,
+$p=1$, $s=2$ halves it, rounding up; $k=3$, $p=0$, $s=1$ removes one pixel on
+each side.
+
+With a dilation $d$ a $3\times3$ kernel covers a $(2d+1)\times(2d+1)$ window with only $9$
+weights.
+
+\emph{Example.} The first two layers of ResNet: a
+$224\times224$ input through a convolution with $k=7$, $s=2$, $p=3$ gives
+$\lfloor\frac{223}2\rfloor+1=112$; a $3\times3$ max pooling with $s=2$,
+$p=1$ then gives $\lfloor\frac{111}2\rfloor+1=56$.
 \end{essthm}
 
-\begin{essex}[2]{Numbers to check the formulas}%
-{convolutional-layers:sec:layer}
-$3\to64$ channels with $3\times3$ kernels: $64(27+1)=1\,792$
-parameters; a fully connected layer from a $3\times224\times224$ image
+\esstikz{\begin{tikzpicture}[x=0.62cm, y=0.62cm, font=\footnotesize]
+  \foreach \i in {1,...,7} \draw[gray, fill=bookaccent!15] (\i,0) rectangle ++(1,1);
+  \foreach \i in {0,8} {\draw[gray, dashed] (\i,0) rectangle ++(1,1); \node at (\i+0.5,0.5) {$0$};}
+  \foreach \q in {0,...,3} \foreach \t in {0,1,2} \draw[bookexample!80!black, fill=bookexample!35] ({2*\q+\t+0.12},{-1.1*\q-0.9}) rectangle ++(0.76,0.6);
+  \foreach \q in {0,...,3} \node[anchor=west] at (9.2,{-1.1*\q-0.6}) {$i = \q$};
+  \node[anchor=south] at (4.5,1.1) {$p = 1$, $s = 2$, $d = 1$};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[x=0.62cm, y=0.62cm, font=\footnotesize]
+  \foreach \i in {0,...,6} \draw[gray, fill=bookaccent!15] (\i,0) rectangle ++(1,1);
+  \foreach \q in {0,1,2} \foreach \t in {0,2,4} \draw[bookexample!80!black, fill=bookexample!35] ({\q+\t+0.12},{-1.1*\q-0.9}) rectangle ++(0.76,0.6);
+  \foreach \q in {0,1,2} \draw[bookexample!80!black] ({\q+0.88},{-1.1*\q-0.6}) -- ({\q+2.12},{-1.1*\q-0.6}) ({\q+2.88},{-1.1*\q-0.6}) -- ({\q+4.12},{-1.1*\q-0.6});
+  \foreach \q in {0,1,2} \node[anchor=west] at (7.2,{-1.1*\q-0.6}) {$i = \q$};
+  \node[anchor=south] at (3.5,1.1) {$p = 0$, $s = 1$, $d = 2$};
+  \path (0,-4.2);
+\end{tikzpicture}}{All the positions $i$ of a kernel of size $k=3$ (three orange weights) under a row of $n=7$ pixels (blue). Left: with one zero added on each side and the stride $2$ there are
+$\lfloor\frac{7+2-2-1}2\rfloor+1=4$ positions. Right: with the dilation $2$ there are $\lfloor\frac{7-4-1}1\rfloor+1=3$ (book, Figure~\bk{convolutional-layers:fig:stride}).}
+
+\begin{essthm}[2]{Parameters and cost of a convolutional layer}{convolutional-layers:sec:layer}
+A layer from $C_{\mathrm{in}}$ to $C_{\mathrm{out}}$ channels with $k\times k$ kernels has
+\[
+  C_{\mathrm{out}}\,(C_{\mathrm{in}}k^2+1)\ \text{parameters}\qquad\text{and costs}\qquad
+  C_{\mathrm{out}}C_{\mathrm{in}}k^2\,H_{\mathrm{out}}W_{\mathrm{out}}\ \text{multiply-adds}
+\]
+for an output of size $H_{\mathrm{out}}\times W_{\mathrm{out}}$. The number of parameters does not depend on the image size.
+
+\emph{Example.} From $3$ to $64$ channels with $3\times3$ kernels: $64\,(3\cdot9+1)=1\,792$
+parameters. A fully connected layer from a $3\times224\times224$ image
 to a $64\times224\times224$ output would have about $4.8\times10^{11}$.
-First two layers of ResNet (\exr{convolutional-layers:exr:1}): a
-$224\times224$ input through $k=7$, $s=2$, $p=3$ gives
-$\lfloor223/2\rfloor+1=112$, then a $3\times3$ max pooling with $s=2$,
-$p=1$ gives $56$.
-\end{essex}
+\end{essthm}
 
 \esssection{Weight sharing and equivariance}
 
-\begin{essthm}[3]{A constrained fully connected layer}%
+\begin{essthm}[2]{A constrained fully connected layer}%
 {convolutional-layers:sec:sharing}
-As a matrix acting on the flattened input, a convolutional layer is a
+Without its bias a convolutional layer is a linear map of the image written in one column, so it is a
 fully connected layer with two constraints: \emph{locality} (each
-output depends on a $k\times k$ window only, so most weights are $0$)
-and \emph{weight sharing} (the weights are the same at every
-position). For stride $1$ and images on the whole grid $\Z^2$, these are
-exactly the constraints of a shift-equivariant linear map with a
-$k\times k$ kernel. On a finite image, translating the input
+output depends on a $k\times k$ window only, the other weights are $0$)
+and \emph{weight sharing} (the window has the same weights at every
+position).
+
+\emph{Example.} One channel, a $3\times3$ image, a $2\times2$ kernel $(w_{uv})$, stride $1$, no padding: the matrix is
+\[
+  \left[\begin{array}{ccc|ccc|ccc}
+    w_{00}&w_{01}&0 & w_{10}&w_{11}&0 & 0&0&0\\
+    0&w_{00}&w_{01} & 0&w_{10}&w_{11} & 0&0&0\\\hline
+    0&0&0 & w_{00}&w_{01}&0 & w_{10}&w_{11}&0\\
+    0&0&0 & 0&w_{00}&w_{01} & 0&w_{10}&w_{11}
+  \end{array}\right] :
+\]
+$20$ of its $36$ entries are $0$, and the $16$ others are only $4$ different numbers.
+\end{essthm}
+
+\begin{essthm}[2]{Equivariance of a convolutional layer}{convolutional-layers:sec:sharing}
+On images defined on the whole grid $\Z^2$ and non-zero at finitely many pixels, with stride $1$ and no bias, the linear maps that commute with all translations of the grid are
+exactly the convolutions. So weight sharing and shift equivariance are the same property; locality is a separate choice, which says that the kernel is small.
+
+On a finite image, translating the input
 by an integer number of pixels translates every feature map by the same
-amount away from the borders. Equivariance comes from weight sharing;
-locality says that the kernel is small.
+amount, away from the borders.
+
+A stride $s>1$ breaks this: only the translations of the input by multiples of $s$ translate the output. With the kernel $(1)$ and $s=2$ the layer keeps every second value: $(0,0,1,0,0,0)$ gives $(0,1,0)$, but
+$(0,0,0,1,0,0)$ gives $(0,0,0)$.
 \end{essthm}
 
 \esssection{Pooling and other building blocks}
 
-\begin{essdef}[3]{Pooling}{convolutional-layers:sec:blocks}
-A pooling layer reduces each channel separately over windows:
+\begin{essdef}[2]{Pooling}{convolutional-layers:sec:blocks}
+A pooling layer replaces each window of a feature map by one number, in each channel separately:
 \emph{max pooling} takes the maximum, \emph{average pooling} the mean,
-usually over $2\times2$ windows with stride $2$, which halves each
-spatial dimension. It has no parameters. Max pooling makes the output
-insensitive to where in the window the maximum occurs. \emph{Global
+usually over $2\times2$ windows with stride $2$, which halves the height and the width. It has no parameters. For example
+\[
+  \left[\begin{array}{cc|cc}1&5&0&0\\2&0&0&4\\\hline3&3&8&1\\1&1&2&1\end{array}\right]\ \longrightarrow\
+  \text{max }\begin{bmatrix}5&4\\3&8\end{bmatrix},\qquad\text{average }\begin{bmatrix}2&1\\2&3\end{bmatrix} .
+\]
+The maximum does not depend on where in the window it occurs. \emph{Global
 average pooling} averages each channel over the whole map: one number
-per channel, whatever the input size. Backward, average pooling over
-$q$ entries gives each one the gradient of the output divided by $q$;
-max pooling gives the whole gradient to the entry where the maximum is
+per channel, whatever the input size.
+
+\emph{Backward.} Average pooling over
+$q$ entries sends to each of them the gradient of the output divided by $q$;
+max pooling sends the whole gradient to the entry where the maximum is
 reached (one of them in case of a tie, where the maximum is not
 differentiable).
 \end{essdef}
 
-\begin{essdef}[3]{$1\times1$ convolution}%
+\begin{essdef}[2]{$1\times1$ convolution}%
 {convolutional-layers:sec:blocks}
-With $k=1$ the kernel tensor of a convolutional layer reduces to the
-matrix
-$A=K[:,:,0,0]\in\R^{C_{\mathrm{out}}\times C_{\mathrm{in}}}$, and
-$Y[:,i,j]=AX[:,i,j]+b$: the same fully connected layer applied to the
+A convolutional layer with kernels of size $k=1$ has the weights of a matrix
+$A\in\R^{C_{\mathrm{out}}\times C_{\mathrm{in}}}$. Let $X[:,i,j]\in\R^{C_{\mathrm{in}}}$ be the vector of the channel values of the pixel $(i,j)$. With stride $1$ and no padding the output is
+\[
+  Y[:,i,j]=A\,X[:,i,j]+b :
+\]
+the same fully connected layer applied to the
 channel vector of every pixel. It mixes channels without looking at
-neighbours and is used to change the number of channels cheaply. It
-commutes with global average pooling
-(\exr{convolutional-layers:exr:5}).
+neighbours and is used to change the number of channels cheaply.
+
+\emph{Example.} The $1\times1$ kernel with the weights $\frac13,\frac13,\frac13$ turns an RGB image into the grey-level image of the means of the three colours.
 \end{essdef}
 
 \begin{essdef}[2]{Depthwise separable convolution}%
@@ -167,59 +212,74 @@ commutes with global average pooling
 A standard layer from $C_{\mathrm{in}}$ to $C_{\mathrm{out}}$ channels
 with $k\times k$ kernels filters space and mixes channels at once, with
 $C_{\mathrm{out}}C_{\mathrm{in}}k^2$ weights. A \emph{depthwise
-separable} layer factors it: a \emph{depthwise} convolution applies one
+separable} layer does it in two steps: a \emph{depthwise} convolution applies one
 $k\times k$ filter to each input channel separately
 ($C_{\mathrm{in}}k^2$ weights), then a $1\times1$ \emph{pointwise}
 convolution mixes the channels ($C_{\mathrm{in}}C_{\mathrm{out}}$
-weights). The cost ratio is
+weights). The ratio of the numbers of weights is
 \[
   \frac{C_{\mathrm{in}}k^2+C_{\mathrm{in}}C_{\mathrm{out}}}
   {C_{\mathrm{in}}C_{\mathrm{out}}k^2}
   =\frac1{C_{\mathrm{out}}}+\frac1{k^2},
 \]
-$0.119$ for $k=3$, $C_{\mathrm{in}}=64$, $C_{\mathrm{out}}=128$ (about
-$8.4$ times fewer weights and operations). It is a restriction: with
-depthwise filters $D_c$ and a pointwise matrix $P$, the equivalent full
-kernel is $K[o,c]=P[o,c]\,D_c$, so for a given input channel all output
+for example $0.119$ for $k=3$ and $C_{\mathrm{out}}=128$: about
+$8.4$ times fewer weights. With stride $1$ and ``same'' padding the ratio of the multiply-adds is the same.
+
+It is a restriction. With the
+depthwise filter $D_c$ of the channel $c$ and the pointwise matrix $P$, the layer is a standard one with the kernels $K[o,c]=P_{oc}\,D_c$: for a given input channel all output
 channels use the same spatial filter up to a factor.
 \end{essdef}
 
 \begin{essex}[2]{A small network and where its parameters are}%
 {convolutional-layers:sec:network}
-Input $3\times32\times32$; conv $3\times3$ to $32$ channels, ReLU, max
-pool ($32\times16\times16$); conv $3\times3$ to $64$ channels, ReLU,
-max pool ($64\times8\times8$); fully connected to $128$, ReLU; fully
-connected to $10$. The two convolutional layers have $896$ and
-$18\,496$ parameters; the first fully connected layer has $524\,416$,
-that is $96\%$ of the total $545\,098$. The convolutions cost $5.6$
-million multiply-adds, the fully connected layers $0.5$ million:
-convolutional layers are cheap in parameters and expensive in
-computation, fully connected layers the opposite. The first fully connected layer also fixes the input size to
+Input $3\times32\times32$; convolution $3\times3$ to $32$ channels, ReLU, max
+pooling: $32\times16\times16$. Convolution $3\times3$ to $64$ channels, ReLU,
+max pooling: $64\times8\times8$. Fully connected layer to $128$ units, ReLU; fully
+connected layer to $10$ units.
+
+\emph{Parameters.} The two convolutional layers have $32\,(27+1)=896$ and
+$64\,(288+1)=18\,496$; the fully connected ones $4096\cdot128+128=524\,416$ and $1\,290$. The first fully connected layer alone has $96\%$ of the total $545\,098$.
+
+\emph{Multiply-adds.} $5.6$
+million for the convolutions, $0.5$ million for the fully connected layers. Convolutional layers are cheap in parameters and expensive in
+computation, fully connected layers the opposite.
+
+The first fully connected layer also fixes the input size to
 $32\times32$.
 \end{essex}
+
+\esstikz{\resizebox{0.92\linewidth}{!}{\begin{tikzpicture}[x=1cm, y=1cm]
+  \def\nnbaseline{-1.75}
+  \nnbox{in}{0}{0.12}{3.2}{3.2}{gray}{input\\$3\times32\times32$}
+  \nnbox{c1}{2.3}{0.6}{3.2}{3.2}{bookaccent}{conv $3\times3$\\ReLU\\$32\times32\times32$}
+  \nnbox{p1}{5.0}{0.6}{1.6}{1.6}{bookpitfall}{max pool\\$32\times16\times16$}
+  \nnbox{c2}{7.1}{1.0}{1.6}{1.6}{bookaccent}{conv $3\times3$\\ReLU\\$64\times16\times16$}
+  \nnbox{p2}{9.6}{1.0}{0.8}{0.8}{bookpitfall}{max pool\\$64\times8\times8$}
+  \nnbox{fc}{11.7}{0.2}{3.4}{0.2}{bookexample}{FC\\ReLU\\$128$}
+  \nnbox{out}{12.9}{0.2}{1.0}{0.2}{bookdef}{FC\\$10$}
+  \nnarrow{in}{c1}\nnarrow{c1}{p1}\nnarrow{p1}{c2}\nnarrow{c2}{p2}\nnarrow{p2}{fc}\nnarrow{fc}{out}
+\end{tikzpicture}}}{A small convolutional network for $32\times32$ colour images and $10$ classes. The thickness of a box grows with the number of channels (not to scale); the height and the depth of the convolution (blue) and
+pooling (red) boxes are proportional to the spatial size (book, Figure~\bk{convolutional-layers:fig:net}).}
 
 \esssection{Receptive fields}
 
 \begin{essmethod}[3]{compute the receptive field of a stack of layers}
 The \emph{receptive field} of a unit is the set of input pixels that
-can influence it.
+can influence it. Input: the kernel sizes $k_l$ and the strides $s_l$ of the layers $l=1,2,\dots$ (convolutions and poolings). Output, along one dimension: the size $r_l$ of the receptive field of a unit of layer $l$, from its first pixel to its last one, and the \emph{jump} $j_l$, the distance in input pixels
+between the receptive fields of two adjacent units.
 \begin{steps}
-  \item Along one dimension, let $r_l$ be the receptive field size of a
-        unit of layer $l$ (in input pixels) and $j_l$ the \emph{jump},
-        the distance in input pixels between adjacent units of layer
-        $l$. Start from $r_0=j_0=1$.
-  \item For each layer (convolution or pooling) with kernel size $k_l$
-        and stride $s_l$:
-        $r_l=r_{l-1}+(k_l-1)\,j_{l-1}$, then $j_l=j_{l-1}s_l$. For a
-        dilation $d_l$, replace $k_l-1$ by $d_l(k_l-1)$. Here $r_l$ is
-        counted from the first pixel to the last; with dilations, or
-        kernels smaller than their stride, some pixels in between may
-        have no influence.
+  \item Start from $r_0=j_0=1$.
+  \item For each layer: $r_l=r_{l-1}+(k_l-1)\,j_{l-1}$, then $j_l=s_l\,j_{l-1}$. With a
+        dilation $d_l$, replace $k_l-1$ by $d_l(k_l-1)$.
 \end{steps}
-On the small network above (conv, pool, conv, pool, with
-$k=3,2,3,2$ and $s=1,2,1,2$): $r=3,4,8,10$ and $j=1,2,2,4$. Three
-$3\times3$ convolutions of stride $1$ give $r=7$, of stride $2$ give
-$r=15$ (\exr{convolutional-layers:exr:3}).
+\emph{Example.} Convolution, pooling, convolution, pooling with
+$k=3,2,3,2$ and $s=1,2,1,2$: $r=3,4,8,10$ and $j=1,2,2,4$. Three
+$3\times3$ convolutions of stride $1$ give $r=7$, of stride $2$ they give
+$r=15$.
+
+With dilations, or
+kernels smaller than their stride, some pixels between the first and the last one may
+have no influence.
 \end{essmethod}
 
 \esstikz{\begin{tikzpicture}[x=0.62cm, y=0.95cm, >=Stealth,
@@ -243,7 +303,7 @@ $r=15$ (\exr{convolutional-layers:exr:3}).
   \node[font=\scriptsize, anchor=west] at (9,1) {layer 1: $5$ units};
   \node[font=\scriptsize, anchor=west] at (9,2) {layer 2: $3$ units};
   \node[font=\scriptsize, anchor=west] at (9,3) {one unit of layer 3};
-\end{tikzpicture}}{Receptive field of one unit (red) after three
+\end{tikzpicture}}{Receptive field (book, Figure~\bk{convolutional-layers:fig:receptive}) of one unit (red) after three
 convolutions of kernel size $3$ and stride $1$, along one dimension.
 The blue units are those that can influence it: $3$ in layer 2, $5$ in
 layer 1 and $7$ input pixels, as the recursion
@@ -255,11 +315,11 @@ $C$ channels.}
 
 \begin{essthm}[3]{Gradients of a convolution}%
 {convolutional-layers:prop:backward}
-One channel, one dimension, stride $1$, no padding: for an input
-$x\in\R^n$ and a kernel $w\in\R^k$,
+Take one channel in one dimension, stride $1$, no padding: the input
+$x=(x_0,\dots,x_{n-1})$, the kernel $w=(w_0,\dots,w_{k-1})$ and the output
 $y_i=\sum_{u=0}^{k-1}w_ux_{i+u}$ for $i=0,\dots,n-k$. Let
-$g_i=\partial\ell/\partial y_i$ for a scalar loss $\ell$, with $g_i=0$
-outside $0\le i\le n-k$. Then
+$g_i=\partial\ell/\partial y_i$ for a scalar loss $\ell$ that depends on $x$ and $w$ through $y$, and $g_i=0$
+for the other integers $i$. Then
 \[
   \frac{\partial\ell}{\partial w_u}=\sum_ig_i\,x_{i+u}
   \quad\text{(the valid cross-correlation of $x$ with $g$)},
@@ -269,54 +329,61 @@ outside $0\le i\le n-k$. Then
   \quad\text{(the full convolution of $g$ with $w$)}.
 \]
 \esswords{weight sharing makes the kernel gradient a \emph{sum} over
-all the positions where the kernel was used. The input gradient is the
-transpose of the layer's matrix applied to $g$; for this Toeplitz
-matrix that is a full convolution, the cross-correlation with the
-flipped kernel: the \emph{transposed convolution}. In a multichannel
-layer, the gradient for the weights $K[o,c]$ uses the channel $c$ of $x$
-and the channel $o$ of $g$, without any sum over channels; the gradient
-for the input channel $c$ is summed over the output channels $o$. For a
-stride $s>1$, $g$ is first spread out with $s-1$ zeros between its
-entries.}
+all the positions where the kernel was used. The input gradient is $M^\top g$, where $M$ is the matrix of the layer, $y=Mx$; the product by $M^\top$ is the \emph{transposed convolution}.}
 \end{essthm}
 
 \begin{essproof}[2]{Where each variable appears}%
 {convolutional-layers:prop:backward}
-$w_u$ appears in every $y_i$, multiplied by $x_{i+u}$; $x_m$ appears in
-$y_i$ with coefficient $w_{m-i}$ whenever $0\le m-i\le k-1$. Apply the
-chain rule and set $u=m-i$.
+Let $y_i=\sum_{u=0}^{k-1}w_ux_{i+u}$ and $g_i=\partial\ell/\partial y_i$.
+
+\emph{Kernel.} The weight $w_u$ appears in every $y_i$, multiplied by $x_{i+u}$, so $\partial\ell/\partial w_u=\sum_ig_ix_{i+u}$.
+
+\emph{Input.} The value $x_m$ appears in
+$y_i$ with the coefficient $w_{m-i}$, if $0\le m-i\le k-1$. So $\partial\ell/\partial x_m=\sum_ig_iw_{m-i}$ over these $i$; with $u=m-i$ this is $\sum_ug_{m-u}w_u$.
 \end{essproof}
 
-\begin{essex}[2]{Checking the formulas}{convolutional-layers:ex:backward}
-$x=(1,2,-1,3,0)$, $w=(1,-2,1)$: $y=(-4,7,-7)$. With $g=(1,0,-1)$:
-$\partial\ell/\partial w=(1+1,\ 2-3,\ -1-0)=(2,-1,-1)$ and
-\[
-  \frac{\partial\ell}{\partial x}=(g_0w_0,\ g_0w_1+g_1w_0,\
+\begin{essex}[2]{Checking the two gradient formulas}{convolutional-layers:ex:backward}
+Input $x=(1,2,-1,3,0)$, kernel $w=(1,-2,1)$: the output $y_i=\sum_uw_ux_{i+u}$ is $(-4,7,-7)$. Suppose that the gradient $g=(1,0,-1)$ for $y$ arrives. Then
+\begin{align*}
+  \nabla_w\ell&=(1\cdot1-1\cdot(-1),\ 1\cdot2-1\cdot3,\ 1\cdot(-1)-1\cdot0)=(2,-1,-1),\\
+  \nabla_x\ell&=(g_0w_0,\ g_0w_1+g_1w_0,\
   g_0w_2+g_1w_1+g_2w_0,\ g_1w_2+g_2w_1,\ g_2w_2)=(1,-2,0,2,-1).
-\]
-The same vector is $M^\top g$ with $M$ the $3\times5$ matrix whose rows
-contain the entries $1,-2,1$, shifted by one place from row to row (\exr{convolutional-layers:exr:4}), and
+\end{align*}
+The second vector is $M^\top g$ for the matrix of the layer,
+$M=\begin{bsmallmatrix}1&-2&1&0&0\\0&1&-2&1&0\\0&0&1&-2&1\end{bsmallmatrix}$, and
 \texttt{conv\_transpose1d(g, w)} computes it.
 \end{essex}
 
+\begin{essthm}[1]{Gradients of a multichannel layer}{convolutional-layers:prop:backward-channels}
+In one dimension, with stride $s$ and no padding, let
+\[
+  Y[o,i]=b_o+\sum_c\sum_{u=0}^{k-1}K[o,c,u]\,X[c,si+u]\qquad\text{and}\qquad G[o,i]=\partial\ell/\partial Y[o,i] .
+\]
+Then
+\[
+  \frac{\partial\ell}{\partial K[o,c,u]}=\sum_iG[o,i]\,X[c,si+u],\qquad\frac{\partial\ell}{\partial b_o}=\sum_iG[o,i],
+\]
+\[
+  \frac{\partial\ell}{\partial X[c,m]}=\sum_o\ \sum_{i\,:\,0\le m-si\le k-1}G[o,i]\,K[o,c,m-si] .
+\]
+\esswords{the gradient for the kernel $K[o,c]$ uses one input channel and one output channel, without any sum over channels; the gradient for an input channel is summed over the output channels. A stride $s$ amounts to putting
+$s-1$ zeros between the entries of $G[o]$.}
+\end{essthm}
+
 \begin{esspitfall}
 \begin{tight}
-  \item A kernel is not a $k\times k$ matrix per layer: each output
-        channel has a $C_{\mathrm{in}}\times k\times k$ block, summed
+  \item A layer does not have one $k\times k$ kernel: each output
+        channel has a $C_{\mathrm{in}}\times k\times k$ block of weights, and sums
         over all input channels.
   \item Equivariance is not invariance: the output of a convolution
         moves with the input. Invariance, for classification, comes
-        later from pooling (exactly only for a global pooling, and away
-        from the borders).
-  \item Strides break equivariance: with a stride $s>1$ only shifts by
-        multiples of $s$ translate the output, and in a network the
-        strides multiply. The predictions of real networks can change
+        later from pooling, exactly only for a global pooling and as long as nothing crosses the borders.
+  \item In a network the strides multiply: with five layers of stride $2$ only shifts by
+        multiples of $32$ pixels translate the output. The predictions of real networks can change
         under one-pixel shifts; blurring before subsampling makes them
         more stable.
-  \item Not all pixels of the receptive field matter equally: the
-        influence is concentrated near the centre (quoted, for linear
-        stacks with random weights: asymptotically a Gaussian whose
-        width grows like the square root of the depth).
+  \item Not all pixels of the receptive field matter equally. After three layers of kernel size $3$, all weights equal to $\frac13$ and no nonlinearity, the influences of the seven pixels are proportional to $1,3,6,7,6,3,1$: the
+        centre dominates.
   \item Storage orders differ: channels first (PyTorch) or channels
         last.
 \end{tight}
@@ -324,17 +391,15 @@ contain the entries $1,-2,1$, shifted by one place from row to row (\exr{convolu
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{convolutional-layers:exr:1}: output sizes of the first two
-        layers of ResNet ($224\to112\to56$).
-  \item \exr{convolutional-layers:exr:2}: parameters and multiply-adds
-        of a $256\to256$ layer on a $14\times14$ map, standard
-        ($589\,824$ weights, $115.6$ million operations) and separable
-        ($67\,840$ weights, ratio $0.115$).
-  \item \exr{convolutional-layers:exr:3}: receptive fields with strides
-        $1$ and $2$; three $3\times3$ layers against one $7\times7$.
-  \item \exr{convolutional-layers:exr:4}: the matrix of a convolution
-        and its transpose applied to $g$.
+  \item \exr{convolutional-layers:exr:1}: the first two
+        layers of ResNet give the sizes $224\to112\to56$.
+  \item \exr{convolutional-layers:exr:2}: a $3\times3$ layer from $256$ to $256$ channels on a $14\times14$ map has
+        $589\,824$ weights and $115.6$ million multiply-adds; the depthwise separable one
+        $67\,840$ weights, the ratio $0.115$.
+  \item \exr{convolutional-layers:exr:3}: the receptive field of three $3\times3$ convolutions is $7$ with stride
+        $1$ and $15$ with stride $2$; three $3\times3$ layers have $27C^2$ weights, one $7\times7$ layer $49C^2$.
+  \item \exr{convolutional-layers:exr:4}: the $3\times5$ matrix $M$ of the convolution with $(1,-2,1)$, and $M^\top g=(1,-2,0,2,-1)$ for $g=(1,0,-1)$.
   \item \exr{convolutional-layers:exr:5}: a $1\times1$ convolution
-        commutes with global average pooling.
+        followed by global average pooling equals the pooling followed by a fully connected layer with the same weights.
 \end{tight}
 \end{essexercises}
