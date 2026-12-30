@@ -11,22 +11,29 @@ automatic differentiation of the forward recursion computes it.}
 \esssection{The linear-chain CRF}
 
 \begin{essdef}[3]{Linear-chain CRF}{crf:def:crf}
-Let $x$ be an input sequence of length $T$ and $y=(y_1,\dots,y_T)$ a
-tag sequence, $y_t\in\{1,\dots,K\}$, with a fixed start symbol $y_0$.
-Given score functions $\psi_t(j,k;x)\in\R\cup\{-\infty\}$ (a score
-$-\infty$ forbids a transition), the \emph{linear-chain CRF} is, for
+Let $x$ be an input sequence of length $T$ and $y=(y_1,\dots,y_T)$ a tag
+sequence, $y_t\in\{1,\dots,K\}$, with a fixed start symbol $y_0$. Let score
+functions $\psi_t(j,k;x)$ be given, with values in $\R\cup\{-\infty\}$. The
+\emph{linear-chain conditional random field} (CRF) is, for every $x$ with
 $Z(x)>0$,
 \[
   p(y\mid x)=\frac{\exp S(x,y)}{Z(x)},\qquad
   S(x,y)=\sum_{t=1}^T\psi_t(y_{t-1},y_t;x),\qquad
-  Z(x)=\sum_{y'}\exp S(x,y'),
+  Z(x)=\sum_{y'}\exp S(x,y').
 \]
-where the sum defining the \emph{partition function} $Z(x)$ runs over
-all $K^T$ tag sequences.
-\esswords{softmax regression over the $K^T$ sequences, with a score
-that decomposes into terms involving two neighbouring tags; each term
-may depend on the \emph{whole} input and on the position $t$. The input
-is conditioned on, not modelled.}
+The sum that defines the \emph{partition function} $Z(x)$ runs over all the
+$K^T$ tag sequences. A score $-\infty$ (with $e^{-\infty}=0$) forbids a
+transition or a tag.
+
+\esswords{softmax regression over the $K^T$ sequences. The score of a sequence
+is a sum of terms, each of which links two neighbouring tags and may depend on the
+\emph{whole} input. The input is conditioned on, not modelled.}
+
+\emph{Example.} Let $T=2$ with the tags $1,2$, and for some $x$ let
+$\psi_1(y_0,1)=1$, $\psi_1(y_0,2)=0$, $\psi_2(1,1)=0$, $\psi_2(1,2)=2$,
+$\psi_2(2,1)=1$, $\psi_2(2,2)=0$. The sequences $(1,1),(1,2),(2,1),(2,2)$ have
+the scores $1,3,1,0$, so $Z=e+e^3+e+1=26.52$, and the probabilities are
+$0.102$, $0.757$, $0.102$, $0.038$.
 \end{essdef}
 
 \esstikz{\begin{tikzpicture}[scale=0.85, transform shape,
@@ -49,132 +56,238 @@ $\exp\psi_t(y_{t-1},y_t;x)$, which links two neighbouring tags and may
 read the whole input (grey line).}
 
 \begin{essdef}[2]{Two parametrizations}{crf:sec:definition}
+A linear-chain CRF gives to a tag sequence $y$ of an input $x$ of length $T$ the
+score $\sum_t\psi_t(y_{t-1},y_t;x)$. The functions $\psi_t(j,k;x)$, for a tag $j$
+followed by a tag $k$ at the position $t$, are parametrized in two ways.
+
 \emph{Feature weights} (Lafferty, McCallum and Pereira, 2001):
-$\psi_t(j,k;x)=\theta^\top f(j,k,x,t)$, with hand-designed indicator
-features such as $\bbone[j=\mathrm D]\,\bbone[k=\mathrm N]$ (a
-transition), $\bbone[k=\mathrm N]\,\bbone[x_t\text{ ends in -s}]$ or
-$\bbone[k=\mathrm V]\,\bbone[x_{t-1}=\text{to}]$, where $\bbone[\cdot]$
-is $1$ if the statement is true and $0$ otherwise. The features overlap
-and are strongly dependent, which contradicts no assumption, since $x$ is
-not modelled.
-\emph{Neural emissions}: $\psi_t(j,k;x)=A_{jk}+U_{t,k}(x)$ for $t\ge2$
-and $\psi_1(y_0,k;x)=s_k+U_{1,k}(x)$ with start scores $s_k$, where
-$U_t(x)\in\R^K$ is computed by a network from the whole sentence,
-typically a bidirectional LSTM (the BiLSTM--CRF tagger), and $A$ is a
-learned $K\times K$ matrix of transition \emph{scores}, arbitrary real
-numbers and not probabilities.
+$\psi_t(j,k;x)=\theta^\top f(j,k,x,t)$, with a vector $\theta$ of weights and
+hand-designed indicator features. Examples, where $\bbone[\cdot]$ is $1$ if the
+statement is true and $0$ otherwise, and D, N, V are the tags determiner, noun
+and verb: $\bbone[j=\mathrm D]\,\bbone[k=\mathrm N]$ (a transition),
+$\bbone[k=\mathrm N]\,\bbone[x_t\text{ ends in -s}]$,
+$\bbone[k=\mathrm V]\,\bbone[x_{t-1}=\text{to}]$.
+
+The features overlap and are strongly dependent. This contradicts no assumption,
+since the distribution of $x$ is not modelled.
+
+\emph{Neural emissions}: $\psi_t(j,k;x)=A_{jk}+U_{t,k}(x)$ for $t\ge2$, and
+$\psi_1(y_0,k;x)=s_k+U_{1,k}(x)$ with learned start scores $s_k$. A network,
+typically a bidirectional LSTM (the BiLSTM--CRF tagger), computes $U_t(x)\in\R^K$
+from the whole sentence. The learned $K\times K$ matrix $A$ contains transition
+\emph{scores}, arbitrary real numbers and not probabilities.
 \end{essdef}
 
-\begin{essthm}[3]{HMMs are CRFs}{crf:prop:hmm}
-For an HMM with initial probabilities $\pi_k$, transition probabilities
-$A_{jk}$ and emission probabilities $B_k(x)$, the conditional
-distribution $p(y\mid x)$, for $p(x)>0$, is a linear-chain CRF with
-$\psi_1(y_0,k;x)=\log\pi_k+\log B_k(x_1)$ and
-$\psi_t(j,k;x)=\log A_{jk}+\log B_k(x_t)$ for $t\ge2$.
-\esswords{with these scores $\exp S(x,y)=p(x,y)$, hence $Z(x)=p(x)$.
-The converse fails, because the scores of a CRF may depend on any part of
-$x$: if $\psi_1=0$ and $\psi_2(j,k;x)=\bbone[k=1]\,\bbone[x_1=a]$, no HMM
-has the same $p(y\mid x)$ (Example~\bk{crf:ex:nothmm}). The CRF family is the larger one, and
-its training maximizes the conditional likelihood; the price is that
-training is no longer counting.}
+\begin{essthm}[2]{HMMs are CRFs}{crf:prop:hmm}
+Take an HMM with initial probabilities $\pi_k$, transition probabilities
+$A_{jk}$ and emission probabilities $B_k(x)$. For the word sequences $x$ with
+$p(x)>0$, the conditional distribution $p(y\mid x)$ of the tags is a
+linear-chain CRF, with the scores
+\[
+  \psi_1(y_0,k;x)=\log\pi_k+\log B_k(x_1),\qquad
+  \psi_t(j,k;x)=\log A_{jk}+\log B_k(x_t)\quad(t\ge2),
+\]
+where $\log0=-\infty$. Proof: the exponential of the sum of these scores is
+$p(x,y)$, hence the partition function is $\sum_yp(x,y)=p(x)$.
+
+\emph{The converse fails}, because the scores of a CRF may read any part of $x$.
+Let $T=2$ with the tags $1,2$ and the words $a,b$, $\psi_1=0$, and
+$\psi_2(j,k;x)=1$ if $k=1$ and $x_1=a$, and $0$ otherwise. The first word $a$
+speaks for the tag $1$ at the \emph{second} position. No HMM has the same
+$p(y\mid x)$ (Example~\bk{crf:ex:nothmm}).
+
+\esswords{the linear-chain CRFs form a strictly larger family than the
+conditional distributions of the HMMs. The price is that training is no longer
+counting.}
 \end{essthm}
 
 \esssection{Inference: the partition function and the best sequence}
 
 \begin{essmethod}[3]{compute $\log Z(x)$ and the best sequence}
+Input: the scores $\psi_t(j,k;x)$, $t=1,\dots,T$, of a linear-chain CRF with $K$
+tags and the start symbol $y_0$. The score of a sequence is
+$S(x,y)=\sum_t\psi_t(y_{t-1},y_t;x)$ and $Z(x)=\sum_ye^{S(x,y)}$. Write
+$\operatorname{logsumexp}_j(c_j)=\log\sum_je^{c_j}$.
+
+Let $a_t(k)$ be the logarithm of the sum of $e^{\text{score}}$ over the prefixes
+$y_{1:t}$ that end in $y_t=k$.
 \begin{steps}
-  \item Let $a_t(k)$ be the logarithm of the summed exponentiated
-        scores of the prefixes $y_{1:t}$ ending in $y_t=k$. Initialize
-        $a_1(k)=\psi_1(y_0,k;x)$.
-  \item Recurse:
+  \item Start with $a_1(k)=\psi_1(y_0,k;x)$.
+  \item For $t=2,\dots,T$ compute
         $a_t(k)=\operatorname{logsumexp}_j\bigl(a_{t-1}(j)
         +\psi_t(j,k;x)\bigr)$.
-  \item Finish: $\log Z(x)=\operatorname{logsumexp}_ka_T(k)$.
-  \item For the best sequence replace logsumexp by max and keep
-        back-pointers (Viterbi):
-        $\arg\max_yp(y\mid x)=\arg\max_yS(x,y)$, in $O(TK^2)$, without
-        computing $Z(x)$.
+  \item The result is $\log Z(x)=\operatorname{logsumexp}_ka_T(k)$.
+  \item For the best sequence, replace logsumexp by max and keep
+        back-pointers (Viterbi algorithm).
 \end{steps}
-The recursions of the HMM used only the decomposition of the score
-into neighbouring pairs, so they apply with $\exp\psi_t(j,k;x)$ in
-place of $A_{jk}B_k(x_t)$.
+The cost is $O(TK^2)$. The most probable sequence is that of the largest $S(x,y)$, so
+it does not need $Z(x)$.
+
+\esswords{the recursions of the HMM, with $e^{\psi_t(j,k;x)}$ for
+(transition)$\times$(emission).}
 \end{essmethod}
+
+\begin{essex}[2]{Label bias: why normalize globally}{crf:ex:bias}
+A model of tag sequences could also be normalized at each step,
+$p(y\mid x)=\prod_tp(y_t\mid y_{t-1},x)$. A CRF normalizes once, over the whole
+sequences. The difference appears for $T=2$ and the tags $1,2,3,4$: the first tag
+is $1$ or $2$; after $1$ only $3$ is possible, after $2$ only $4$. The first word
+does not decide between $1$ and $2$, the second word is typical for the tag $4$.
+
+\emph{Local normalization.} The first step gives $\frac12$ to $1$ and to $2$. The
+second step has no choice: $p(3\mid1,x)=p(4\mid2,x)=1$. So the sequences $(1,3)$
+and $(2,4)$ have the probability $\frac12$ each, and the second word has no
+influence.
+
+\emph{Global normalization.} With the scores $\psi_1=0$ for the tags $1$ and $2$,
+$\psi_2(1,3;x)=0$ and $\psi_2(2,4;x)=5$, the sequence $(2,4)$ has the probability
+$e^5/(1+e^5)=0.993$. The second word decides, also about the first tag.
+\end{essex}
+
+\esstikz{\noindent
+\begin{tikzpicture}[font=\small,
+  v/.style={draw, circle, minimum size=7mm, inner sep=0pt},
+  ar/.style={-{Stealth[length=1.8mm]}, thick}]
+  \node[v, dashed] (s) at (0,0) {$y_0$};
+  \node[v] (a) at (2,0.9) {$1$}; \node[v] (b) at (2,-0.9) {$2$};
+  \node[v] (c) at (4.4,0.9) {$3$}; \node[v] (d) at (4.4,-0.9) {$4$};
+  \draw[ar] (s) -- node[above left=-1pt] {$0.5$} (a);
+  \draw[ar] (s) -- node[below left=-1pt] {$0.5$} (b);
+  \draw[ar] (a) -- node[above] {$1$} (c);
+  \draw[ar] (b) -- node[above] {$1$} (d);
+  \node[anchor=west] at (4.85,0.9) {$0.5$};
+  \node[anchor=west] at (4.85,-0.9) {$0.5$};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[font=\small,
+  v/.style={draw, circle, minimum size=7mm, inner sep=0pt},
+  ar/.style={-{Stealth[length=1.8mm]}, thick, bookaccent}]
+  \node[v, dashed] (s) at (0,0) {$y_0$};
+  \node[v] (a) at (2,0.9) {$1$}; \node[v] (b) at (2,-0.9) {$2$};
+  \node[v] (c) at (4.4,0.9) {$3$}; \node[v] (d) at (4.4,-0.9) {$4$};
+  \draw[ar] (s) -- node[above left=-1pt] {$0$} (a);
+  \draw[ar] (s) -- node[below left=-1pt] {$0$} (b);
+  \draw[ar] (a) -- node[above] {$0$} (c);
+  \draw[ar] (b) -- node[above] {$5$} (d);
+  \node[anchor=west] at (4.85,0.9) {$0.007$};
+  \node[anchor=west] at (4.85,-0.9) {$0.993$};
+\end{tikzpicture}}{The two sequences of the label-bias example (book,
+Figure~\bk{crf:fig:bias}); the number at the right of each path is its
+probability. Left: local normalization, with probabilities on the arrows
+(black). Right: a CRF, with scores on the arrows (blue).}
 
 \esssection{Training: observed minus expected features}
 
 \begin{essthm}[3]{Gradient of the log-likelihood}{crf:prop:gradient}
-For a linear-chain CRF with feature weights,
-$S(x,y)=\theta^\top F(x,y)$ with the global feature vector
-$F(x,y)=\sum_tf(y_{t-1},y_t,x,t)$, and
-$\log p(y\mid x)=S(x,y)-\log Z(x)$. Then
+Take a linear-chain CRF with feature weights and finite scores: the score of the
+tag sequence $y$ of an input $x$ of length $T$ is
+\[
+  S(x,y)=\theta^\top F(x,y),\qquad F(x,y)=\sum_{t=1}^Tf(y_{t-1},y_t,x,t),
+\]
+and $\log p(y\mid x)=S(x,y)-\log Z(x)$ with $Z(x)=\sum_{y'}e^{S(x,y')}$. With
+indicator features, the \emph{global feature vector} $F(x,y)$ counts how many
+times each feature occurs in the sequence. Then
 \begin{align*}
   \nabla_\theta\log p(y\mid x)
   &=F(x,y)-\E_{y'\sim p(\cdot\mid x)}\bigl[F(x,y')\bigr]\\
   &=F(x,y)-\sum_{t=1}^T\sum_{j,k}
     p(y'_{t-1}=j,\ y'_t=k\mid x)\,f(j,k,x,t).
 \end{align*}
-The negative log-likelihood is convex in $\theta$ (in general not
-strictly: adding a constant to all transition weights changes nothing).
-\esswords{observed minus expected features. At a finite optimum (without
-regularization) the expected count of every feature under the model
-equals its count in the data: the moment matching that made softmax
-regression reproduce the bigram counts.}
+The negative log-likelihood is convex in $\theta$.
+
+\esswords{observed minus expected features. At a finite optimum of the
+likelihood of the training data, without penalty, the count of every feature in
+the data equals its expected count under the model.}
+
+\emph{Example of $F$.} With the two features ``a noun N follows a determiner D''
+and ``a noun ends in \emph{-s}'', the tagged sentence \emph{the/D dogs/N chase/V
+cats/N} has $F(x,y)=(1,2)$.
 \end{essthm}
 
-\begin{essproof}[3]{Derivative of a log-sum-exp}{crf:prop:gradient}
-$\nabla_\theta\log Z=\frac1Z\sum_{y'}e^{\theta^\top F(x,y')}F(x,y')
-=\sum_{y'}p(y'\mid x)F(x,y')$: the derivative of a log-sum-exp is the
-softmax-weighted average of the derivatives of its arguments. As
-$F(x,y')$ is a sum over $t$ of terms depending on $(y'_{t-1},y'_t)$
-only, its expectation needs only the pairwise marginals. Convexity:
-$\log Z$ is a log-sum-exp of linear functions of $\theta$, and
-$-S(x,y)$ is linear.
+\begin{essproof}[2]{Derivative of a log-sum-exp}{crf:prop:gradient}
+In a CRF with feature weights,
+$\log p(y\mid x)=\theta^\top F(x,y)-\log Z(x)$ with
+$Z(x)=\sum_{y'}e^{\theta^\top F(x,y')}$, a finite sum over the tag sequences.
+
+\emph{Gradient.} The first term has the gradient $F(x,y)$. For the second,
+\[
+  \nabla_\theta\log Z(x)
+  =\frac1{Z(x)}\sum_{y'}e^{\theta^\top F(x,y')}F(x,y')
+  =\sum_{y'}p(y'\mid x)\,F(x,y').
+\]
+\emph{Pairs are enough.} $F(x,y')$ is a sum over $t$ of terms that depend on
+the two tags $y'_{t-1},y'_t$ only. So its expectation needs only the
+probabilities of the pairs of neighbouring tags.
+
+\emph{Convexity.} The function $z\mapsto\log\sum_ie^{z_i}$ is convex, so
+$\log Z(x)$, a log-sum-exp of linear functions of $\theta$, is convex. The
+negative log-likelihood is $\log Z(x)$ minus a linear function.
 \end{essproof}
 
 \begin{essthm}[2]{Pairwise marginals by forward--backward}%
 {crf:sec:training}
-In a linear-chain CRF, let $b_t(k)$ be the logarithm of the summed
-exponentiated scores of the suffixes $y_{t+1:T}$ that follow $y_t=k$.
-Then $b_T(k)=0$,
-$b_t(k)=\operatorname{logsumexp}_l\bigl(\psi_{t+1}(k,l;x)
-+b_{t+1}(l)\bigr)$ for $t<T$, and
+A linear-chain CRF has the scores $\psi_t(j,k;x)$, $t=1,\dots,T$, and the partition
+function $Z(x)$. Let $a_t(k)$ be the logarithm of the sum of $e^{\text{score}}$
+over the prefixes $y_{1:t}$ that end in $y_t=k$, and $b_t(k)$ the same for the
+suffixes $y_{t+1:T}$ that follow $y_t=k$. Then $b_T(k)=0$ and, for $t<T$,
+\[
+  b_t(k)=\log\sum_l\exp\bigl(\psi_{t+1}(k,l;x)+b_{t+1}(l)\bigr).
+\]
+The probability of a pair of neighbouring tags is
 \[
   p(y_{t-1}=j,\ y_t=k\mid x)
   =\frac{\exp\bigl(a_{t-1}(j)+\psi_t(j,k;x)+b_t(k)\bigr)}{Z(x)},
 \]
-with the convention $a_0(y_0)=0$ for $t=1$. Each training step costs
-$O(TK^2)$ per sentence. For a neural CRF, the loss $\log Z(x)-S(x,y)$
-is computed with the forward recursion and differentiated by
-backpropagation: reverse-mode differentiation through the log-sum-exp
-recursion computes exactly these marginals (Eisner, 2016), so no
-backward recursion has to be written.
+with the convention $a_0(y_0)=0$ for $t=1$, where $j$ can only be the start
+symbol $y_0$.
+
+\esswords{prefix, step from $j$ to $k$, suffix: the exponential of the sum of
+the three scores is a product, and each part is summed separately.}
 \end{essthm}
 
-\begin{essex}[3]{Two tags, three positions}{crf:ex:small}
-Tags D and N, $T=3$, scores $\psi_t(j,k)=A_{jk}+U_{t,k}$ with start
-scores $\psi_1(y_0,k)=s_k+U_{1,k}$:
+\begin{essmethod}[2]{train a linear-chain CRF}
+Input: training pairs of an input $x$ and its tag sequence $y$. The loss of a
+pair is $-\log p(y\mid x)=\log Z(x)-S(x,y)$, with the score $S(x,y)$ and the
+partition function $Z(x)$.
+\begin{steps}
+  \item \emph{Feature weights $\theta$.} Compute the gradient, expected minus
+        observed features, from the pairwise marginals, by one forward and one
+        backward recursion: $O(TK^2)$ for a sentence of length $T$ and $K$ tags.
+  \item Add the penalty $\frac\lambda2\norm\theta^2$ with $\lambda>0$. The
+        objective becomes strictly convex. Minimize it by L-BFGS or by stochastic
+        gradient descent.
+  \item \emph{Neural scores.} Compute the loss with the forward recursion and
+        differentiate it by backpropagation: this computes exactly the
+        forward--backward marginals (Eisner, 2016), so no backward
+        recursion has to be written. The loss is convex in the scores, not in the
+        weights of the network.
+\end{steps}
+\emph{Why a penalty?} If there is one feature per pair of tags, adding a constant
+to all these weights changes no probability for sequences of a fixed length: a
+minimizer is not unique. And a transition that never occurs in the data has a
+weight that decreases for ever: there may be no minimizer.
+\end{essmethod}
+
+\begin{essex}[2]{Two tags, three positions}{crf:ex:small}
+A CRF has the tags D and N, $T=3$, and the scores $\psi_t(j,k)=A_{jk}+U_{t,k}$ for
+$t\ge2$, $\psi_1(y_0,k)=s_k+U_{1,k}$, with
 \[
   U=\begin{bmatrix}1&0\\0&1\\0.5&0.5\end{bmatrix},\qquad
-  A=\begin{bmatrix}-1&2\\0.5&0\end{bmatrix},\qquad s=(0.5,\ 0),
+  A=\begin{bmatrix}-1&2\\0.5&0\end{bmatrix},\qquad s=(0.5,\ 0).
 \]
-rows of $U$: positions; columns: D, N; $A_{jk}$: score of the
-transition from $j$ to $k$. The eight sequences DDD, DDN, DND, DNN,
-NDD, NDN, NND, NNN have scores $0,3,5.5,5,0,3,2,1.5$. Forward:
-$a_1=(1.5,0)$, $a_2=(1.1931,4.5298)$, $a_3=(5.5377,5.2630)$,
-$\log Z=6.1029$, $Z=447.15$. So $p(\mathrm{DND}\mid x)=0.547$,
-$p(\mathrm{DNN}\mid x)=0.332$, and Viterbi returns DND. For the
-observed $y=\mathrm{DNN}$ the loss is $6.1029-5=1.1029$, and
-\[
-  \nabla_A\bigl(-\log p(y\mid x)\bigr)
-  =\underbrace{\begin{bmatrix}0.0516&0.9690\\0.6109&0.3685
-  \end{bmatrix}}_{\text{expected counts}}
-  -\underbrace{\begin{bmatrix}0&1\\0&1\end{bmatrix}}_{\text{observed}}
-  =\begin{bmatrix}0.0516&-0.0310\\0.6109&-0.6315\end{bmatrix}.
-\]
-A gradient step mainly raises $A_{\mathrm{NN}}$ and lowers $A_{\mathrm{ND}}$,
-moving probability from DND to the observed DNN. The entries of the
-gradient sum to $0$: expected and observed transition counts both sum
-to $T-1=2$ (\exr{crf:exr:2}).
+The rows of $U$ are the positions and its columns the tags D, N; $A_{jk}$ is the
+score of the transition from $j$ to $k$.
+
+\emph{Scores.} For instance
+$S(\mathrm{DND})=(0.5+1)+(2+1)+(0.5+0.5)=5.5$. The eight sequences DDD, DDN, DND,
+DNN, NDD, NDN, NND, NNN have the scores $0,3,5.5,5,0,3,2,1.5$.
+
+\emph{Forward recursion.} In the order D, N, the logarithms of the sums over the
+prefixes are $a_1=(1.5,0)$, $a_2=(1.1931,4.5298)$, $a_3=(5.5377,5.2630)$. Hence
+$\log Z=\log(e^{5.5377}+e^{5.2630})=6.1029$ and $Z=447.15$, the sum of the eight
+numbers $e^S$.
+
+\emph{Decoding.} $p(\mathrm{DND}\mid x)=e^{5.5}/447.15=0.547$ and
+$p(\mathrm{DNN}\mid x)=0.332$; Viterbi returns DND.
 \end{essex}
 
 \esstikz{\begin{tikzpicture}
@@ -189,64 +302,99 @@ to $T-1=2$ (\exr{crf:exr:2}).
     (DDD,0.0022) (DDN,0.0449) (DND,0.5472) (DNN,0.3319)
     (NDD,0.0022) (NDN,0.0449) (NND,0.0165) (NNN,0.0100)};
 \end{axis}
-\end{tikzpicture}}{The CRF distribution over the eight tag sequences
-of Example~\bk{crf:ex:small}, $e^{S}/Z$ with the scores
-$0,3,5.5,5,0,3,2,1.5$ and $Z=447.15$. The most probable sequence is
-DND; the observed DNN comes second.}
+\end{tikzpicture}}{The distribution of a CRF over the eight sequences of three
+tags D or N (book, Example~\bk{crf:ex:small}): $p(y\mid x)=e^{S}/Z$ with the
+scores $S=0,3,5.5,5,0,3,2,1.5$ and $Z=447.15$. The most probable sequence is
+DND, the second one DNN.}
+
+\begin{essex}[2]{Expected minus observed transitions}{crf:ex:small}
+A CRF with the tags D and N gives to the sequences DDD, DDN, DND, DNN, NDD, NDN, NND,
+NNN the scores $0,3,5.5,5,0,3,2,1.5$. These scores contain the transition scores
+$A=\begin{bsmallmatrix}-1&2\\0.5&0\end{bsmallmatrix}$ (row: from, column: to, in
+the order D, N).
+
+Let the observed sequence be DNN, of score $5$. The sum of the eight exponentials is
+$Z=447.15$, with $\log Z=6.1029$, so the loss is $6.1029-5=1.1029$.
+
+The expected number of transitions from D to N is the sum over the sequences of
+their probability times their number of such transitions, here $0.969$. The
+gradient of the loss with respect to $A$ is
+\[
+  \nabla_A\bigl(-\log p(y\mid x)\bigr)
+  =\underbrace{\begin{bmatrix}0.0516&0.9690\\0.6109&0.3685
+  \end{bmatrix}}_{\text{expected counts}}
+  -\underbrace{\begin{bmatrix}0&1\\0&1\end{bmatrix}}_{\text{observed counts}}
+  =\begin{bmatrix}0.0516&-0.0310\\0.6109&-0.6315\end{bmatrix}.
+\]
+A gradient step mainly raises $A_{\mathrm{NN}}$ and lowers $A_{\mathrm{ND}}$. With
+the step $1$ on $A$ alone, $p(\mathrm{DNN}\mid x)$ increases from $0.332$ to
+$0.599$.
+
+The entries of the gradient sum to $0$, because the expected and the observed
+numbers of transitions both sum to $T-1=2$.
+\end{essex}
 
 \esssection{HMM or CRF?}
 
-\begin{essthm}[2]{Comparison}{crf:sec:comparison}
+\begin{essthm}[2]{Comparison of the two models of a tag sequence}{crf:sec:comparison}
+Tags $y=(y_1,\dots,y_T)$, words $x=(x_1,\dots,x_T)$.
 \begin{center}\small
-\begin{tabular}{p{0.2\linewidth}p{0.33\linewidth}p{0.36\linewidth}}
- & \textbf{HMM} & \textbf{linear-chain CRF}\\\hline
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.19\linewidth}%
+>{\raggedright\arraybackslash}p{0.33\linewidth}%
+>{\raggedright\arraybackslash}p{0.36\linewidth}}
+\toprule
+ & \textbf{HMM} & \textbf{linear-chain CRF}\\
+\midrule
 models & $p(x,y)$ (generative) & $p(y\mid x)$ (discriminative)\\
-input features & one word per tag, through $B_k(x_t)$ & any features
-of the whole input\\
+input features & one word per tag, through the emission probability of $x_t$ &
+any features of the whole input\\
 supervised training & counting, closed form & convex optimization,
 forward--backward at each step\\
 unlabelled data & Baum--Welch (EM) & not directly usable\\
-decoding & Viterbi & Viterbi
+decoding & Viterbi & Viterbi\\
+\bottomrule
 \end{tabular}
 \end{center}
-With little data the generative HMM can be competitive; with enough
-data and informative features, the CRF is usually more accurate.
+With little data the generative HMM can be competitive. With enough data and
+informative features, the CRF is usually more accurate.
 \end{essthm}
 
 \begin{esspitfall}
 \begin{tight}
-  \item \emph{Global versus local normalization.} Normalizing at every
-        step, $p(y\mid x)=\prod_tp(y_t\mid y_{t-1},x)$ (a
-        maximum-entropy Markov model), causes \emph{label bias}: each
-        step must distribute exactly one unit of probability among the
-        successors of $y_{t-1}$, so a tag with a single possible
-        successor gives it probability $1$ whatever the current word
-        says; and if each factor reads only the words up to its position,
-        later evidence cannot change the probability of an early choice.
-  \item The matrix $A$ of a neural CRF holds scores, not
-        probabilities; adding a constant to all its entries changes
-        nothing for sequences of a fixed length.
-  \item A bidirectional LSTM with independent softmaxes sees the whole
-        sentence but predicts each tag without looking at the other
-        predicted tags; the output can be inconsistent (in BIO tagging,
-        \texttt{I-PER} directly after \texttt{O}). The CRF layer adds
-        scores for pairs of neighbouring \emph{tags} and decodes
-        jointly (\exr{crf:exr:5}).
-  \item Decoding does not need $Z(x)$; training does.
+  \item \emph{Global versus local normalization.} A model normalized at every
+        step, $p(y\mid x)=\prod_tp(y_t\mid y_{t-1},x)$ (a maximum-entropy Markov
+        model), suffers from \emph{label bias}. A tag with a single possible
+        successor gives it the probability $1$ whatever the current word says.
+
+        And if the factors read only the words up to their position, later
+        words cannot change the probability of an early choice.
+  \item \emph{Scores are not probabilities.} In a CRF with the transition scores
+        $A_{jk}$, adding a constant to all the entries of $A$ changes no
+        probability for sequences of a fixed length (\exr{crf:exr:2}).
+  \item \emph{A bidirectional LSTM with independent softmaxes} sees the whole
+        sentence, but it predicts each tag without looking at the other
+        predicted tags. The output can be inconsistent, for example
+        \texttt{I-PER} (next word of a person's name) directly after
+        \texttt{O} (outside a name). A CRF layer adds
+        scores for pairs of neighbouring \emph{tags} and chooses the
+        sequence jointly (\exr{crf:exr:5}).
+  \item Decoding does not need the partition function $Z(x)$; training does.
 \end{tight}
 \end{esspitfall}
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{crf:exr:1}: the eight scores of the example and
-        $\sum e^S=447.15$ by enumeration.
-  \item \exr{crf:exr:2}: invariance under a constant shift of $A$, and
-        the gradient entries summing to zero.
+  \item \exr{crf:exr:1}: for two tags and three positions, the eight scores and
+        $\sum_ye^{S(x,y)}=447.15$ by enumeration.
+  \item \exr{crf:exr:2}: adding $c$ to every transition score adds $(T-1)c$ to
+        every score and changes no probability; so the entries of the
+        gradient with respect to $A$ sum to $0$.
   \item \exr{crf:exr:3}: for $T=1$ the CRF is multinomial logistic
-        regression, with gradient $p-y$.
-  \item \exr{crf:exr:4}: proof of the pairwise-marginal formula
-        (prefix sum times factor times suffix sum).
-  \item \exr{crf:exr:5}: what a CRF layer adds on top of a
-        bidirectional LSTM.
+        regression with the logits $\psi_1(y_0,k;x)$, and the gradient of its
+        loss is ``predicted minus observed''.
+  \item \exr{crf:exr:4}: proof of the formula for the pairwise marginals
+        (the score is cut into prefix, step and suffix).
+  \item \exr{crf:exr:5}: a CRF layer on top of a bidirectional LSTM adds scores
+        between neighbouring tags and a joint choice of the sequence.
 \end{tight}
 \end{essexercises}
