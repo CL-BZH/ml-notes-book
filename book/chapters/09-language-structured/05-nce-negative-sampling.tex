@@ -35,7 +35,8 @@ instance the unigram distribution of words.
 \section{Noise-contrastive estimation}\label{nce-negative-sampling:sec:nce}
 
 Generate labelled data: each observed context word is a positive example ($D = 1$), and with it $k$
-words drawn from $P_n$ are negative examples ($D = 0$). In this mixture, a word $c$ comes from the data with
+words drawn independently from $P_n$ are negative examples ($D = 0$). The same word can occur with both labels, so the label
+is random given the word. In this mixture, a word $c$ comes from the data with
 probability
 \[
   \Prob(D = 1\mid c) = \frac{P_d(c)}{P_d(c) + kP_n(c)} = \sigma\Bigl(\log\frac{P_d(c)}{kP_n(c)}\Bigr),
@@ -83,10 +84,21 @@ probability to every word that the data can produce.
 
 The subtraction of $\log(kP_n(c))$ is what makes this work: the classifier only has to learn how much
 more likely $c$ is under the data than under the noise, and the noise term supplies the rest.
-With a parametric model, Gutmann and Hyvärinen prove that the estimator is
-consistent, the normalizer being treated as an extra parameter; for language models,
+With a parametric model that contains the true distribution, and under regularity conditions, Gutmann and Hyvärinen prove that the estimator is
+consistent, the logarithm of the normalizer being treated as an extra parameter. A language model has one normalizer per context;
 Mnih and Teh (\emph{A Fast and Simple Algorithm for Training Neural Probabilistic Language
-Models}, 2012) found that fixing it to $1$ works, the model becoming self-normalized.
+Models}, 2012) found that fixing all of them to $1$ does not harm the results: the scores are used as they are, and the objective itself pushes
+them towards normalized log-probabilities.
+
+\paragraph{The role of $k$.} Suppose that the scores depend on parameters $\theta$. With $\frac{d}{d\Delta}\log\sigma(\Delta) = 1 - \sigma(\Delta)$ and
+$\frac{d}{d\Delta}\log\sigma(-\Delta) = -\sigma(\Delta)$,
+\[
+  \nabla_\theta J_{\mathrm{NCE}} = \sum_c\Bigl[P_d(c)\bigl(1 - \sigma(\Delta(c))\bigr) - kP_n(c)\,\sigma(\Delta(c))\Bigr]\nabla_\theta s(c),\qquad
+  \sigma(\Delta(c)) = \frac{e^{s(c)}}{e^{s(c)} + kP_n(c)} .
+\]
+As $k\to\infty$, $\sigma(\Delta(c))\to0$ and $kP_n(c)\,\sigma(\Delta(c))\to e^{s(c)}$, so the gradient tends to
+$\sum_c\bigl(P_d(c) - e^{s(c)}\bigr)\nabla_\theta s(c)$. For normalized scores ($\sum_ce^{s(c)} = 1$) this is the gradient of the expected
+log-likelihood of the softmax model: NCE approaches maximum likelihood as $k$ grows (Mnih and Teh, 2012).
 
 \section{Negative sampling}\label{nce-negative-sampling:sec:ns}
 
@@ -131,14 +143,15 @@ $P_d(c\mid w)/P(c) = P(w, c)/(P(w)P(c))$.
 
 This is the result of Levy and Goldberg (\emph{Neural Word Embedding as Implicit Matrix
 Factorization}, 2014): skip-gram with negative sampling factorizes, through the dot products
-$u_c^\top v_w$, the matrix of shifted PMI values, to the extent that the dimension $d$ allows. Two
+$u_c^\top v_w$, the matrix of shifted PMI values, to the extent that the dimension $d$ allows (a matrix of dot products of vectors of $\R^d$ has rank at
+most $d$). A pair that is never observed, $P(w, c) = 0$, has $\operatorname{PMI}(w, c) = -\infty$, and its score has no finite optimum. Two
 consequences follow.
 \begin{itemize}
   \item Negative sampling does not learn conditional probabilities: $\exp(u_c^\top v_w)$ is not $p(c\mid w)$, and it is
         not normalized. NCE and negative sampling coincide only when $kP_n(c) = 1$ for every word, that is
         for the uniform noise with $k = V$, which removes the computational advantage.
-  \item Increasing $k$ makes the sample average of the negative terms a better estimate of
-        $k\,\E_{P_n}[\cdot]$, but it does not turn negative sampling into maximum likelihood: the optimum stays
+  \item Increasing $k$ makes the average of the $k$ negative terms a better estimate of the
+        expectation under $P_n$, but, unlike NCE, it does not turn negative sampling into maximum likelihood: the optimum stays
         a shifted PMI, and the shift grows with $k$.
 \end{itemize}
 For embeddings this does not matter: PMI is a sensible measure of association, and words with
@@ -153,9 +166,10 @@ $\frac{d}{ds}\bigl(-\log\sigma(-s)\bigr) = \sigma(s)$:
   \nabla_{v_w}\ell &= \bigl(\sigma(s_+) - 1\bigr)u_c + \sum_{i=1}^k\sigma(s_i)\,u_{c_i},\\
   \nabla_{u_c}\ell &= \bigl(\sigma(s_+) - 1\bigr)v_w,\qquad\nabla_{u_{c_i}}\ell = \sigma(s_i)\,v_w,
 \end{align*}
-and gradient descent sets $v\leftarrow v - \eta\nabla_v\ell$ for the $k + 2$ vectors involved; all the other vectors are
-untouched. Read as updates: $v_w$ moves towards $u_c$ by $\eta(1 - \sigma(s_+))$, a large step when the observed pair is
-judged unlikely, and away from each $u_{c_i}$ by $\eta\sigma(s_i)$, a large step when a noise word is judged likely
+and gradient descent sets $v\leftarrow v - \eta\nabla_v\ell$ for the $k + 2$ vectors involved (if a word occurs several times among
+$c, c_1,\dots,c_k$, its gradients are added); all the other vectors are
+untouched. Read as updates: $v_w$ receives $+\eta(1 - \sigma(s_+))\,u_c$, a large step when the observed pair is
+judged unlikely, and $-\eta\sigma(s_i)\,u_{c_i}$ for each negative, a large step when a noise word is judged likely
 (a ``false positive''). Each is the gradient $\hat y - y$ of a logistic regression, scaled by the other
 vector.
 
@@ -190,8 +204,8 @@ rare word becomes $10^3$. For four words with counts $1000$, $100$, $10$, $1$, t
 0.090, 0.009, 0.0009)$ become $(0.823, 0.146, 0.026, 0.0046)$: the rarest word
 is drawn about five times more
 often, the next one about three times, the most frequent one a little less. With
-$\alpha = 1$, almost all negatives would be function
-words, and the vectors of rare words would rarely be pushed away from anything. By
+$\alpha = 1$, a few very frequent words would supply a large share of the negatives,
+and the output vectors of rare words would seldom be drawn. By
 \cref{nce-negative-sampling:prop:ns}, the choice of $P_n$ also changes what is learned: with $P_n\propto\operatorname{count}^{3/4}$
 the optimum is a PMI computed with a smoothed context distribution, which reduces the
 large PMI values of rare contexts (Levy, Goldberg and Dagan, \emph{Improving
@@ -211,11 +225,12 @@ and the negatives gives the InfoNCE loss of contrastive representation learning
 \begin{chaptersummary}
 \begin{itemize}
   \item NCE classifies observed context words against $k$ noise words with the logit $s(c) - \log(kP_n(c))$; its
-        optimum is $s(c) = \log P_d(c)$, a normalized log-probability obtained without computing the normalizer.
+        optimum is $s(c) = \log P_d(c)$, a normalized log-probability obtained without computing the normalizer, and its gradient tends to
+        that of maximum likelihood as $k\to\infty$ (for normalized scores).
   \item Negative sampling drops the correction; its optimum is $u_c^\top v_w = \log\frac{P_d(c\mid w)}{kP_n(c)}$, which is $\operatorname{PMI}(w, c) - \log k$ for unigram noise. It
         learns associations, not probabilities, whatever $k$.
   \item Gradients of the loss: $(\sigma(s_+) - 1)$ for the positive and $\sigma(s_i)$ for each negative, times the other vector;
-        only $k + 2$ vectors are updated.
+        at most $k + 2$ vectors are updated.
   \item The noise distribution $\propto\operatorname{count}^{3/4}$ draws rare words more often than the unigram distribution.
 \end{itemize}
 \end{chaptersummary}
