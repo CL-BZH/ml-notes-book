@@ -12,17 +12,23 @@ shape of its parameter.}
 \esssection{The model}
 
 \begin{essdef}[3]{Neural bigram model}{bigram-neural:sec:model}
-The input is the one-hot code $x=e_i\in\R^V$ of the previous word. With
-$W_1\in\R^{V\times D}$, $b_1\in\R^D$, $W_2\in\R^{D\times V}$ and
-$b_2\in\R^V$,
+The vocabulary is $\{1,\dots,V\}$. The input is the one-hot code
+$x=e_i\in\R^V$ of the previous word $i$. With $W_1\in\R^{V\times D}$,
+$b_1\in\R^D$, $W_2\in\R^{D\times V}$ and $b_2\in\R^V$, the model computes
 \[
   a=W_1^\top x+b_1,\qquad h=\tanh(a),\qquad z=W_2^\top h+b_2,\qquad
-  p=\softmax(z),
+  p=\softmax(z).
 \]
-and the loss of the bigram $(i,j)$ is $\ell=-\log p_j$ (the weights
-multiply their input transposed, as in \texttt{x @ W} where \texttt{x}
-is a row). The model has $VD+D+DV+V$ parameters, against $V^2$
-for the table model: for $V=10^4$ and $D=100$, about $2\times10^6$
+The hidden vector $h$ has $D$ coordinates, the vector $z$ of the logits has
+$V$, and $\tanh$ is applied to each coordinate. The number $p_j$ is the
+probability that the next word is $j$, and the loss of the bigram $(i,j)$ is
+$\ell=-\log p_j$.
+
+The weights multiply their input transposed, as in the code \texttt{x @ W},
+where \texttt{x} is a row.
+
+\emph{Parameters.} There are $VD+D+DV+V$ of them, against $V^2$ for a table
+with one row of logits per word. For $V=10^4$ and $D=100$: $2\,010\,100$
 instead of $10^8$.
 \end{essdef}
 
@@ -50,149 +56,258 @@ $W_1$; the second must predict the next word from the $D$ numbers of
 $h$.}
 
 \begin{essthm}[3]{The first layer is a lookup}{bigram-neural:sec:model}
-In the neural bigram model, $W_1^\top e_i$ is row $i$ of $W_1$,
-transposed: $a=(W_1)_{i\cdot}^\top+b_1$. The first layer stores one
-vector of $D$ numbers per word, the \emph{embedding} of the word, and
-the one-hot product only retrieves it. This is \texttt{nn.Embedding(V,
-D)} in PyTorch, which stores the $V\times D$ matrix and indexes it. The
-bias $b_1$ is redundant with a one-hot input
-($W_1+\mathbf 1b_1^\top$ absorbs it, $\mathbf 1$ being the vector of
-ones). The bias $b_2$ is not: it adds the same vector to the logits of
-every context.
+The first layer of the neural bigram model is $a=W_1^\top x+b_1$, with
+$W_1\in\R^{V\times D}$, $b_1\in\R^D$ and the one-hot code $x=e_i\in\R^V$ of the
+previous word. The product $W_1^\top e_i$ is the row $i$ of $W_1$, transposed:
+\[
+  a=(W_1)_{i\cdot}^\top+b_1 .
+\]
+So the layer stores one vector of $D$ numbers per word, the
+\emph{embedding} of the word, and the one-hot product only retrieves it. This
+is \texttt{nn.Embedding(V, D)} in PyTorch, which stores the matrix and reads
+the row.
+
+The bias $b_1$ is redundant: the matrix $W_1+\mathbf 1b_1^\top$, where
+$\mathbf 1\in\R^V$ is the vector whose entries are all $1$, gives the same $a$
+without bias.
+
+The bias $b_2$ of the second layer, $z=W_2^\top\tanh(a)+b_2$, is not
+redundant: it adds the same vector to the logits of every previous word.
 \end{essthm}
 
 \esssection{The backward pass}
 
-\begin{essmethod}[3]{backpropagate through the neural bigram model}
+\begin{essmethod}[2]{backpropagate through the neural bigram model}
+The model is $a=W_1^\top x+b_1$, $h=\tanh(a)$, $z=W_2^\top h+b_2$,
+$p=\softmax(z)$, with $W_1\in\R^{V\times D}$ and $W_2\in\R^{D\times V}$. The
+loss of the bigram $(i,j)$ is $\ell=-\log p_j$, with $x=e_i$. A bar denotes a
+gradient of the loss: $\bar u=\nabla_u\ell$.
 \begin{steps}
   \item $\bar z=p-e_j$ (softmax and cross-entropy).
-  \item $\nabla_{W_2}\ell=h\,\bar z^\top\in\R^{D\times V}$,
+  \item $\nabla_{W_2}\ell=h\,\bar z^\top\in\R^{D\times V}$ and
         $\nabla_{b_2}\ell=\bar z$ (affine map $z=W_2^\top h+b_2$).
   \item $\bar h=W_2\,\bar z\in\R^D$ (same affine map, with respect to
         its input).
-  \item $\bar a=\bar h\odot(1-h\odot h)$ ($\tanh'=1-\tanh^2$, applied
-        once).
-  \item $\nabla_{W_1}\ell=x\,\bar a^\top\in\R^{V\times D}$,
+  \item $\bar a=\bar h\odot(1-h\odot h)$ (since $\tanh'=1-\tanh^2$; the
+        product $\odot$ is taken coordinate by coordinate).
+  \item $\nabla_{W_1}\ell=x\,\bar a^\top\in\R^{V\times D}$ and
         $\nabla_{b_1}\ell=\bar a$ (affine map $a=W_1^\top x+b_1$).
-  \item Check every gradient's shape against its parameter, and
+  \item Check the shape of each gradient against that of its parameter, and
         compare with automatic differentiation.
 \end{steps}
-With $x=e_i$, $\nabla_{W_1}\ell$ has the single non-zero row $i$, equal
-to $\bar a^\top$: one example updates only the embedding of its own
-context word, but it updates \emph{all} of $W_2$, which is shared by
-all contexts.
+Only the row $i$ of $\nabla_{W_1}\ell$ can be non-zero, and this row is
+$\bar a^\top$: one example updates only the embedding of its own previous
+word.
+
+But the example updates \emph{all} of $W_2$, which all the previous words
+share: the bigram (cat, sat) also changes the predictions after ``dog''.
 \end{essmethod}
 
 \begin{essex}[2]{One step, verified}{bigram-neural:ex:step}
-Vocabulary (cat, dog, mouse), $V=3$, $D=2$; bigram (cat, dog), so
-$x=e_1$, $j=2$;
+The model is $h=\tanh(W_1^\top x+b_1)$, $z=W_2^\top h+b_2$, $p=\softmax(z)$,
+$\ell=-\log p_j$. The vocabulary is (cat, dog, mouse), so $V=3$, and $D=2$. The
+bigram is (cat, dog), so $x=e_1$ and $j=2$. The parameters are
 \[
   W_1=\begin{bmatrix}0.1&0.2\\0.3&0.4\\0.5&0.6\end{bmatrix},\quad
   b_1=(0.1,\,0.2),\quad
   W_2=\begin{bmatrix}0.7&0.8&0.9\\1.0&1.1&1.2\end{bmatrix},\quad
   b_2=(0.3,\,0.4,\,0.5).
 \]
-\emph{Forward}: $a=(0.2,0.4)$, $h=(0.1974,0.3799)$,
-$z=(0.8181,0.9758,1.1336)$, $p=(0.2823,0.3306,0.3871)$,
-$\ell=-\log0.3306=1.1069$. \emph{Backward}:
-$\bar z=(0.2823,-0.6694,0.3871)$,
+\emph{Forward.} The row ``cat'' of $W_1$ plus $b_1$ gives $(0.2,0.4)$, then
+$h=(0.1974,0.3799)$, $z=(0.8181,0.9758,1.1336)$,
+$p=(0.2823,0.3306,0.3871)$ and $\ell=-\log0.3306=1.1069$.
+
+\emph{Backward.} $\bar z=p-e_2=(0.2823,-0.6694,0.3871)$ and
 \[
-  \nabla_{W_2}\ell=\begin{bmatrix}0.0557&-0.1321&0.0764\\
+  \nabla_{W_2}\ell=h\bar z^\top=\begin{bmatrix}0.0557&-0.1321&0.0764\\
   0.1073&-0.2543&0.1471\end{bmatrix},\qquad
-  \bar h=W_2\bar z=(0.0105,0.0105),\qquad
-  \bar a=(0.0101,0.0090),
+  \bar h=W_2\bar z=(0.0105,0.0105).
 \]
-and the only non-zero row of $\nabla_{W_1}\ell$, that of ``cat'', is
-$\begin{bmatrix}0.0101&0.0090\end{bmatrix}$. With $\eta=0.1$ the
-entries of the column of ``dog'' in $W_2$ grow and those of the two others
-shrink. The hidden gradient
-is small because the three columns of $W_2$ are nearly equal and the
-entries of $\bar z$ sum to $0$: at this
-point almost all the learning happens in the output layer.
+With $1-h\odot h=(0.9610,0.8556)$, $\bar a=(0.0101,0.0090)$. The only
+non-zero row of $\nabla_{W_1}\ell$, that of ``cat'', is
+$\begin{bmatrix}0.0101&0.0090\end{bmatrix}$.
+
+\emph{Update.} After one step with $\eta=0.1$ on all the parameters,
+$p_2=0.3576$ and the loss is $1.0283$. In $W_2$ the column of ``dog'' has
+grown and the two others have shrunk.
+
+\emph{Why is $\bar h$ small?} The entries of $\bar z$ sum to $0$ and each row
+of $W_2$ is nearly constant, so the terms of $W_2\bar z$ nearly cancel. Almost
+all the learning happens in the output layer at this point.
 \end{essex}
 
 \esssection{What the bottleneck does}
 
-\begin{essthm}[3]{Rank constraint}{bigram-neural:prop:rank}
-Let $H=\tanh(W_1+\mathbf 1b_1^\top)\in\R^{V\times D}$, whose row $i$
-contains the entries of the hidden vector of the word $i$. The matrix of logits
-of all contexts, row $i$ for the previous word $i$, is
+\begin{essthm}[3]{What the hidden layer allows}{bigram-neural:prop:rank}
+In the neural bigram model the logits after the word $i$ are
+$W_2^\top h+b_2$ with $h=\tanh\bigl((W_1)_{i\cdot}^\top+b_1\bigr)\in\R^D$. Let
+$H\in\R^{V\times D}$ be the matrix whose row $i$ contains the entries of this
+hidden vector, and $\mathbf 1\in\R^V$ the vector whose entries are all $1$. The
+matrix of the logits of all contexts, one row per previous word, is
 \[
-  Z=HW_2+\mathbf 1b_2^\top,\qquad\rank Z\le D+1.
+  Z=HW_2+\mathbf 1b_2^\top\in\R^{V\times V}.
 \]
-The table model allows any $V\times V$ matrix of logits; every matrix of
-logits of the neural model has rank at most $D+1$. For $D\ge V-1$ this
-excludes nothing: every table of conditional probabilities without zeros
-is given by some parameters.
-\esswords{the constraint \emph{forces sharing}: words with close hidden
-vectors get close predictions, and two words whose
-conditional distributions are similar are fitted together by giving
-them close hidden vectors; the model then predicts similar
-continuations for them, including ones observed after one and never
-after the other. But it \emph{needs data to act}: if $D$ is large
-enough to fit the empirical table, the model can approach the counts,
-zeros included.}
+\begin{tight}
+  \item Always, $\rank Z\le D+1$.
+  \item If $V\ge2$ and $D\ge V-1$, the hidden layer excludes nothing: for
+        every table of conditional probabilities $p(j\mid i)>0$ some
+        parameters give exactly this table.
+\end{tight}
+\esswords{a table with one free row of logits per word allows every
+$V\times V$ matrix. For $D\ll V$ the hidden layer allows few of them, and
+this \emph{forces the words to share}: words with close hidden vectors get
+close predictions.}
+
+If two words have similar empirical distributions, close hidden vectors fit
+both. The model then predicts similar continuations after the two words,
+including some that were observed after one and never after the other.
+
+The constraint \emph{needs data to act}: if $D$ is large enough to fit the
+empirical table, the model can approach the counts, zeros included.
 \end{essthm}
 
-\begin{essproof}[1]{Rank of a product and of a sum}%
+\begin{essproof}[1]{Rank, then a factorization}%
 {bigram-neural:prop:rank}
-$H$ has $D$ columns, so $HW_2$ has rank at most
-$D$; $\mathbf 1b_2^\top$ has rank at most $1$; the rank of a sum is at
-most the sum of the ranks (\exr{bigram-neural:exr:3}).
+The logits of all contexts are the rows of $Z=HW_2+\mathbf 1b_2^\top$, where
+$H\in\R^{V\times D}$ has the entries of $\tanh(W_1+\mathbf 1b_1^\top)$.
+
+\emph{Rank at most $D+1$.} $H$ has $D$ columns, so $\rank(HW_2)\le D$. The
+matrix $\mathbf 1b_2^\top$ has rank at most $1$. The rank of a sum is at most
+the sum of the ranks.
+
+\emph{Every positive table for $D=V-1$.} Let $Z$ have the entries
+$\log p(j\mid i)$: its softmax, row by row, gives the table.
+\begin{steps}
+  \item Subtract from each row its last entry. The softmax does not change,
+        and the last column becomes $0$.
+  \item Let $b_2$ have the entries of the first row, and subtract $b_2^\top$
+        from every row. There remains a matrix
+        $Z'=\begin{bmatrix}A&0\end{bmatrix}$, where $A$ has $V-1$ columns, and
+        $Z'+\mathbf 1b_2^\top$ gives the table.
+  \item Choose $c>0$ larger than the absolute value of every entry of $A$ and
+        write $Z'=\bigl(\frac1cA\bigr)\bigl(c\begin{bmatrix}I_{V-1}&0
+        \end{bmatrix}\bigr)$. The entries of $H=\frac1cA$ are in $(-1,1)$, so
+        they are values of $\tanh$ at the entries of some matrix $W_1$. Take
+        $b_1=0$ and $W_2=c\begin{bmatrix}I_{V-1}&0\end{bmatrix}$.
+\end{steps}
+If $D>V-1$, add columns of zeros to $W_1$ and rows of zeros to $W_2$.
 \end{essproof}
 
-\begin{essex}[2]{The four-sentence corpus with $D=2$}%
-{bigram-neural:ex:corpus}
-Train \texttt{nn.Embedding(8, 2)}, $\tanh$, \texttt{nn.Linear(2, 8)}
-on the sentences \emph{the cat sat}, \emph{the dog sat}, \emph{the cat
-ran}, \emph{a cat sat} (Adam, learning rate $0.05$, $3\,000$ steps,
-five seeds). In every run the training perplexity is $1.462$, almost the $1.461$ of
-the count model: the empirical table is simple enough for logits of
-rank at most $3$.
-The sharing is visible: ``sat'' and ``ran'', both always followed by
-$\langle/s\rangle$, end with almost the same $h$ (for instance
-$(0.99,0.98)$ and $(0.99,0.99)$). But the held-out sentence \emph{a dog
-ran} still has perplexity between $40$ and $54$, with
-$p(\text{dog}\mid\text{a})\approx0.001$: four sentences do not contain
-enough evidence that ``a'' behaves like ``the'', and the fit does not
-require close hidden vectors for the two words.
+\begin{essex}[2]{Three words, one hidden unit}{bigram-neural:ex:line}
+Let $V=3$. Subtracting $z_3$ from the three logits does not change the
+softmax. So the distribution after a word is described by one point of the
+plane, $(z_1-z_3,\ z_2-z_3)$, and a bigram model by three points, one per
+previous word.
+
+\emph{A table with one free row of logits per word:} the three points are
+arbitrary. With the logits $(2,0,0)$, $(0,2,0)$, $(0,0,2)$ each word is
+followed by itself with the probability $e^2/(e^2+2)=0.787$. The points
+$(2,0)$, $(0,2)$, $(-2,-2)$ are the vertices of a triangle.
+
+\emph{The neural model with $D=1$:} the hidden vector of the word $i$ is one
+number $h_i\in(-1,1)$, and the logits are $h_iw+b_2$ with one vector
+$w\in\R^3$ for all the words. So the three points are on one line, and the
+table above is impossible.
+
+With $w=(-3,3,0)$, $b_2=0$ and $h=0.9,-0.9,0$, for example, the word $1$ is
+followed by $2$ with the probability $0.933$, the word $2$ by $1$ with the same
+probability, and the word $3$ by each word with the probability $\frac13$.
+
+With $D=2=V-1$ there is no constraint any more.
 \end{essex}
 
-\begin{essthm}[2]{Cost}{bigram-neural:sec:bottleneck}
-In the neural bigram model each example costs $O(D)$ for the lookup but
-$O(DV)$ for the logits and the softmax: the output layer dominates as
-soon as the vocabulary is large. For $V=50\,000$ and $D=300$: about
-$3\times10^7$ parameters, a lookup of $300$ numbers, and
-$DV=1.5\times10^7$ multiply-adds for the output layer
-(\exr{bigram-neural:exr:4}). Hierarchical softmax and negative sampling
-avoid computing the $V$ logits.
+\esstikz{\noindent
+\begin{tikzpicture}[scale=0.66, font=\scriptsize]
+  \draw[->, gray] (-3.3,0) -- (3.5,0) node[below, black] {$z_1-z_3$};
+  \draw[->, gray] (0,-3.1) -- (0,3.3) node[right, black] {$z_2-z_3$};
+  \draw[dashed, bookaccent] (2,0) -- (0,2) -- (-2,-2) -- cycle;
+  \foreach \p in {(2,0),(0,2),(-2,-2)} \fill[bookaccent] \p circle (2.2pt);
+  \node[anchor=south west] at (2,0.05) {$i=1$};
+  \node[anchor=south east] at (-0.05,2) {$i=2$};
+  \node[anchor=east] at (-2.1,-2) {$i=3$};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[scale=0.66, font=\scriptsize]
+  \draw[->, gray] (-3.3,0) -- (3.5,0) node[below, black] {$z_1-z_3$};
+  \draw[->, gray] (0,-3.1) -- (0,3.3) node[right, black] {$z_2-z_3$};
+  \draw[bookexample, thick] (-3,3) -- (3,-3);
+  \foreach \p in {(-2.7,2.7),(2.7,-2.7),(0,0)}
+    \fill[bookexample] \p circle (2.2pt);
+  \node[anchor=east] at (-2.85,2.55) {$i=1$};
+  \node[anchor=east] at (2.55,-2.8) {$i=2$};
+  \node[anchor=south west] at (0.05,0.05) {$i=3$};
+\end{tikzpicture}}{Two bigram models for $V=3$, one point per previous word $i$ (book,
+Figure~\bk{bigram-neural:fig:line}). Left (blue): three points that are not on
+a line, impossible with $D=1$. Right (orange): with $D=1$ the points are on a
+line.}
+
+\begin{essex}[1]{The four-sentence corpus with $D=2$}%
+{bigram-neural:ex:corpus}
+The model \texttt{nn.Embedding(8, 2)}, $\tanh$, \texttt{nn.Linear(2, 8)} is
+trained on the sentences \emph{the cat sat}, \emph{the dog sat}, \emph{the cat
+ran}, \emph{a cat sat} (Adam, learning rate $0.05$, $3\,000$ steps, five
+seeds).
+
+\emph{The fit.} In every run the training perplexity is $1.462$, almost the
+$1.461$ of the count model: the empirical table is simple enough for logits
+of rank at most $D+1=3$.
+
+\emph{The sharing.} ``sat'' and ``ran'', both always followed by
+$\langle/s\rangle$, end with almost the same hidden vector, for instance
+$(0.99,0.98)$ and $(0.99,0.99)$.
+
+\emph{The limit.} The held-out sentence \emph{a dog ran} still has a
+perplexity between $40$ and $54$, with
+$p(\text{dog}\mid\text{a})\approx0.001$. Four sentences do not contain enough
+evidence that ``a'' behaves like ``the'', and the fit does not require close
+hidden vectors for these two words.
+\end{essex}
+
+\begin{essthm}[2]{Cost: the output layer dominates}{bigram-neural:sec:bottleneck}
+In a neural bigram model with $V$ words and $D$ hidden units, each example
+costs $O(D)$ for the lookup of the embedding and $O(DV)$ for the logits and
+the softmax.
+
+For $V=50\,000$ and $D=300$ (\exr{bigram-neural:exr:4}): $30\,050\,300$
+parameters, a lookup that copies $300$ numbers, and $DV=15\,000\,000$
+multiply-adds for the output layer.
+
+Hierarchical softmax and negative sampling avoid the computation of the $V$
+logits.
 \end{essthm}
 
 \begin{esspitfall}
 \begin{tight}
-  \item \emph{Shape error}: writing $\nabla_{W_2}\ell=\bar z\,h^\top$
-        ($V\times D$) for a matrix $W_2$ of shape $D\times V$. Because
-        the layers use $W^\top$, the outer products are
+  \item \emph{Shape error.} For $z=W_2^\top h+b_2$ with
+        $W_2\in\R^{D\times V}$, the gradient is
+        $\nabla_{W_2}\ell=h\,\bar z^\top$ ($D\times V$), where
+        $\bar z=\nabla_z\ell$, not $\bar z\,h^\top$ ($V\times D$). Because the
+        layer uses $W_2^\top$, the outer product is
         (input)$\times$(gradient at the output)$^\top$.
-  \item \emph{The factor $1-h^2$ applied twice}, once in $\bar a$ and
-        again in $\nabla_{W_1}\ell$. In the worked example the entries of the
-        row become $0.0097$ and $0.0077$ instead of $0.0101$ and $0.0090$;
-        a small step still decreases the loss,
-        which is why such bugs survive (\exr{bigram-neural:exr:2}).
-  \item A small bottleneck does not guarantee generalization: with
-        enough rank to fit the counts, the model approaches their zeros.
+  \item \emph{The factor $1-h\odot h$ applied twice}, once in $\bar a$ and
+        again in $\nabla_{W_1}\ell$. For $h=(0.1974,0.3799)$ and
+        $\bar a=(0.0101,0.0090)$ the row of $\nabla_{W_1}\ell$ becomes
+        $\begin{bmatrix}0.0097&0.0077\end{bmatrix}$ instead of
+        $\begin{bmatrix}0.0101&0.0090\end{bmatrix}$. A small step
+        still decreases the loss, so the training seems to work
+        (\exr{bigram-neural:exr:2}).
+  \item \emph{A small hidden layer does not guarantee generalization.} If $D$
+        is large enough to fit the counts, the model can approach their zeros.
 \end{tight}
 \end{esspitfall}
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{bigram-neural:exr:1}: the shapes of all gradients of the
-        worked example, and one entry recomputed.
-  \item \exr{bigram-neural:exr:2}: what a backward pass computes when
-        $\tanh'$ is applied twice.
-  \item \exr{bigram-neural:exr:3}: the rank bound, and what a model
-        with $D=1$ can represent (a table reached only as a limit).
-  \item \exr{bigram-neural:exr:4}: parameter and operation counts for
+  \item \exr{bigram-neural:exr:1}: for $V=3$, $D=2$ the gradients of $W_1$,
+        $b_1$, $W_2$, $b_2$ have the shapes $3\times2$, $2$, $2\times3$, $3$
+        of the parameters; the entry $(2,3)$ of $h\bar z^\top$ is
+        $0.3799\times0.3871=0.1471$.
+  \item \exr{bigram-neural:exr:2}: with $\tanh'$ applied twice, a backward
+        pass returns $x\bigl(\bar a\odot(1-h\odot h)\bigr)^\top$ instead of
+        $x\bar a^\top$.
+  \item \exr{bigram-neural:exr:3}: the bound $\rank Z\le D+1$; with $V=3$,
+        $D=1$ and no biases, a table with probabilities $0$ and $1$ is
+        approached as closely as desired, never reached.
+  \item \exr{bigram-neural:exr:4}: parameters and operations for
         $V=50\,000$, $D=300$.
 \end{tight}
 \end{essexercises}
