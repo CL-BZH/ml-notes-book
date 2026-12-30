@@ -27,12 +27,14 @@ simple form: observed feature counts minus expected ones. You will learn
 
 \begin{definition}[Linear-chain CRF]\label{crf:def:crf}
 Let $x$ be an input sequence of length $T$ and $y = (y_1,\dots,y_T)$ a tag sequence, $y_t\in\{1,\dots,K\}$, with a fixed start
-symbol $y_0$. Given score functions $\psi_t(j, k; x)$, the \emph{linear-chain CRF} is
+symbol $y_0$. Given score functions $\psi_t(j, k; x)$ with values in $\R\cup\{-\infty\}$ (with $e^{-\infty} = 0$), the \emph{linear-chain CRF} is, for every $x$ with $Z(x) > 0$,
 \[
   p(y\mid x) = \frac{\exp S(x, y)}{Z(x)},\qquad S(x, y) = \sum_{t=1}^T\psi_t(y_{t-1}, y_t; x),\qquad Z(x) = \sum_{y'}\exp S(x, y'),
 \]
 where the sum defining $Z(x)$, the \emph{partition function}, runs over all $K^T$ tag sequences.
 \end{definition}
+
+A score $-\infty$ forbids a transition or a tag; when all the scores are finite, $Z(x) > 0$ for every $x$.
 
 The model is softmax regression (\cref{ch:bigram-models}) over the $K^T$ sequences, with a score that
 decomposes into terms involving two neighbouring tags. Each term may depend on the
@@ -48,8 +50,8 @@ decomposes into terms involving two neighbouring tags. Each term may depend on t
         N]\,\bbone[x_t\text{ is capitalized}]$
         ($\bbone[\cdot]$ is the indicator of a statement, $1$ if it is true
         and $0$ otherwise). The features overlap and are strongly
-        dependent, which is harmless for a conditional model.
-  \item \emph{Neural emissions}: $\psi_t(j, k; x) = A_{jk} + U_{t,k}(x)$, where $U_t(x)\in\R^K$ is computed by a network from the whole
+        dependent, which contradicts no assumption, since the distribution of $x$ is not modelled.
+  \item \emph{Neural emissions}: $\psi_t(j, k; x) = A_{jk} + U_{t,k}(x)$ for $t\geq2$ and $\psi_1(y_0, k; x) = s_k + U_{1,k}(x)$ with learned start scores $s_k$, where $U_t(x)\in\R^K$ is computed by a network from the whole
         sentence, typically a bidirectional LSTM (\cref{sequence-models:sec:bidirectional}), and $A$ is a learned
         $K\times K$ matrix of transition \emph{scores}: unlike the transition
         matrix of an HMM (\cref{hmm-viterbi:def:hmm}), its entries are
@@ -80,8 +82,9 @@ neighbouring tags and may read the whole input. The input is conditioned on, not
 \end{figure}
 
 \begin{proposition}[HMMs are CRFs]\label{crf:prop:hmm}
-For an HMM (\cref{hmm-viterbi:def:hmm}), $p(y\mid x)$ is a linear-chain CRF with
-$\psi_1(y_0, k; x) = \log\pi_k + \log B_k(x_1)$ and $\psi_t(j, k; x) = \log A_{jk} + \log B_k(x_t)$ for $t\geq2$.
+For an HMM (\cref{hmm-viterbi:def:hmm}) and the word sequences $x$ with $p(x) > 0$, $p(y\mid x)$ is a linear-chain CRF with
+$\psi_1(y_0, k; x) = \log\pi_k + \log B_k(x_1)$ and $\psi_t(j, k; x) = \log A_{jk} + \log B_k(x_t)$ for $t\geq2$
+(where $\log0 = -\infty$).
 \end{proposition}
 
 \begin{proof}
@@ -89,9 +92,14 @@ With these scores, $\exp S(x, y) = p(x, y)$. Hence $Z(x) = \sum_yp(x, y) = p(x)$
 ratio $\exp S(x, y)/Z(x)$ is $p(y\mid x)$.
 \end{proof}
 
-The converse fails: a CRF's scores need not be log-probabilities, and they may depend on any
-part of $x$. The CRF family is the larger one, and training it maximizes the conditional likelihood,
-the quantity that matters for tagging (\cref{ch:generative-discriminative}). The price is that its
+The converse fails, because the scores of a CRF may depend on any
+part of $x$. Take $T = 2$, two tags $1, 2$, two words $a, b$, $\psi_1 = 0$, and $\psi_2(j, k; x) = 1$ if $k = 1$ and $x_1 = a$, $0$ otherwise. Given $x$, the
+tags $y_1$ and $y_2$ are independent, and $p(y_2 = 1\mid x)$ is $e/(1 + e)$ if $x_1 = a$ and $\frac12$ if $x_1 = b$. Suppose that an HMM has these conditional
+probabilities. They are all positive, and $p(y\mid x)$ is proportional to $\pi_{y_1}B_{y_1}(x_1)\,A_{y_1y_2}\,B_{y_2}(x_2)$; so the independence of $y_1$ and $y_2$ given $x$ requires
+$A_{11}A_{22} = A_{12}A_{21}$, that is two equal rows of $A$ (each sums to $1$). Then $p(y_2 = k\mid x)$ is proportional to $A_{1k}B_k(x_2)$ and does not depend on $x_1$, a contradiction.
+
+The CRF family is thus strictly larger, and training it maximizes the conditional likelihood of the tags given the words,
+the distribution used for tagging (\cref{ch:generative-discriminative}). The price is that its
 training is no longer counting.
 
 \section{Inference: the partition function and the best sequence}\label{crf:sec:inference}
@@ -118,8 +126,9 @@ and Viterbi replaces logsumexp by max, giving $\arg\max_yp(y\mid x) = \arg\max_y
 A CRF normalizes once, over whole sequences. A tempting alternative normalizes at every
 step, $p(y\mid x) = \prod_tp(y_t\mid y_{t-1}, x)$, with a softmax over $y_t$ (a maximum-entropy Markov model). Such models suffer from the
 \emph{label bias} problem identified by Lafferty et al.: each step must distribute exactly one unit of
-probability among the successors of $y_{t-1}$, so a state with few successors passes its mass on
-whatever the current word says, and evidence later in the sentence cannot lower the
+probability among the successors of $y_{t-1}$, so a tag with a single possible successor gives it probability $1$
+whatever the current word says. Moreover, summing over $y_T$, then $y_{T-1}$, and so on down to $y_{t+1}$, each factor sums to $1$, so
+$p(y_{1:t}\mid x)$ is the product of the first $t$ factors: if these factors read only the words $x_1,\dots,x_t$, as in the usual models of this kind, evidence later in the sentence cannot change the
 probability of an early choice. Global normalization lets the scores of all the positions compete,
 which is why the partition function is over sequences and not over single tags.
 \end{pitfall}
@@ -144,7 +153,8 @@ terms that depend on $(y'_{t-1}, y'_t)$ only, its expectation needs only the pai
 is a log-sum-exp of linear functions of $\theta$, hence convex, and $-S(x, y)$ is linear.
 \end{proof}
 
-At the optimum (without regularization), the expected count of every feature under the model
+The convexity is in general not strict: with one indicator feature per transition, for instance, a constant can be added to all the transition weights without changing the likelihood (\cref{crf:exr:2}), so a minimizer is
+not unique. At a finite optimum (without regularization), if there is one, the expected count of every feature under the model, summed over the training pairs,
 equals its count in the data, the same moment-matching that made softmax regression
 reproduce the bigram counts (\cref{bigram-models:sec:convergence}). The pairwise marginals are
 computed by the forward--backward recursions,
@@ -170,7 +180,7 @@ $e^{\psi_{t+1}(k,l;x)}\,e^{b_{t+1}(l)}$, and it remains to sum over $l$. The
 formula for the pairwise marginals is proved in \cref{crf:exr:4}. Each training
 step costs
 $O(TK^2)$ per sentence, and the convex objective (with an $L_2$ penalty) is minimized by L-BFGS or
-stochastic gradient descent. For a neural CRF, the loss $\log Z(x) - S(x, y)$ is computed with the forward
+stochastic gradient descent. For a neural CRF, the loss $\log Z(x) - S(x, y)$, convex in the scores but not in the weights of the network, is computed with the forward
 recursion and differentiated by backpropagation; reverse-mode differentiation through the
 log-sum-exp recursion computes exactly the forward--backward marginals (Eisner, \emph{Inside-Outside
 and Forward-Backward Algorithms Are Just Backprop}, 2016), so no backward recursion has to be
@@ -200,7 +210,7 @@ respect to the transition matrix is (expected $-$ observed) transition counts:
   - \underbrace{\begin{bmatrix}0 & 1\\ 0 & 1\end{bmatrix}}_{\text{observed (D}\to\text{N, N}\to\text{N)}}
   = \begin{bmatrix}0.0516 & -0.0310\\ 0.6109 & -0.6315\end{bmatrix} .
 \]
-A gradient step raises $A_{\mathrm{NN}}$ and lowers $A_{\mathrm{ND}}$, moving probability from DND to the observed DNN.
+A gradient step mainly raises $A_{\mathrm{NN}}$ and lowers $A_{\mathrm{ND}}$, moving probability from DND to the observed DNN.
 \end{example}
 
 The forward recursion as a differentiable loss in PyTorch; automatic differentiation gives the
@@ -238,8 +248,8 @@ decoding & Viterbi & Viterbi
 \end{tabular}
 \end{center}
 With little data, the generative HMM can be competitive (\cref{ch:generative-discriminative});
-with enough data and informative features, the CRF is usually more accurate, which made it the
-standard tagger before neural networks, and the layer placed on top of them afterwards.
+with enough data and informative features, the CRF is usually more accurate, which made it a
+standard tagger before neural networks, and a layer often placed on top of them afterwards.
 
 \begin{chaptersummary}
 \begin{itemize}

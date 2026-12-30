@@ -13,7 +13,9 @@ automatic differentiation of the forward recursion computes it.}
 \begin{essdef}[3]{Linear-chain CRF}{crf:def:crf}
 Let $x$ be an input sequence of length $T$ and $y=(y_1,\dots,y_T)$ a
 tag sequence, $y_t\in\{1,\dots,K\}$, with a fixed start symbol $y_0$.
-Given score functions $\psi_t(j,k;x)$, the \emph{linear-chain CRF} is
+Given score functions $\psi_t(j,k;x)\in\R\cup\{-\infty\}$ (a score
+$-\infty$ forbids a transition), the \emph{linear-chain CRF} is, for
+$Z(x)>0$,
 \[
   p(y\mid x)=\frac{\exp S(x,y)}{Z(x)},\qquad
   S(x,y)=\sum_{t=1}^T\psi_t(y_{t-1},y_t;x),\qquad
@@ -53,8 +55,10 @@ features such as $\bbone[j=\mathrm D]\,\bbone[k=\mathrm N]$ (a
 transition), $\bbone[k=\mathrm N]\,\bbone[x_t\text{ ends in -s}]$ or
 $\bbone[k=\mathrm V]\,\bbone[x_{t-1}=\text{to}]$, where $\bbone[\cdot]$
 is $1$ if the statement is true and $0$ otherwise. The features overlap
-and are strongly dependent, which is harmless for a conditional model.
-\emph{Neural emissions}: $\psi_t(j,k;x)=A_{jk}+U_{t,k}(x)$, where
+and are strongly dependent, which contradicts no assumption, since $x$ is
+not modelled.
+\emph{Neural emissions}: $\psi_t(j,k;x)=A_{jk}+U_{t,k}(x)$ for $t\ge2$
+and $\psi_1(y_0,k;x)=s_k+U_{1,k}(x)$ with start scores $s_k$, where
 $U_t(x)\in\R^K$ is computed by a network from the whole sentence,
 typically a bidirectional LSTM (the BiLSTM--CRF tagger), and $A$ is a
 learned $K\times K$ matrix of transition \emph{scores}, arbitrary real
@@ -64,12 +68,13 @@ numbers and not probabilities.
 \begin{essthm}[3]{HMMs are CRFs}{crf:prop:hmm}
 For an HMM with initial probabilities $\pi_k$, transition probabilities
 $A_{jk}$ and emission probabilities $B_k(x)$, the conditional
-distribution $p(y\mid x)$ is a linear-chain CRF with
+distribution $p(y\mid x)$, for $p(x)>0$, is a linear-chain CRF with
 $\psi_1(y_0,k;x)=\log\pi_k+\log B_k(x_1)$ and
 $\psi_t(j,k;x)=\log A_{jk}+\log B_k(x_t)$ for $t\ge2$.
 \esswords{with these scores $\exp S(x,y)=p(x,y)$, hence $Z(x)=p(x)$.
-The converse fails: a CRF's scores need not be log-probabilities and
-may depend on any part of $x$. The CRF family is the larger one, and
+The converse fails, because the scores of a CRF may depend on any part of
+$x$: if $\psi_1=0$ and $\psi_2(j,k;x)=\bbone[k=1]\,\bbone[x_1=a]$, no HMM
+has the same $p(y\mid x)$. The CRF family is the larger one, and
 its training maximizes the conditional likelihood; the price is that
 training is no longer counting.}
 \end{essthm}
@@ -108,8 +113,9 @@ $\log p(y\mid x)=S(x,y)-\log Z(x)$. Then
   &=F(x,y)-\sum_{t=1}^T\sum_{j,k}
     p(y'_{t-1}=j,\ y'_t=k\mid x)\,f(j,k,x,t).
 \end{align*}
-The negative log-likelihood is convex in $\theta$.
-\esswords{observed minus expected features. At the optimum (without
+The negative log-likelihood is convex in $\theta$ (in general not
+strictly: adding a constant to all transition weights changes nothing).
+\esswords{observed minus expected features. At a finite optimum (without
 regularization) the expected count of every feature under the model
 equals its count in the data: the moment matching that made softmax
 regression reproduce the bigram counts.}
@@ -165,7 +171,7 @@ observed $y=\mathrm{DNN}$ the loss is $6.1029-5=1.1029$, and
   -\underbrace{\begin{bmatrix}0&1\\0&1\end{bmatrix}}_{\text{observed}}
   =\begin{bmatrix}0.0516&-0.0310\\0.6109&-0.6315\end{bmatrix}.
 \]
-A gradient step raises $A_{\mathrm{NN}}$ and lowers $A_{\mathrm{ND}}$,
+A gradient step mainly raises $A_{\mathrm{NN}}$ and lowers $A_{\mathrm{ND}}$,
 moving probability from DND to the observed DNN. The entries of the
 gradient sum to $0$: expected and observed transition counts both sum
 to $T-1=2$ (\exr{crf:exr:2}).
@@ -213,9 +219,10 @@ data and informative features, the CRF is usually more accurate.
         step, $p(y\mid x)=\prod_tp(y_t\mid y_{t-1},x)$ (a
         maximum-entropy Markov model), causes \emph{label bias}: each
         step must distribute exactly one unit of probability among the
-        successors of $y_{t-1}$, so a state with few successors passes
-        its mass on whatever the current word says, and later evidence
-        cannot lower the probability of an early choice.
+        successors of $y_{t-1}$, so a tag with a single possible
+        successor gives it probability $1$ whatever the current word
+        says; and if each factor reads only the words up to its position,
+        later evidence cannot change the probability of an early choice.
   \item The matrix $A$ of a neural CRF holds scores, not
         probabilities; adding a constant to all its entries changes
         nothing for sequences of a fixed length.
