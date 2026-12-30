@@ -4,10 +4,10 @@
 
 \begin{chapterintro}
 Training a large CNN from scratch needs a large labelled dataset. Most applications do
-not have one, but they can start from a network pretrained on ImageNet: its features are
-useful far beyond the classes it was trained on. This chapter explains why features
+not have one, but they can start from a \emph{pretrained} network, already trained on another, larger dataset such as ImageNet: its features (the values computed by its layers) are
+useful far beyond the classes it was trained on. This reuse is called \emph{transfer learning}. The chapter explains why features
 transfer, how to prepare inputs exactly as the pretrained network expects, and the two
-ways of reusing it: as a fixed feature extractor, or as an initialization for fine-tuning.
+ways of reusing it: as a fixed feature extractor, or as the starting point of a new training (\emph{fine-tuning}).
 You will learn
 \begin{itemize}[nosep]
   \item how to standardize images per channel, and how to compute the statistics correctly;
@@ -26,25 +26,30 @@ batch normalization (\cref{ch:normalization}); validation and data leakage
 
 \section{Preprocessing images}\label{transfer-learning:sec:preprocessing}
 
-\paragraph{Why standardize.} Pixel values are stored as integers in $[0, 255]$. Gradient
-descent on the first layer usually converges faster when its inputs are centred and of unit scale:
+\paragraph{Why standardize.} Pixel values are stored as integers between $0$ and $255$. Gradient
+descent on the first layer usually converges faster when its inputs are centred and of unit scale. There are two reasons. First,
 inputs with a large common mean make the first layer badly conditioned
-(\cref{activation-functions:sec:centred}), and their scale changes the effective learning
-rate of the first-layer weights. Indeed, let the layer compute $z = w^\top(cx)$ with inputs multiplied by $c>0$, and put $w' = cw$, so that $z = w'^\top x$. The
-gradient for $w$ is $c$ times the gradient for $w'$, so a step $w\leftarrow w - \eta\nabla_w\ell$ is the step $w'\leftarrow w' - c^2\eta\nabla_{w'}\ell$: the
-learning rate is multiplied by $c^2$, that is by $255^2\approx65\,000$ if the division by $255$ is forgotten.
+(\cref{activation-functions:sec:centred}). Second, the scale of the inputs changes the effective learning
+rate of the first layer. To see this, consider one unit whose input $x$ is multiplied by a number $c>0$: it computes $z = w^\top(cx)$. With $v = cw$ this is $z = v^\top x$, the same unit with the input $x$ and the weights $v$. Let $\delta = \partial\ell/\partial z$. The two gradients are
+\[
+  \nabla_w\ell = \delta\,cx = c\,\nabla_v\ell,\qquad\nabla_v\ell = \delta x .
+\]
+A step of gradient descent on $w$ with the learning rate $\eta$ changes $w$ into $w - \eta c\,\nabla_v\ell$, so it changes $v = cw$ into
+\[
+  c\,(w - \eta c\,\nabla_v\ell) = v - \eta c^2\,\nabla_v\ell .
+\]
+This is a step on $v$, for the unscaled input $x$, with the learning rate $c^2\eta$. If the division by $255$ is forgotten, the inputs are multiplied by $c = 255$ and the learning rate by $255^2 = 65\,025$: with $\eta = 0.01$ it is as if one trained with $\eta\approx650$, far too large.
 
 \paragraph{The options.}
 \begin{itemize}
   \item scaling to $[0,1]$: $x/255$ (\texttt{transforms.ToTensor()} does it);
   \item scaling to $[-1,1]$: $(x - 127.5)/127.5$, common in generative models;
-  \item \emph{per-channel standardization}: $x^{(c)}\mapsto(x^{(c)} - \mu_c)/\sigma_c$ for each channel $c$, where $\mu_c$ and $\sigma_c$ are the
-        mean and standard deviation of channel $c$ over all pixels of all training images.
+  \item \emph{per-channel standardization}: every pixel value $x$ of the channel $c$ becomes $(x - \mu_c)/\sigma_c$, where $\mu_c$ and $\sigma_c$ are the
+        mean and the standard deviation of the channel $c$ over all pixels of all training images. Each channel then has the mean $0$ and the standard deviation $1$ over the training set.
 \end{itemize}
-Per-channel statistics respect the different distributions of the colour channels; one
-global mean and standard deviation would not. The ImageNet values on $[0,1]$-scaled
-images, $\mu = (0.485, 0.456, 0.406)$ and $\sigma = (0.229, 0.224, 0.225)$ for (R, G, B), are those used by the
-\texttt{torchvision} models.
+The three colours have different distributions, and one common mean and standard deviation would not centre each of them. The values for ImageNet, computed after scaling to $[0,1]$,
+are $\mu = (0.485, 0.456, 0.406)$ and $\sigma = (0.229, 0.224, 0.225)$ for (R, G, B); they are used by the
+\texttt{torchvision} models. For example, a red value of $200$ becomes $200/255\approx0.784$, then $(0.784 - 0.485)/0.229\approx1.31$.
 
 \begin{pitfall}[Statistics from the training set, applied everywhere]
 Compute $\mu_c$ and $\sigma_c$ on the training set only, and apply the same values to validation and
@@ -54,18 +59,48 @@ network, use the statistics it was trained with (and its resizing and cropping),
 your dataset: its first layer expects exactly that input distribution.
 \end{pitfall}
 
-\paragraph{Computing the statistics correctly.} The standard deviation of a channel over the
-dataset is \emph{not} the average of the per-image standard deviations. By the law of total
-variance, the variance over all pixels is the average within-image variance \emph{plus} the
-variance of the image means (for images of the same size, so that each
-image has the same weight). Let $s_i$ be the standard deviation of image
-$i$, $i = 1,\dots,N$. By Jensen's inequality,
-$\bigl(\frac1N\sum_is_i\bigr)^2\leq\frac1N\sum_is_i^2$, the average
-within-image variance, which is at most the variance over all pixels: the
-average of the per-image standard deviations underestimates the standard
-deviation of the dataset (the two are equal only if all the images have the same mean and
-the same standard deviation).
-Accumulate sums and sums of squares instead:
+\paragraph{Computing the statistics correctly.} It is tempting to compute the standard deviation of a channel in each image, and to take the average over the images. This is wrong: it forgets that some images are dark and others bright.
+
+\begin{proposition}[Pooled variance]\label{transfer-learning:prop:pooled}
+Consider one channel of $N$ images with $P$ pixels each. Let $x_{ij}$ be the value of the pixel $j$ of the image $i$, $m_i$ and $s_i$ the mean and the standard deviation of the image $i$, and $\mu$ and $\sigma$ those of all the $NP$ pixels. Then
+\[
+  \sigma^2 = \frac1N\sum_{i=1}^Ns_i^2 + \frac1N\sum_{i=1}^N(m_i - \mu)^2,\qquad\text{and}\qquad\frac1N\sum_{i=1}^Ns_i\leq\sigma,
+\]
+with equality in the second formula only if all the images have the same mean and the same standard deviation.
+\end{proposition}
+
+\begin{proof}
+Write $x_{ij} - \mu = (x_{ij} - m_i) + (m_i - \mu)$ and expand the square. For each image, the sum over $j$ is
+\[
+  \sum_{j=1}^P(x_{ij} - \mu)^2 = \sum_{j=1}^P(x_{ij} - m_i)^2 + 2(m_i - \mu)\sum_{j=1}^P(x_{ij} - m_i) + P(m_i - \mu)^2 = Ps_i^2 + 0 + P(m_i - \mu)^2,
+\]
+because $\sum_jx_{ij} = Pm_i$. Summing over $i$ and dividing by $NP$ gives the first formula, a case of the law of total variance: the mean of the variances inside the images \emph{plus} the variance of the image means.
+
+By Jensen's inequality for the square, $\bigl(\frac1N\sum_is_i\bigr)^2\leq\frac1N\sum_is_i^2$, and by the first formula the right-hand side is at most $\sigma^2$. This is the inequality. If it is an equality, both steps are equalities: the first one only if all the $s_i$ are equal (the square is strictly convex), the second one only if $m_i = \mu$ for every $i$.
+\end{proof}
+
+\begin{example}[A dark and a bright image]\label{transfer-learning:ex:pooled}
+Take two grey-level images of two pixels, $(0.1, 0.3)$ and $(0.6, 0.8)$ (\cref{transfer-learning:fig:pooled}). Each has the standard deviation $0.1$, so the average of the standard deviations is $0.1$. The means are $0.2$ and $0.7$, and the mean of the four pixels is $\mu = 0.45$. So $\sigma^2 = 0.1^2 + \frac12(0.25^2 + 0.25^2) = 0.01 + 0.0625 = 0.0725$ and
+$\sigma\approx0.269$.
+\end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=11cm, y=1cm, >=Stealth, font=\small]
+  \draw[->] (0,0) -- (0.95,0) node[right] {pixel value};
+  \foreach \v in {0,0.2,0.4,0.6,0.8} \draw (\v,0.06) -- (\v,-0.06) node[below, font=\scriptsize] {$\v$};
+  \foreach \v in {0.1,0.3} \fill[bookaccent] (\v,0) circle (2.5pt);
+  \foreach \v in {0.6,0.8} \fill[bookexample] (\v,0) circle (2.5pt);
+  \draw[bookaccent, thick, <->] (0.1,0.4) -- node[above] {$m_1 = 0.2$, $s_1 = 0.1$} (0.3,0.4);
+  \draw[bookexample, thick, <->] (0.6,0.4) -- node[above] {$m_2 = 0.7$, $s_2 = 0.1$} (0.8,0.4);
+  \draw[bookpitfall, thick, <->] (0.181,1.2) -- node[above] {all pixels: $\mu = 0.45$, $\sigma = 0.269$} (0.719,1.2);
+  \draw[bookpitfall, dashed] (0.45,0.06) -- (0.45,1.2);
+\end{tikzpicture}
+\caption{The pixels of the two images of \cref{transfer-learning:ex:pooled} (blue and orange dots). Each double arrow extends one standard deviation on each side of a mean. The spread of all the pixels (red) is much larger than the spread inside each image, because the two means are far apart.}
+\label{transfer-learning:fig:pooled}
+\end{figure}
+
+How is $\sigma$ computed when the images do not fit in memory? As for any variance, $\sigma^2 = \frac1{NP}\sum_{i,j}x_{ij}^2 - \mu^2$. So it is enough to accumulate, batch by batch, the number of pixels, the sum of their values and the sum of their squares:
 
 \begin{lstlisting}[language=Python]
 import torch
@@ -85,24 +120,24 @@ def channel_mean_std(dataset, batch_size=256):
     return mean, std
 \end{lstlisting}
 
-For the two grey-level images of two pixels $(0.1, 0.3)$ and $(0.6, 0.8)$,
-this gives the standard deviation $0.269$ of the four pixels, while the
-average of the two per-image standard deviations is $0.1$
-(\cref{transfer-learning:exr:1}). (For very large datasets in
-low precision, accumulate in double precision or use Welford's algorithm.)
+On the two images of \cref{transfer-learning:ex:pooled} the function returns $0.45$ and $0.269$. (For very large datasets, accumulate in double precision: the sums become large and lose digits.)
+
+The next listing prepares CIFAR-10, a dataset of $32\times32$ colour images in ten classes. The statistics come from the training set and are applied to both sets; the random transformations are explained just after.
 
 \begin{lstlisting}[language=Python]
 from torchvision import datasets, transforms
 
 mean, std = channel_mean_std(datasets.CIFAR10("data", train=True, download=True,
                                               transform=transforms.ToTensor()))
-train_tf = transforms.Compose([transforms.RandomCrop(32, padding=4),       # augmentation:
-                               transforms.RandomHorizontalFlip(),          # training only
-                               transforms.ToTensor(), transforms.Normalize(mean, std)])
-test_tf = transforms.Compose([transforms.ToTensor(), transforms.Normalize(mean, std)])
+train_tf = transforms.Compose([
+    transforms.RandomCrop(32, padding=4),          # random changes: training only
+    transforms.RandomHorizontalFlip(),
+    transforms.ToTensor(), transforms.Normalize(mean, std)])
+test_tf = transforms.Compose([
+    transforms.ToTensor(), transforms.Normalize(mean, std)])
 train_set = datasets.CIFAR10("data", train=True, transform=train_tf)
 test_set = datasets.CIFAR10("data", train=False, transform=test_tf)
-# a validation set is split off train_set (with test_tf), never taken from test_set
+# a validation set is taken from train_set (with test_tf), never from test_set
 \end{lstlisting}
 
 \paragraph{Data augmentation.} Random crops, flips, small rotations or colour changes
@@ -118,23 +153,28 @@ oriented edges and colour blobs in the first layer, textures and simple patterns
 next, parts of objects in the middle, and class-specific configurations near the top
 (Zeiler and Fergus, \emph{Visualizing and Understanding Convolutional Networks}, ECCV,
 2014). The first layers are \emph{general}: similar features are found in networks trained on different sets of natural images.
-The last layers are \emph{specific} to the training task. Yosinski, Clune, Bengio and Lipson (\emph{How
-Transferable Are Features in Deep Neural Networks?}, NeurIPS, 2014) measured this by
-transferring the first $n$ layers between networks trained on two halves of the classes of ImageNet.
-When the transferred layers are frozen, the accuracy falls as $n$ grows, and more so when the tasks are more
-different; the cause is partly that the last layers are specific, partly that the cut separates
-layers which had adapted to each other. Initializing with
-transferred features and fine-tuning helped even when the new dataset was large.
-The penultimate features of an ImageNet network are, in practice, strong generic image
+The last layers are \emph{specific} to the training task.
+
+\paragraph{An experiment.} Where does ``general'' end and ``specific'' begin? Yosinski, Clune, Bengio and Lipson (\emph{How
+Transferable Are Features in Deep Neural Networks?}, NeurIPS, 2014) divided the classes of ImageNet into two halves, $A$ and $B$, and trained a network with eight layers on each half. Then they built new networks for the task $B$: the first $n$ layers are copied, and the layers after them start from random weights and are trained on $B$. The
+copied layers are either \emph{frozen} (their weights do not change any more) or trained too (\emph{fine-tuned}). The results are compared with the network trained on $B$ from the beginning.
+\begin{itemize}
+  \item \emph{Copied from $A$ and frozen.} The first two layers can be transferred almost without loss: they are general. With larger $n$ the accuracy falls, and it falls more when the two tasks are more different (natural against man-made objects, instead of two random halves).
+  \item \emph{Copied from $B$ itself and frozen.} One would expect no loss at all, since the copied layers were trained for $B$. But when the cut is in the middle of the network the accuracy falls too: the layers before and after the cut had adapted to each other, and the new training does not find this agreement again. This is a second cause of the loss, different from
+        specificity; according to the authors it dominates for the middle layers ($n$ from $3$ to $5$), and specificity for the last ones ($n = 6, 7$).
+  \item \emph{Copied from $A$ and fine-tuned.} The result is better than that of the network trained on $B$ only, by $1.6$ points of accuracy on average over $n$, although the dataset $B$ is large (half of ImageNet).
+\end{itemize}
+
+\paragraph{In practice} the features before the last layer of an ImageNet network are strong generic image
 descriptors: a linear classifier on them is a hard baseline for many vision tasks (Razavian,
 Azizpour, Sullivan and Carlsson, \emph{CNN Features Off-the-Shelf}, CVPR Workshops, 2014).
 
 \section{Feature extraction}\label{transfer-learning:sec:extraction}
 
-Remove the network's last (task-specific) layer, freeze the rest, and use the output of global
-average pooling as a fixed feature vector: $512$ numbers for ResNet-18, $2048$ for ResNet-50. Then
-either train a new linear layer on top (\emph{linear probing}), or extract the features once and
-train any classifier on them.
+The simplest way to reuse a pretrained network is not to train it at all. Remove its last layer, which computes the scores of the $1000$ classes of ImageNet, freeze the rest, the \emph{backbone}, and use the output of the global
+average pooling as a fixed feature vector: $512$ numbers for ResNet-18, $2048$ for ResNet-50. An image $x$ becomes a vector $\varphi(x)$, and the new problem is an ordinary classification problem with these vectors as inputs. Then
+either train a new linear layer on top (\emph{linear probing}), or compute the features once for all images and
+train any classifier on them. In the listing, \texttt{train\_loader} and \texttt{test\_loader} deliver the images of the new task in batches.
 
 \begin{lstlisting}[language=Python]
 import torch
@@ -142,13 +182,13 @@ from torch import nn
 from torchvision import models
 
 model = models.resnet18(weights=models.ResNet18_Weights.IMAGENET1K_V1)
-model.eval()                                       # batch norm in inference mode
+model.eval()                               # batch norm in evaluation mode
 extractor = nn.Sequential(*list(model.children())[:-1], nn.Flatten())
 
 @torch.no_grad()
 def features(loader):
     feats, labels = [], []
-    for x, y in loader:                            # x preprocessed as for ImageNet
+    for x, y in loader:                    # x preprocessed as for ImageNet
         feats.append(extractor(x)); labels.append(y)
     return torch.cat(feats).numpy(), torch.cat(labels).numpy()
 
@@ -168,25 +208,27 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.decomposition import PCA
 from sklearn.svm import SVC
 
-clf = make_pipeline(StandardScaler(), PCA(n_components=100), SVC(kernel="rbf", C=1.0))
-clf.fit(F_train, y_train)                         # scaler, PCA and SVM fitted on train only
+clf = make_pipeline(StandardScaler(), PCA(n_components=100),
+                    SVC(kernel="rbf", C=1.0))
+clf.fit(F_train, y_train)            # scaler, PCA and SVM fitted on train only
 print(f"test accuracy: {clf.score(F_test, y_test):.3f}")
 \end{lstlisting}
 
-Fitting the PCA on all the features before splitting, a common mistake, uses the test set to
-choose the projection. Hyperparameters ($C$, the number of components) are tuned by
+Fitting the PCA on all the features before splitting is a common mistake: it uses the test set to
+choose the projection (\cref{transfer-learning:exr:4}). Hyperparameters ($C$, the number of components) are tuned by
 cross-validation on the training set.
 
 \section{Fine-tuning}\label{transfer-learning:sec:finetuning}
 
-Fine-tuning continues training the pretrained weights on the new task, starting from the
-pretrained values, together with the new head.
+With more data, one can do better than fixed features. \emph{Fine-tuning} replaces the last layer by a new one for the new classes, the \emph{head}, and continues the training on the new task: the head starts from random weights, the other layers from their
+pretrained values. One may also train only some of the layers. The listing freezes all but the last stage of a ResNet-18 (\texttt{layer4}, its last four convolutional layers and their shortcut) and the head:
 
+\Needspace{12\baselineskip}
 \begin{lstlisting}[language=Python]
 model = models.resnet18(weights=models.ResNet18_Weights.IMAGENET1K_V1)
 for p in model.parameters():                       # freeze everything ...
     p.requires_grad = False
-model.fc = nn.Linear(model.fc.in_features, 5)      # ... except a new head for 5 classes
+model.fc = nn.Linear(model.fc.in_features, 5)      # ... except a new head
 for p in model.layer4.parameters():                # ... and the last stage
     p.requires_grad = True
 opt = torch.optim.AdamW([
@@ -195,33 +237,52 @@ opt = torch.optim.AdamW([
 \end{lstlisting}
 
 \paragraph{Which layers.} The less data, and the closer the new task to ImageNet, the fewer
-layers should be trained. Typical choices: only the head (linear probing) for very small
-datasets; the last stage and the head for small ones; everything for large ones. Above, $8.4$ of the
-$11.2$ million parameters are trainable.
+layers should be trained: many free parameters and few examples lead to overfitting. Typical choices: only the head (linear probing) for very small
+datasets; the last stage and the head for small ones; everything for large ones. In the listing, $8.4$ of the
+$11.2$ million parameters are trainable (\cref{transfer-learning:exr:3}).
 
-\paragraph{Learning rates.} Pretrained layers need small steps, or the first updates, driven
-by a randomly initialized head, can destroy the features. Common practice is a learning rate
+\paragraph{Learning rates.} At the beginning the head is random, so the error signals that it sends back to the pretrained layers are meaningless. With large steps these first updates can destroy the features. Common practice is a learning rate
 about ten times smaller than for training from scratch, smaller still for earlier layers
 (\emph{discriminative} learning rates, as in the parameter groups above), with warm-up
 (\cref{optimizers:sec:schedules}). Training the head first with the backbone frozen, then
 fine-tuning everything (``linear probing then fine-tuning'') protects the features; Kumar,
 Raghunathan, Jones, Ma and Liang (\emph{Fine-Tuning can Distort Pretrained Features and
-Underperform Out-of-Distribution}, ICLR, 2022) found that it also improves robustness to
-distribution shift (on average over ten datasets, $1$ point more accuracy than fine-tuning on data from the training
-distribution, $10$ points more on shifted data).
+Underperform Out-of-Distribution}, ICLR, 2022) found that it also helps when the test data differ from the training data, for example other cameras or other countries (a \emph{distribution shift}): on average over ten datasets, $1$ point more accuracy than fine-tuning on test data from the training
+distribution, and $10$ points more on shifted data.
 
-\paragraph{Batch normalization.} The running statistics of the pretrained network describe
-ImageNet activations. With reasonable batches they adapt during fine-tuning; with very
-small batches, the batch statistics are noisy (\cref{normalization:sec:bn}), and it is better to
-keep the batch normalization layers in evaluation mode (frozen statistics), or to freeze them
-entirely. In PyTorch these are two different things: \texttt{requires\_grad = False} freezes only the
-learned scales and shifts; in training mode a layer frozen in this way still normalizes with the
-statistics of the batch and still updates its running statistics. Only
-\texttt{eval()}, called on these layers after each \texttt{model.train()}, freezes the statistics.
+\paragraph{Batch normalization.} A network with batch normalization needs a special care. Recall (\cref{normalization:sec:bn}) that such a layer contains two kinds of numbers for each channel:
+\begin{itemize}[nosep]
+  \item a scale and a shift, which are parameters learned by gradient descent;
+  \item a running mean and a running variance, which are not learned by gradient descent. In training mode the layer normalizes with the mean and the variance of the current batch, and moves the running values a little towards them; in evaluation mode it normalizes with the running values, and does not change them.
+\end{itemize}
+In a pretrained network the running values describe the activations on ImageNet. During fine-tuning in training mode they adapt to the new data, which is what we want if the batches are large enough. With very
+small batches the batch statistics are noisy, and it is better to
+keep the batch normalization layers in evaluation mode.
+
+A trap: freezing a layer with \texttt{requires\_grad = False} freezes the scale and the shift only. What happens to a batch normalization layer in the four possible settings of PyTorch is:
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+mode & \texttt{requires\_grad} & scale and shift & normalizes with, and running values\\
+\midrule
+\texttt{train()} & \texttt{True} & trained & batch statistics; running values change\\
+\texttt{train()} & \texttt{False} & fixed & batch statistics; running values change\\
+\texttt{eval()} & \texttt{True} & trained & running values, which stay fixed\\
+\texttt{eval()} & \texttt{False} & fixed & running values, which stay fixed\\
+\bottomrule
+\end{tabular}
+\end{center}
+Only the last row freezes the layer completely. In the listing above, the frozen stages are in the second row as soon as \texttt{model.train()} is called: their output changes although none of their parameters does. Since \texttt{model.train()} puts every layer in training mode, \texttt{eval()} has to be called again after it:
+\begin{lstlisting}[language=Python]
+model.train()
+for m in model.modules():
+    if isinstance(m, nn.BatchNorm2d):
+        m.eval()                                   # running statistics fixed
+\end{lstlisting}
 
 \section{When does transfer help?}\label{transfer-learning:sec:when}
 
-The usual rules of thumb are:
+How much to reuse depends on two things: how many labelled examples the new task has, and how much it resembles the source task. The usual rules of thumb are:
 
 \begin{center}\small
 \begin{tabular}{lp{4.6cm}p{4.6cm}}
@@ -237,9 +298,17 @@ large dataset & fine-tune everything & fine-tune everything, or train from scrat
 Transfer is most useful with little labelled data. For images very different from natural
 photographs (medical scans, satellite multispectral images, spectrograms), the general
 early features still help, but the higher ones less, and \emph{negative transfer}, where
-pretraining hurts, is possible. Inputs with a different number of channels need an adapted
-first layer. For grey-level images one can repeat the grey channel three times; since the first layer is
-linear, this is the same as replacing its three RGB filters by their sum: $\sum_cK[o,c]\star x = \bigl(\sum_cK[o,c]\bigr)\star x$. The same pattern of
+pretraining hurts, is possible.
+
+\paragraph{Grey-level images.} The first layer of a pretrained network expects three channels. What can be done with an image $x$ that has only one? The first solution is to repeat it: the input is $(x, x, x)$. The output channel $o$ of the first layer is then
+\[
+  b_o + K[o,1]\star x + K[o,2]\star x + K[o,3]\star x = b_o + \bigl(K[o,1] + K[o,2] + K[o,3]\bigr)\star x,
+\]
+because the cross-correlation is linear in the kernel ($K[o,c]$ is the kernel from the colour $c$ to the output $o$). So the second solution, to replace the first layer by a layer with one input channel and the kernels $\sum_cK[o,c]$, gives exactly the same network with three times fewer operations in this layer. The \emph{sum} is needed: with the mean
+of the three kernels, the response $\sum_cK[o,c]\star x$ would be three times smaller than the one that the next layers were trained on. For instance, with $1\times1$ kernels $0.2$, $0.5$, $0.1$, a grey value $2$ gives $0.8\cdot2 = 1.6$; the mean kernel would give $0.53$. (In both solutions the grey image is standardized once, with one mean and one standard
+deviation.)
+
+\paragraph{Beyond images.} The same pattern of
 pretraining on a large generic dataset and adapting to a small specific one is the basis of
 language models, with BERT and its successors in place of ImageNet CNNs
 (\cref{part:language}).
@@ -266,14 +335,14 @@ language models, with BERT and its successors in place of ImageNet CNNs
 
 \begin{exercise}\label{transfer-learning:exr:1}
 Two grey-level images of $2$ pixels: $(0.1, 0.3)$ and $(0.6, 0.8)$. Compute the pooled standard deviation of the
-pixels and the average of the two per-image standard deviations, and check the law of total
-variance.
+pixels directly from the definition, and the average of the two per-image standard deviations, and check the first formula of \cref{transfer-learning:prop:pooled}.
 \solutionlink{transfer-learning:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{transfer-learning:exr:2}
 A first layer computes $z = w^\top x + b$. Show that standardizing a channel, $x\mapsto(x - \mu)/\sigma$, can be undone by
 changing $w$ and $b$. Why does it still matter for training?
+\hint{write the output for the standardized input as an affine function of $x$.}
 \solutionlink{transfer-learning:exr:2}
 \end{exercise}
 
@@ -281,6 +350,7 @@ changing $w$ and $b$. Why does it still matter for training?
 Count the parameters of ResNet-18's new head for $5$ classes, and those of its last stage
 (\texttt{layer4}), given that ResNet-18 has $11\,689\,512$ parameters with its original $1000$-class head and $8\,396\,293$ are
 trainable in the fine-tuning example.
+\hint{the original head has $512\cdot1000$ weights and $1000$ biases.}
 \solutionlink{transfer-learning:exr:3}
 \end{exercise}
 
