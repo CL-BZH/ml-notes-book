@@ -28,10 +28,11 @@ the order of words in raw text).
 \esssection{Word2vec}
 
 \begin{essdef}[3]{Skip-gram and CBOW}{word-embeddings:sec:word2vec}
-Word2vec (Mikolov et al., 2013) has two matrices over the vocabulary
-$\mathcal V$: input vectors $v_w$ (rows of
-$V_{\mathrm{in}}\in\R^{|\mathcal V|\times d}$) and output vectors $u_w$
-(rows of $U\in\R^{|\mathcal V|\times d}$). A text $w_1,\dots,w_N$ and a
+Word2vec (Mikolov et al., 2013) has two vectors per word $w$ of the
+vocabulary $\mathcal V$: an input vector $v_w\in\R^d$, whose coordinates
+are in row $w$ of $V_{\mathrm{in}}\in\R^{|\mathcal V|\times d}$, and an
+output vector $u_w\in\R^d$, whose coordinates are in row $w$ of
+$U\in\R^{|\mathcal V|\times d}$. A text $w_1,\dots,w_N$ and a
 window size $m$ define the training pairs: each \emph{centre} word
 $w_t$ with each \emph{context} word $w_{t+r}$, $1\le\abs r\le m$,
 $1\le t+r\le N$. \emph{Skip-gram} predicts each context word from the
@@ -73,7 +74,8 @@ Each skip-gram pair costs $O(d)$ for the lookup and
 $O(d\,|\mathcal V|)$ for the logits and the normalization. Word2vec
 never computes the full softmax: it uses a hierarchical softmax,
 $O(d\log|\mathcal V|)$ per pair, or negative sampling, $O(dk)$ per pair
-with $k$ negative samples (typically $5$ to $20$). Two further details:
+with $k$ negative samples ($5$ to $20$ for small corpora, $2$ to $5$ for
+large ones). Two further details:
 \emph{subsampling} (each occurrence of $w$ is dropped with probability
 $1-\sqrt{s/\operatorname{freq}(w)}$ when this is positive, with
 $\operatorname{freq}(w)$ the relative frequency of $w$ and $s$ around
@@ -188,8 +190,8 @@ candidates that of ``queen''.}
 \begin{essdef}[2]{Static and contextual embeddings}%
 {word-embeddings:sec:contextual}
 Word2vec, GloVe and fastText are \emph{static}: one vector per word
-type, whatever the sentence (``bank'' gets a single vector, an average
-of its uses); the vectors are rows of a parameter matrix.
+type, whatever the sentence (``bank'' gets a single vector, which mixes
+its uses); the vectors are read in a parameter matrix.
 \emph{Contextual} embeddings are computed for each occurrence by a deep
 network that reads the whole sentence: ELMo (hidden states of a
 two-layer bidirectional LSTM language model, combined with learned
@@ -204,10 +206,10 @@ activations, and depend on the sentence.
         matrix with a row per index. One matrix keeps the vectors
         contiguous, lets a batch be looked up with one indexing
         operation, and is a single trainable parameter.
-  \item In PyTorch: \texttt{nn.Embedding(num\_words, d)}. The backward
-        pass of a lookup adds the gradient of each looked-up vector to
-        its row and leaves the other rows untouched (a sparse
-        gradient).
+  \item In PyTorch: \texttt{nn.Embedding(num\_words, d)}. In the
+        gradient with respect to this matrix, the backward pass adds the
+        gradient of each looked-up vector to its row; the rows of the
+        other words are $0$.
   \item Pretrained vectors:
         \texttt{nn.Embedding.from\_pretrained(tensor, freeze=True)};
         with \texttt{gensim}, \texttt{KeyedVectors}.
@@ -225,17 +227,21 @@ activations, and depend on the sentence.
         weaker than ``the vector arithmetic produces queen''.
   \item \emph{Two vectors per word, with different roles}: $v_w$
         describes $w$ as a centre, $u_w$ as a context. Similar words
-        have similar input vectors, while a large $u_c^\top v_w$ means
+        have similar input vectors, while a score $u_c^\top v_w$ that is
+        large among the scores of $w$ means
         that $c$ is likely \emph{near} $w$ (``coffee'' and ``cup'' as
         much as ``coffee'' and ``tea'').
+  \item \emph{The objective does not determine the cosines}: for every
+        invertible $A$, the vectors $Av_w$ and $A^{-\top}u_w$ give the
+        same scores $u_c^\top v_w$ and the same loss, but other cosines.
   \item GloVe has no softmax: neither hierarchical softmax nor
         negative sampling plays any role in it. Its sum excludes the
         pairs with $X_{ij}=0$; including them with $\log(X_{ij}+1)$
         and weight $1$ would let the never-co-occurring pairs dominate
         and make a pass cost $O(|\mathcal V|^2)$.
   \item \emph{spaCy's small models have no word vectors}:
-        \texttt{en\_core\_web\_sm} returns context-sensitive tagger
-        features, not word embeddings, and similarities computed from
+        \texttt{en\_core\_web\_sm} returns context-sensitive features
+        of its network, not static word embeddings, and similarities computed from
         them are unreliable. Static vectors come with the
         \texttt{md} and \texttt{lg} pipelines; check
         \texttt{nlp.vocab.vectors.shape[0]} ($0$ for the small one).

@@ -39,8 +39,8 @@ supervision comes from the data itself, here from the order of words in raw text
 \section{Word2vec}\label{word-embeddings:sec:word2vec}
 
 Word2vec (Mikolov, Chen, Corrado and Dean, \emph{Efficient Estimation of Word Representations
-in Vector Space}, 2013) has two architectures, both with two matrices: input vectors $v_w$ (rows
-of $V_{\mathrm{in}}\in\R^{|\mathcal V|\times d}$) and output vectors $u_w$ (rows of $U\in\R^{|\mathcal V|\times d}$), where $\mathcal V$ is the vocabulary. A text $w_1,\dots,w_N$ and a window
+in Vector Space}, 2013) has two architectures, both with two vectors in $\R^d$ per word $w$ of the vocabulary $\mathcal V$: an input vector $v_w$, whose coordinates are
+in row $w$ of a matrix $V_{\mathrm{in}}\in\R^{|\mathcal V|\times d}$, and an output vector $u_w$, whose coordinates are in row $w$ of a matrix $U\in\R^{|\mathcal V|\times d}$. A text $w_1,\dots,w_N$ and a window
 size $m$ define the training pairs: each \emph{centre} word $w_t$ with each
 \emph{context} word $w_{t+r}$, for the
 offsets $r$ with $1\leq\abs r\leq m$ and $1\leq t + r\leq N$ (the window is cut
@@ -83,7 +83,7 @@ of words''.
   ar/.style={-{Stealth[length=1.8mm]}, thick},
   lab/.style={font=\scriptsize, inner sep=1pt}]
   \node[box, fill=bookaccent!15] (w) at (0,0) {centre word $w$\\[-1pt]{\scriptsize index}};
-  \node[box, fill=bookexample!15] (v) at (3.7,0) {$v_w\in\R^d$\\[-1pt]{\scriptsize row of $V_{\mathrm{in}}$}};
+  \node[box, fill=bookexample!15] (v) at (3.7,0) {$v_w\in\R^d$\\[-1pt]{\scriptsize from row $w$ of $V_{\mathrm{in}}$}};
   \node[box, fill=bookkey!12] (z) at (7.5,0) {$z = Uv_w$\\[-1pt]{\scriptsize $|\mathcal V|$ dot products}};
   \node[box, fill=gray!10] (p) at (11.2,0) {$p(\cdot\mid w) = \softmax(z)$};
   \draw[ar] (w) -- node[lab, above]{lookup} (v);
@@ -103,11 +103,11 @@ normalization, with $|\mathcal V|$ in the hundreds of thousands. Word2vec never 
 It replaces it either by a hierarchical softmax (\cref{ch:hierarchical-softmax}) or by negative
 sampling (\cref{ch:nce-negative-sampling}), which cost $O(d\log|\mathcal V|)$
 and $O(dk)$ per pair respectively, where $k$
-is the number of negative samples drawn for each pair (typically $5$ to
-$20$). Two further details of the
+is the number of negative samples drawn for each pair ($5$ to
+$20$ for small corpora, $2$ to $5$ for large ones, according to the authors). Two further details of the
 implementation matter in practice: frequent words are randomly discarded (subsampling,
 each occurrence of $w$ dropped with probability $1 -
-\sqrt{s/\operatorname{freq}(w)}$ (no discarding when this is negative), with
+\sqrt{s/\operatorname{freq}(w)}$, no discarding when this is negative, with
 $\operatorname{freq}(w)$ the relative frequency of $w$ in the corpus and $s$ a
 threshold
 around $10^{-5}$; Mikolov, Sutskever, Chen, Corrado and Dean,
@@ -118,8 +118,18 @@ Representations in Vector Space}, 2013).
 \paragraph{Which vectors?} The model has two vectors per word, and they play different roles:
 $v_w$ describes $w$ as a centre, $u_w$ as a context. The input vectors are the ones usually published and
 used; some methods use $v_w + u_w$. The two are not interchangeable: words that are \emph{similar} have
-similar input vectors, while a large $u_c^\top v_w$ means that $c$ is likely \emph{near} $w$, which holds for
+similar input vectors, while a score $u_c^\top v_w$ that is large among the scores of $w$ means that $c$ is likely \emph{near} $w$, which holds for
 ``coffee'' and ``cup'' as much as for ``coffee'' and ``tea''.
+
+\begin{remark}[What the objective determines]
+If two words $a$ and $b$ have the same distribution $p(\cdot\mid a) = p(\cdot\mid b)$, their scores differ by a constant: all
+the numbers $u_c^\top(v_a - v_b)$, $c\in\mathcal V$, are equal, that is $(u_c - u_{c'})^\top(v_a - v_b) = 0$ for all $c, c'$. As soon as
+the differences $u_c - u_{c'}$ span $\R^d$, it follows that $v_a = v_b$. This is the sense in which similar contexts give similar
+input vectors. The cosine between two different vectors, on the other hand, is not determined by the objective: for every
+invertible matrix $A\in\R^{d\times d}$, the vectors $Av_w$ and $A^{-\top}u_w$ give the same scores, since $(A^{-\top}u_c)^\top(Av_w) = u_c^\top v_w$, hence the
+same loss, but other cosines. That cosines of trained vectors reflect similarity of meaning is an empirical observation, which depends also on the
+initialization and on the training algorithm.
+\end{remark}
 
 \section{GloVe}\label{word-embeddings:sec:glove}
 
@@ -189,15 +199,15 @@ the whole vocabulary the answer is ``king''; with the query words excluded it is
 \section{Static and contextual embeddings}\label{word-embeddings:sec:contextual}
 
 Word2vec, GloVe and fastText are \emph{static}: one vector per word type, whatever the sentence.
-``Bank'' gets a single vector, an average of its financial and riverside uses. \emph{Contextual}
+``Bank'' gets a single vector, which mixes its financial and riverside uses. \emph{Contextual}
 embeddings are computed for each occurrence by a deep network that reads the whole
 sentence. ELMo (Peters et al., \emph{Deep Contextualized Word Representations}, 2018) combines
 the hidden states of a two-layer bidirectional LSTM language model (\cref{sequence-models:sec:bidirectional})
 with learned task-specific weights. BERT (Devlin, Chang, Lee and Toutanova,
 \emph{BERT: Pre-training of Deep Bidirectional Transformers for Language
 Understanding}, 2019) takes the hidden states of a transformer encoder that
-is trained to predict masked words, over subword units rather than words.
-The static models are shallow: their vectors are rows of a parameter matrix, not activations
+is trained to predict masked words (and whether two sentences follow each other), over subword units rather than words.
+The static models are shallow: their vectors are read in a parameter matrix (a row, or for fastText a sum of rows) and are not activations
 of a deep network; the contextual ones are activations, and depend on the sentence.
 
 \section{Storing and loading embeddings}\label{word-embeddings:sec:implementation}
@@ -215,9 +225,8 @@ vector = embedding_matrix[index_mapping["king"]] # array([0.7, 0.8, 0.9])
 Storing the vectors in one matrix rather than in a dictionary of separate arrays keeps them
 contiguous in memory, lets a whole batch be looked up with one indexing operation (an
 array of indices in place of one index), and makes the table a single trainable parameter.
-In PyTorch it is \texttt{nn.Embedding(num\_words, d)}: the backward pass of a lookup adds the
-gradient of each looked-up vector to its row and leaves the other rows untouched, so the
-gradient is sparse, as in \cref{bigram-models:sec:gradient}. Pretrained vectors initialize it with
+In PyTorch it is \texttt{nn.Embedding(num\_words, d)}: in the gradient with respect to this matrix, the backward pass of a lookup adds the
+gradient of each looked-up vector to its row, and the rows of the words that were not looked up are $0$, as in \cref{bigram-models:sec:gradient}. Pretrained vectors initialize it with
 \texttt{nn.Embedding.from\_pretrained(tensor, freeze=True)}.
 
 With \texttt{gensim}, pretrained word2vec or fastText vectors are loaded as \texttt{KeyedVectors},
@@ -232,7 +241,7 @@ kv.most_similar(positive=["king", "woman"], negative=["man"], topn=3)
 \begin{pitfall}[spaCy's small models have no word vectors]
 In spaCy, \texttt{nlp(word).vector} returns a vector for any model, but the small English
 pipeline \texttt{en\_core\_web\_sm} ships without static word vectors: the vectors it returns
-are context-sensitive features of its tagger, not word embeddings, and similarities computed
+are context-sensitive features computed by the network of the pipeline, not static word embeddings, and similarities computed
 from them are unreliable. Static vectors come with the medium and large pipelines
 (\texttt{en\_core\_web\_md}, \texttt{en\_core\_web\_lg}). The number of static
 vectors of a loaded pipeline is \texttt{nlp.vocab.vectors.shape[0]}; it is
@@ -285,7 +294,7 @@ List the fastText $n$-grams of the word \emph{where} for $n = 3$ and $n = 4$. Wh
 \end{exercise}
 
 \begin{exercise}\label{word-embeddings:exr:5}
-Let $\delta = v_c - v_a$, and assume that no other word has a vector with the direction of $v_b$. Show that, as
+Let $\delta = v_c - v_a$. Assume that no word vector is $0$ and that no other word has a vector with the direction of $v_b$. Show that, as
 $\norm\delta\to0$, the word whose vector has the largest cosine with $v_b + \delta$ is eventually $b$. Why does this justify
 excluding $b$ from the search?
 \solutionlink{word-embeddings:exr:5}
