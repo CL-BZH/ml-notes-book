@@ -52,12 +52,14 @@ with a coordinatewise activation $\phi$ (usually $\tanh$), $W_{hh}\in\R^{m\times
 $W_{xh}\in\R^{m\times n}$, $b_h\in\R^m$, $W_{ho}\in\R^{K\times m}$ and $b_o\in\R^K$. For targets
 $y_1,\dots,y_T\in\{1,\dots,K\}$, the loss is
 \[
-  L = \sum_{t=1}^T\ell_t,\qquad \ell_t = -\log\hat y_{t,y_t}.
+  L = \sum_{t=1}^T\ell_t,\qquad \ell_t = -\log\hat y_{t,y_t},
 \]
+where $\hat y_{t,y_t}$ is the coordinate of $\hat y_t$ with the number $y_t$: the probability that the network gives to the right class at time $t$.
 \end{definition}
 
+The letters $n$, $m$ and $K$ are the sizes of the input, of the state and of the output, and $T$ is the length of the sequence.
 The weights carry no index $t$: the same five arrays are used at every step, so the number
-of parameters, $m^2 + mn + m + Km + K$, does not depend on $T$. Unrolling the recursion
+of parameters, $m^2 + mn + m + Km + K$, does not depend on $T$. Replacing $h_{t-1}$ by its own formula, and so on,
 shows what the hidden state is:
 \[
   h_t = \phi\bigl(W_{hh}\,\phi(W_{hh}\,h_{t-2} + W_{xh}x_{t-1} + b_h) + W_{xh}x_t + b_h\bigr)
@@ -72,8 +74,8 @@ decides; \cref{rnn-bptt:sec:vanishing} shows why distant information is hard to 
 (\emph{many-to-many}, as in tagging every word of a sentence). If only the last output
 matters, as in classifying a whole sequence, then $L = \ell_T$ (\emph{many-to-one}); if one
 input is followed by a generated sequence, the outputs are fed back as the next inputs
-(\emph{one-to-many}, \cref{ch:sequence-models}). The gradient computation below covers all
-cases: a step without a loss simply has $\ell_t = 0$.
+(\emph{one-to-many}, \cref{ch:sequence-models}). The gradient computation below covers the first two
+cases: a step without a loss simply has $\ell_t = 0$. In the third one there is one more connection, from the output to the next input.
 
 \begin{figure}[ht]
 \centering
@@ -158,10 +160,10 @@ The partial derivative is the ``direct'' or ``local'' part of it.
 
 \section{Backpropagation through time}\label{rnn-bptt:sec:bptt}
 
-In the graph, $h_t$ has exactly two children: $o_t$ (through which it affects $\ell_t$) and
-$z_{t+1}$ (through which it affects everything that comes later). For $t = T$
+How does a small change of $h_t$ change the loss $L$? In the graph, $h_t$ has exactly two children: $o_t$ (through which it affects $\ell_t$) and
+$z_{t+1}$ (through which it affects everything that comes later), see \cref{rnn-bptt:fig:children}. For $t = T$
 only the first
-exists. This is the whole content of the following theorem.
+exists. So the gradient at $h_t$ is a sum of two terms, and the second one is known if we have already treated the time $t + 1$: we must go backwards in time. The theorem writes this down.
 
 \begin{theorem}[BPTT]\label{rnn-bptt:thm:bptt}
 In the RNN of \cref{rnn-bptt:def:rnn} with a differentiable activation $\phi$, let $\bar o_t = \hat y_t - e_{y_t}$,
@@ -203,14 +205,12 @@ rule through a
 coordinatewise activation (\cref{backpropagation:sec:activation}) gives
 $\bar z_t = \bar h_t\odot\phi'(z_t)$.
 
-\emph{Parameters.} $W_{hh}$ is used by the $T$ nodes $z_1,\dots,z_T$. For the
-node $z_t$ alone, with $h_{t-1}$
-held fixed, the affine rule gives the contribution $\bar z_t\,h_{t-1}^\top$;
-summing over the nodes that
-share the parameter (\cref{computational-graphs:sec:params}) gives $\nabla_{W_{hh}}L$. The other four
-formulas are obtained in the same way: $W_{xh}$ and $b_h$ are used by the $z_t$,
-$W_{ho}$ and $b_o$ by
-the $o_t$.
+\emph{Parameters.} For an affine map $v = Wu + b$ alone, the affine rule gives the contributions $\bar v\,u^\top$ to the gradient for $W$ and $\bar v$ to the gradient for $b$. A parameter that is used by several nodes receives the sum of the contributions of these nodes (\cref{computational-graphs:sec:params}).
+\begin{itemize}[nosep]
+  \item The node $z_t = W_{hh}h_{t-1} + W_{xh}x_t + b_h$ contributes $\bar z_t\,h_{t-1}^\top = \delta_th_{t-1}^\top$ for $W_{hh}$ (with $h_{t-1}$ held fixed), $\delta_tx_t^\top$ for $W_{xh}$ and $\delta_t$ for $b_h$.
+  \item The node $o_t = W_{ho}h_t + b_o$ contributes $\bar o_th_t^\top$ for $W_{ho}$ and $\bar o_t$ for $b_o$.
+\end{itemize}
+The sums over $t = 1,\dots,T$ are the five formulas.
 \end{proof}
 
 The recursion runs backward in time, hence the name. The forward pass must store every
@@ -246,32 +246,36 @@ $z_{t+1}$ (all future losses), then multiplies coordinatewise by $\phi'(z_t)$.}
 \label{rnn-bptt:fig:children}
 \end{figure}
 
-\paragraph{The recursion unrolled.} Iterating the recursion shows where each part of the
-gradient comes from. Write $J_r = \partial h_r/\partial h_{r-1} =
-\diag(\phi'(z_r))\,W_{hh}$ for the Jacobian of one step,
-and, for $s\geq t$,
+\paragraph{The recursion unrolled.} Which part of $\bar h_t$ comes from which loss? One step of the network is the map $h_{r-1}\mapsto h_r = \phi(W_{hh}h_{r-1} + W_{xh}x_r + b_h)$. Its Jacobian is, by the chain rule,
+$J_r = \partial h_r/\partial h_{r-1} =
+\diag(\phi'(z_r))\,W_{hh}$, where $\diag(\phi'(z_r))$ is the diagonal matrix with the entries $\phi'(z_{r,1}),\dots,\phi'(z_{r,m})$. For several steps, from $t$ to $s\geq t$, the Jacobian is the product
 \[
   \frac{\partial h_s}{\partial h_t} = J_sJ_{s-1}\cdots J_{t+1}\qquad(\text{the identity for }s = t).
 \]
 
 \begin{proposition}[Contributions of the future losses]\label{rnn-bptt:prop:unrolled}
+In the RNN of \cref{rnn-bptt:def:rnn}, for $t = 1,\dots,T$,
 \[
   \bar h_t = \sum_{s=t}^T\Bigl(\frac{\partial h_s}{\partial h_t}\Bigr)^{\!\top}W_{ho}^\top\,\bar o_s .
 \]
 \end{proposition}
 
 \begin{proof}
-By backward induction on $t$. For $t = T$ the sum has the single term $W_{ho}^\top\bar o_T$. If the formula holds at $t+1$,
-then $W_{hh}^\top\delta_{t+1} = W_{hh}^\top\diag(\phi'(z_{t+1}))\bar h_{t+1} =
-J_{t+1}^\top\bar h_{t+1}$, and by the induction hypothesis
+By backward induction on $t$. For $t = T$ the sum has the single term $W_{ho}^\top\bar o_T$, which is $\bar h_T$. Suppose that the formula holds at $t+1$. By the theorem $\bar h_t = W_{ho}^\top\bar o_t + W_{hh}^\top\delta_{t+1}$. The coordinatewise product with $\phi'(z_{t+1})$ is the multiplication by $\diag(\phi'(z_{t+1}))$, so
+$W_{hh}^\top\delta_{t+1} = W_{hh}^\top\diag(\phi'(z_{t+1}))\bar h_{t+1} =
+J_{t+1}^\top\bar h_{t+1}$. By the induction hypothesis,
 \[
   \bar h_t = W_{ho}^\top\bar o_t + J_{t+1}^\top\sum_{s=t+1}^T\Bigl(\frac{\partial h_s}{\partial h_{t+1}}\Bigr)^{\!\top}W_{ho}^\top\bar o_s
   = W_{ho}^\top\bar o_t + \sum_{s=t+1}^T\Bigl(\frac{\partial h_s}{\partial h_{t+1}}J_{t+1}\Bigr)^{\!\top}W_{ho}^\top\bar o_s ,
 \]
-and $\frac{\partial h_s}{\partial h_{t+1}}J_{t+1} = \frac{\partial h_s}{\partial h_t}$.
+where we used $J^\top A^\top = (AJ)^\top$. Finally $\frac{\partial h_s}{\partial h_{t+1}}J_{t+1} = J_s\cdots J_{t+2}J_{t+1} = \frac{\partial h_s}{\partial h_t}$, and the first term is the term $s = t$ of the sum.
 \end{proof}
 
-The loss at time $s$ reaches the state at time $t$ through a product of $s - t$ Jacobians. This
+For example, with $T = 3$ the state $h_1$ receives
+\[
+  \bar h_1 = W_{ho}^\top\bar o_1 + J_2^\top W_{ho}^\top\bar o_2 + J_2^\top J_3^\top W_{ho}^\top\bar o_3 ,
+\]
+one term for each of the losses $\ell_1,\ell_2,\ell_3$. The loss at time $s$ reaches the state at time $t$ through a product of $s - t$ Jacobians. This
 product is the object of \cref{rnn-bptt:sec:vanishing}.
 
 \section{From one weight to the matrix \texorpdfstring{$W_{hh}$}{W\_hh}}\label{rnn-bptt:sec:weight}
@@ -310,56 +314,30 @@ z_t/\partial W_{hh}$. Fixing the output index $i$ gives an
 $m\times m$ slice, the derivative of the single number $z_{t,i}$ with respect to
 the whole matrix: it
 is zero except in row $k = i$, which contains $h_{t-1}^\top$ (\cref{rnn-bptt:fig:slices}). The array is very sparse,
-with $m^2$ non-zero entries out of $m^3$, because $z_{t,i}$ depends only on row
+with at most $m^2$ non-zero entries out of $m^3$, because $z_{t,i}$ depends only on row
 $i$ of $W_{hh}$.
 
-\begin{figure}[H]
+\begin{figure}[ht]
 \centering
-\begin{tikzpicture}[scale=1.1]
-  \node[inner sep=0pt, opacity=0.55] (back) at (6.6,5.0) {%
-    $\begin{bNiceMatrix}
-      0 & 0 & \Cdots & 0 \\
-      \Vdots & \Vdots & & \Vdots \\
-      0 & 0 & \Cdots & 0 \\
-      (h_{t-1})_1 & (h_{t-1})_2 & \Cdots & (h_{t-1})_m
-    \end{bNiceMatrix}$};
-  \node[font=\scriptsize, text=bookaccent] at ($(back.east)+(0.45,0.9)$) {$i = m$};
-  \node[inner sep=0pt, opacity=0.8] (middle) at (3.3,2.5) {%
-    $\begin{bNiceMatrix}
-      0 & 0 & \Cdots & 0 \\
-      \Vdots & \Vdots & & \Vdots \\
-      (h_{t-1})_1 & (h_{t-1})_2 & \Cdots & (h_{t-1})_m \\
-      \Vdots & \Vdots & & \Vdots \\
-      0 & 0 & \Cdots & 0
-    \end{bNiceMatrix}$};
-  \node[font=\scriptsize, text=bookaccent] at ($(middle.east)+(0.45,1.1)$)
-  {slice $i$};
-  \node[font=\scriptsize, text=bookexample!80!black, anchor=east]
-    at ($(middle.west)+(-0.1,0)$) {row $k = i$};
-  \node[inner sep=0pt, fill=white] (front) at (0,0) {%
-    $\begin{bNiceMatrix}
-      (h_{t-1})_1 & (h_{t-1})_2 & \Cdots & (h_{t-1})_m \\
-      0 & 0 & \Cdots & 0 \\
-      \Vdots & \Vdots & & \Vdots \\
-      0 & 0 & \Cdots & 0
-    \end{bNiceMatrix}$};
-  \node[font=\scriptsize, text=bookaccent] at ($(front.east)+(0.4,0.9)$) {$i = 1$};
-  \draw[dotted, gray] (back.north west) -- (front.north west);
-  \draw[dotted, gray] (back.north east) -- (front.north east);
-  \draw[dotted, gray] (back.south east) -- (front.south east);
-  \draw[->, thick, bookpitfall!80] ($(front.south west)+(0.1,-0.25)$) --
-    node[midway, below, font=\scriptsize]{$l$ (column of $W_{hh}$)} ($(front.south east)+(-0.1,-0.25)$);
-  \draw[->, thick, bookexample!80!black] ($(front.north west)+(-0.25,-0.1)$) --
-    node[midway, left, font=\scriptsize, align=right]{$k$ (row\\ of $W_{hh}$)} ($(front.south west)+(-0.25,0.1)$);
-  \draw[->, thick, bookaccent] ($(front.east)+(1.0,-0.4)$) --
-    node[midway, below right, font=\scriptsize]{$i$ (slices)} ++(6.6,5.0);
+\begin{tikzpicture}[x=1cm, y=1cm, font=\small]
+  % three slices of 4 x 4 cells
+  \foreach \s/\r in {0/0, 5.2/2, 10.4/3} {
+    \fill[bookexample!30] (\s,{-0.6*\r}) rectangle ++(3.6,-0.6);
+    \draw[gray!70, xstep=0.9, ystep=0.6, shift={(\s,0)}] (0,0) grid (3.6,-2.4);
+    \draw[thick] (\s,0) rectangle ++(3.6,-2.4);
+    \foreach \q in {1,2,3} \foreach \c in {0,1,2,3} {\pgfmathsetmacro{\y}{-0.3-0.6*mod(\r+\q,4)} \node[gray] at ({\s+0.45+0.9*\c},\y) {$0$};}
+    \foreach \c/\l in {0/1,1/2,2/3,3/4} \node[font=\scriptsize] at ({\s+0.45+0.9*\c},{-0.3-0.6*\r}) {$h_{t-1,\l}$};}
+  \node[bookaccent, anchor=south] at (1.8,0.1) {slice $i = 1$};
+  \node[bookaccent, anchor=south] at (7.0,0.1) {slice $i = 3$};
+  \node[bookaccent, anchor=south] at (12.2,0.1) {slice $i = 4$};
+  \node at (4.4,-1.2) {$\cdots$};
+  \draw[->, thick] (0,-2.65) -- (3.6,-2.65) node[midway, below] {column $l$ of $W_{hh}$};
+  \draw[->, thick] (-0.25,0) -- (-0.25,-2.4) node[midway, left, align=right] {row $k$\\of $W_{hh}$};
 \end{tikzpicture}
-\caption{The array $\partial z_t/\partial W_{hh}$, drawn as $m$ slices of size
-$m\times m$. Slice $i$ is
+\caption{Three of the four slices of the array $\partial z_t/\partial W_{hh}$ for $m = 4$, with $h_{t-1} = (h_{t-1,1},\dots,h_{t-1,4})$. The slice $i$ is the matrix
 $\partial z_{t,i}/\partial W_{hh} = e_i\,h_{t-1}^\top$, with $e_i$ the $i$-th
-standard basis vector of $\R^m$: only its row $k = i$ is non-zero, and it
-contains $h_{t-1}^\top$. Three slices are drawn: the first ($i = 1$), a
-generic one (slice $i$) and the last ($i = m$).}
+standard basis vector of $\R^m$: only its row $k = i$ (orange) can be non-zero, and it
+contains $h_{t-1}^\top$.}
 \label{rnn-bptt:fig:slices}
 \end{figure}
 
@@ -371,7 +349,13 @@ the $i$-th slice by the number $\delta_{t,i}$ and adds the slices
   \sum_{i=1}^m\delta_{t,i}\,e_i\,h_{t-1}^\top
   = \Bigl(\sum_{i=1}^m\delta_{t,i}e_i\Bigr)h_{t-1}^\top = \delta_t\,h_{t-1}^\top .
 \]
-The contraction of the sparse array with the error signal is an outer product, which is
+For $m = 2$ and $h_{t-1} = (a, b)$ this reads
+\[
+  \delta_{t,1}\begin{bmatrix}a & b\\ 0 & 0\end{bmatrix} + \delta_{t,2}\begin{bmatrix}0 & 0\\ a & b\end{bmatrix}
+  = \begin{bmatrix}\delta_{t,1}a & \delta_{t,1}b\\ \delta_{t,2}a & \delta_{t,2}b\end{bmatrix}
+  = \begin{bmatrix}\delta_{t,1}\\ \delta_{t,2}\end{bmatrix}\begin{bmatrix}a & b\end{bmatrix} .
+\]
+This sum over the slices, the \emph{contraction} of the array with the error signal, is an outer product, which is
 the matrix of the entries \eqref{rnn-bptt:eq:entry} at time $t$. This is the computation of
 \cref{backpropagation:sec:affine}, where $\partial y/\partial W$ was the same array for a single affine map.
 
@@ -444,9 +428,13 @@ $2$ & $(1.0194,\ -0.2825)$ & $(0.7696,\ -0.2752)$ & $(0.6895,\ 0.3105)$ & $1.169
 $3$ & $(-0.5326,\ 0.5438)$ & $(-0.4874,\ 0.4959)$ & $(0.2714,\ 0.7286)$ & $1.3041$
 \end{tabular}
 \end{center}
-For instance $z_2 = W_{hh}h_1 + W_{xh}x_2 = (0.5\cdot0.7616 + 0.3\cdot0.4621 +
-0.5,\ 0.2\cdot0.7616 - 0.4\cdot0.4621 - 0.25) = (1.0194,\ -0.2825)$. The
-loss is $L = 2.7675$.
+For instance, at $t = 1$ the scores are $o_1 = W_{ho}h_1 = (0.7616 + 0.4621,\ 0.5\cdot0.7616 - 0.5\cdot0.4621) = (1.2237,\ 0.1497)$; the softmax gives $\hat y_{1,1} = 1/(1 + e^{0.1497 - 1.2237}) = 0.7454$, and $\ell_1 = -\log0.7454 = 0.2939$ because the right class is $1$. At $t = 2$,
+\begin{align*}
+  z_2 = W_{hh}h_1 + W_{xh}x_2 &= (0.5\cdot0.7616 + 0.3\cdot0.4621 + 0.5,\ 0.2\cdot0.7616 - 0.4\cdot0.4621 - 0.25)\\
+  &= (1.0194,\ -0.2825) .
+\end{align*}
+The
+loss is $L = 0.2939 + 1.1695 + 1.3041 = 2.7675$.
 
 \emph{Backward pass}, from $t = 3$, with $\phi'(z_t) = 1 - \tanh^2(z_t) = 1 - h_t^2$, coordinate by coordinate:
 \begin{center}
@@ -457,8 +445,12 @@ $2$ & $(0.6895,\ -0.6895)$ & $(0.3707,\ -0.6212)$ & $(0.1511,\ -0.5742)$\\
 $1$ & $(-0.2546,\ 0.2546)$ & $(-0.1666,\ 0.1070)$ & $(-0.0700,\ 0.0841)$
 \end{tabular}
 \end{center}
-At $t = 2$, the two children contribute $W_{ho}^\top\bar o_2 = (0.3447,\ -1.0342)$ (current loss) and
-$W_{hh}^\top\delta_3 = (0.0259,\ 0.4130)$ (future loss). The second is not small: on the second
+The row $t = 3$ is computed in \cref{rnn-bptt:exr:3}. At $t = 2$, the two children contribute
+\begin{align*}
+  W_{ho}^\top\bar o_2 &= (0.6895 - 0.5\cdot0.6895,\ -0.6895 - 0.5\cdot0.6895) = (0.3447,\ -1.0342),\\
+  W_{hh}^\top\delta_3 &= (-0.5\cdot0.2778 + 0.2\cdot0.8242,\ 0.3\cdot0.2778 + 0.4\cdot0.8242) = (0.0259,\ 0.4130) .
+\end{align*}
+The first one comes from the current loss $\ell_2$, the second one from the future loss $\ell_3$; their sum is $\bar h_2 = (0.3707,\ -0.6212)$. The second term is not small: on the second
 coordinate of $h_2$ it is about $40\%$ of the direct term, with the opposite sign.
 
 \emph{Gradient of $W_{hh}$.} The contributions $\delta_th_{t-1}^\top$ are
@@ -523,10 +515,16 @@ be the largest singular value of $W_{hh}$. Then, for $s\geq t$,
 \end{proposition}
 
 \begin{proof}
-The spectral norm is submultiplicative, and the norm of a diagonal matrix is the largest
-absolute value of its diagonal entries, so $\norm{\diag(\phi'(z_r))W_{hh}}_2\leq\gamma
-\sigma_1$ for every factor. The product has $s - t$ factors.
+The spectral norm satisfies $\norm{AB}_2\leq\norm A_2\norm B_2$, and the norm of a diagonal matrix is the largest
+absolute value of its diagonal entries. So each factor satisfies
+\[
+  \norm{\diag(\phi'(z_r))W_{hh}}_2\leq\norm{\diag(\phi'(z_r))}_2\,\norm{W_{hh}}_2 = \max_{1\leq i\leq m}\abs{\phi'(z_{r,i})}\cdot\sigma_1\leq\gamma
+\sigma_1 .
+\]
+The norm of the product is at most the product of the norms of its $s - t$ factors, hence at most $(\gamma\sigma_1)^{s-t}$. (For $s = t$ both sides are $1$.)
 \end{proof}
+
+For example, for $\tanh$ with $\sigma_1 = 0.9$ the norm is at most $0.9^{60}\approx0.0018$ over $60$ steps; for the logistic sigmoid with $\sigma_1 = 2$ it is at most $0.5^{20}\approx10^{-6}$ over $20$ steps.
 
 Two consequences follow. They correspond to the statements of
 Pascanu, Mikolov and Bengio (\emph{On the Difficulty of Training Recurrent Neural Networks}, 2013).
@@ -544,32 +542,8 @@ Pascanu, Mikolov and Bengio (\emph{On the Difficulty of Training Recurrent Neura
         without activation a matrix with $\sigma_1>1$ can have powers that tend to $0$
         (\cref{rnn-bptt:exr:nonnormal}).
 \end{itemize}
-Pascanu et al.\ state these conditions with the largest \emph{eigenvalue modulus} of $W_{hh}$ (its
-spectral radius $\rho$). For a symmetric matrix, or more generally a normal one,
-$\rho = \sigma_1$ and the two
-statements coincide. For a general matrix only $\rho\leq \sigma_1$ holds, and
-the bound of
-\cref{rnn-bptt:prop:bound} is the one that the argument proves. In a \emph{linear} RNN, where the products are the powers
-$W_{hh}^d$, the condition $\rho<1$ is the right one for the long run ($W_{hh}^d\to0$ if and only if $\rho<1$), but the powers can
-first be large for many steps (\cref{rnn-bptt:exr:nonnormal}). With an activation, $\rho<1/\gamma$ does not even
-prevent an exponential growth, as the next example shows.
 
-\begin{example}[Exploding gradients with zero eigenvalues]\label{rnn-bptt:ex:nilpotent}
-Take $\phi = \tanh$ ($\gamma = 1$), no input ($W_{xh} = 0$), and
-\[
-  W_{hh} = \begin{bmatrix}2 & -2\\ 2 & -2\end{bmatrix},\qquad b_h = (2, 10),\qquad h_0 = (0, 1) .
-\]
-Since $W_{hh}^2 = 0$, both eigenvalues of $W_{hh}$ are $0$, while $\sigma_1 = 4$. The first pre-activation is
-$z_1 = (2\cdot0 - 2\cdot1 + 2,\ 2\cdot0 - 2\cdot1 + 10) = (0, 8)$, and $h_1 = (0, \tanh8)$ with $1 - \tanh8 = 2\cdot10^{-7}$: the state is almost
-unchanged, and it stays close to $(0,1)$ during the first ten steps. There $\phi'(z_{r,1})\approx1$, while the second unit is
-saturated, $\phi'(z_{r,2})\approx5\cdot10^{-7}$. So each factor is close to
-\[
-  M = \begin{bmatrix}1 & 0\\ 0 & 0\end{bmatrix}\begin{bmatrix}2 & -2\\ 2 & -2\end{bmatrix} = \begin{bmatrix}2 & -2\\ 0 & 0\end{bmatrix},
-  \qquad M^2 = 2M,\qquad M^d = 2^{d-1}M ,
-\]
-and the products double at every step: $\norm{\partial h_{10}/\partial h_0}_2\approx2^9\norm M_2 = 2^9\cdot2\sqrt2\approx1448$. The saturation of one unit
-has destroyed the cancellation that made $W_{hh}^2 = 0$.
-\end{example}
+\Cref{rnn-bptt:fig:vanishing} shows the three cases on random networks.
 
 \begin{figure}[ht]
 \centering
@@ -597,6 +571,44 @@ anyway. With $\sigma_1 = 2$ it grows.}
 \label{rnn-bptt:fig:vanishing}
 \end{figure}
 
+\paragraph{Singular values or eigenvalues?} Pascanu et al.\ state these conditions with the largest modulus of an \emph{eigenvalue} of $W_{hh}$, its
+\emph{spectral radius} $\rho$. For a symmetric matrix, or more generally a normal one ($WW^\top = W^\top W$),
+$\rho = \sigma_1$ and the two
+statements coincide. For a general matrix only $\rho\leq \sigma_1$ holds, and what the proof above gives is the condition on $\sigma_1$. Is a condition on $\rho$ enough?
+\begin{itemize}
+  \item In a \emph{linear} RNN ($\phi(z) = z$) the products are the powers
+$W_{hh}^d$, and $W_{hh}^d\to0$ if and only if $\rho<1$: in the long run the eigenvalues decide. But the powers can
+first be large for many steps (\cref{rnn-bptt:exr:nonnormal}).
+  \item With a nonlinear activation the condition $\rho<1/\gamma$ does not even
+prevent an exponential growth over many steps, as the next example shows.
+\end{itemize}
+
+\begin{example}[Exploding gradients with zero eigenvalues]\label{rnn-bptt:ex:nilpotent}
+Take $\phi = \tanh$ ($\gamma = 1$), no input ($W_{xh} = 0$), and
+\[
+  W_{hh} = \begin{bmatrix}2 & -2\\ 2 & -2\end{bmatrix},\qquad b_h = (2, 10),\qquad h_0 = (0, 1) .
+\]
+\emph{The matrix.} $W_{hh}^2 = \begin{bsmallmatrix}4 - 4 & -4 + 4\\ 4 - 4 & -4 + 4\end{bsmallmatrix} = 0$, so both eigenvalues of $W_{hh}$ are $0$ and $\rho = 0$. In a linear RNN with this matrix all the products of two or more Jacobians would be $0$. But $\sigma_1 = 4$ (the matrix has rank $1$, and $\sigma_1$ is the square root of the sum of the squares of its entries, $\sqrt{16}$).
+
+\emph{The states.} The first pre-activation is
+$z_1 = (2\cdot0 - 2\cdot1 + 2,\ 2\cdot0 - 2\cdot1 + 10) = (0, 8)$, and $h_1 = (\tanh0, \tanh8) = (0,\ 1 - 2.3\cdot10^{-7})$: the state is almost
+unchanged. It stays close to $(0,1)$ during the first ten steps: a computation gives $h_{10} = (0.00023,\ 1 - 2.2\cdot10^{-7})$.
+
+\emph{The Jacobians.} So, for $r\leq10$, $z_{r,1}\approx0$ and $\phi'(z_{r,1})\approx1$, while the second unit is
+saturated: $z_{r,2}\approx8$ and $\phi'(z_{r,2}) = 1 - \tanh^2(z_{r,2})\approx5\cdot10^{-7}$. Each factor $J_r = \diag(\phi'(z_r))W_{hh}$ is close to
+\[
+  M = \begin{bmatrix}1 & 0\\ 0 & 0\end{bmatrix}\begin{bmatrix}2 & -2\\ 2 & -2\end{bmatrix} = \begin{bmatrix}2 & -2\\ 0 & 0\end{bmatrix} .
+\]
+Now $M^2 = \begin{bsmallmatrix}4 & -4\\ 0 & 0\end{bsmallmatrix} = 2M$, hence $M^d = 2^{d-1}M$ for $d\geq1$: the products double at every step. With $\norm M_2 = \sqrt{2^2 + 2^2} = 2\sqrt2$ (rank $1$ again),
+\[
+  \Bigl\|\frac{\partial h_{10}}{\partial h_0}\Bigr\|_2\approx2^9\cdot2\sqrt2\approx1448 .
+\]
+The exact product of the ten Jacobians has the same norm to four digits.
+
+\emph{Why.} In $W_{hh}^2$ the two units cancel each other: $2\cdot2$ through the first unit, $-2\cdot2$ through the second one. The saturation of the second unit removes its half of the sum, and
+the cancellation that made $W_{hh}^2 = 0$ is destroyed. The eigenvalues of $W_{hh}$ do not see this; the singular values allow for it, since $(\gamma\sigma_1)^{10} = 4^{10}$ is larger than $1448$.
+\end{example}
+
 \begin{pitfall}[What vanishes]
 ``The gradient vanishes'' is loose language. The gradient $\nabla_{W_{hh}}L$ is a sum over pairs $(t,s)$
 with $t\leq s$ of terms involving $\partial h_s/\partial h_t$. When the Jacobian products decay, the terms with $s - t$
@@ -616,7 +628,7 @@ called between \texttt{backward()} and \texttt{step()}. Clipping does nothing ag
 contributions. An orthogonal initialization of $W_{hh}$ delays them; the usual remedy is to change the
 architecture: the gated networks of
 \cref{ch:gated-rnn} add a path through time whose Jacobian is not a product of
-$\diag(\phi')\,W_{hh}$.
+matrices $\diag(\phi'(z_r))\,W_{hh}$.
 
 \section{Truncated BPTT}\label{rnn-bptt:sec:truncated}
 
@@ -633,20 +645,49 @@ length $\tau$ and processes them in order:
         treated as a constant input;
   \item the parameters are updated after every chunk.
 \end{itemize}
-The gradient computed for a chunk is therefore the exact gradient of the chunk's losses
-with respect to the parameters \emph{used inside the chunk}, with the initial state fixed. It
-ignores the effect of the parameters on the initial state: a loss at the $k$-th step of a chunk
-sends its gradient back through $k - 1$ steps only, so no dependency of $\tau$ steps or more receives any
-gradient. The sum of the gradients of the chunks is therefore not the gradient of $L$, and not
-an unbiased estimate of it: truncated BPTT is \emph{biased}. In \cref{rnn-bptt:ex:numbers}, with $\tau = 1$ and
-the parameters kept fixed, the chunks give for $W_{hh}$ the sum
-$\begin{bsmallmatrix}-0.1067 & 0.0115\\ -0.0937 & 0.2149\end{bsmallmatrix}$ (\cref{rnn-bptt:exr:5}) instead of $\begin{bsmallmatrix}-0.0987 & 0.0066\\ 0.1970 & 0.0385\end{bsmallmatrix}$: one entry even has
-the wrong sign. Each chunk costs $O(\tau m)$ memory instead of
-$O(Tm)$.
+Each chunk needs $O(\tau m)$ memory for its states, instead of $O(Tm)$ for the whole sequence.
+
+\paragraph{What is lost.} Put the parameters at one fixed value for a moment, and compare the sum of the gradients of the chunks with the gradient of $L$. By \cref{rnn-bptt:thm:bptt,rnn-bptt:prop:unrolled},
+\[
+  \nabla_{W_{hh}}L = \sum_{t=1}^T\delta_th_{t-1}^\top,\qquad\delta_t = \phi'(z_t)\odot\sum_{s=t}^T\Bigl(\frac{\partial h_s}{\partial h_t}\Bigr)^{\!\top}W_{ho}^\top\,\bar o_s :
+\]
+the gradient is a sum over all the pairs $(t,s)$ with $t\leq s$, where $t$ is the time at which the weight is used and $s$ the time of the loss. In a chunk, the incoming state is a constant and only the losses of the chunk are seen. So truncated BPTT computes the same sum restricted to the pairs in which $t$ and $s$ lie in the \emph{same chunk}
+(\cref{rnn-bptt:fig:truncated}). In particular:
+\begin{itemize}[nosep]
+  \item a pair with $s - t\geq\tau$ is never kept: no dependency over $\tau$ steps or more receives any gradient;
+  \item a shorter dependency is lost too when it crosses the border of two chunks. The first loss of a chunk sends no gradient at all to the earlier steps.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.62cm, y=0.62cm, font=\small]
+  \foreach \t in {1,...,6} \foreach \s in {\t,...,6} \fill[gray!18] (\t,\s) rectangle ++(1,1);
+  \foreach \t/\s in {1/1,1/2,1/3,2/2,2/3,3/3,4/4,4/5,4/6,5/5,5/6,6/6} \fill[bookaccent!45] (\t,\s) rectangle ++(1,1);
+  \draw[gray, step=1] (1,1) grid (7,7);
+  \draw[very thick, bookpitfall] (4,1) -- (4,7) (1,4) -- (7,4);
+  \foreach \t in {1,...,6} {\node[anchor=north] at (\t+0.5,0.95) {$\t$}; \node[anchor=east] at (0.95,\t+0.5) {$\t$};}
+  \node[anchor=north] at (4,0.1) {time $t$ of the use of $W_{hh}$};
+  \node[anchor=south, rotate=90] at (0.1,4) {time $s$ of the loss};
+  \fill[bookaccent!45] (8,5.6) rectangle ++(0.7,0.7); \node[anchor=west] at (8.8,5.95) {kept: $t$ and $s$ in the same chunk};
+  \fill[gray!18] (8,4.5) rectangle ++(0.7,0.7); \node[anchor=west] at (8.8,4.85) {ignored};
+\end{tikzpicture}
+\caption{The $21$ terms $(t,s)$, $t\leq s$, of the gradient for $T = 6$. Truncated BPTT with chunks of length $\tau = 3$ (the red lines separate the two chunks) keeps the $12$ blue ones and ignores the $9$ grey ones. The pair $(3,4)$ is ignored although its two times are neighbours.}
+\label{rnn-bptt:fig:truncated}
+\end{figure}
+
+The ignored terms do not cancel each other in general, neither for one sequence nor on average over the sequences of the data. So the result is not the gradient of $L$ plus a noise of mean $0$, as with mini-batches, but an estimate with a systematic error: truncated BPTT is \emph{biased}. The error can be large. In \cref{rnn-bptt:ex:numbers} with $\tau = 1$, where only the pairs $(t,t)$ are kept, the
+chunks give for $W_{hh}$ (\cref{rnn-bptt:exr:5})
+\[
+  \begin{bmatrix}-0.1067 & 0.0115\\ -0.0937 & 0.2149\end{bmatrix}\qquad\text{instead of}\qquad\begin{bmatrix}-0.0987 & 0.0066\\ 0.1970 & 0.0385\end{bmatrix} ,
+\]
+and one entry even has
+the wrong sign. (In a real training there is one more difference: the parameters change after each chunk, so the incoming state was computed with slightly older parameters.)
+
+\paragraph{In code} the incoming state is cut from the graph with \texttt{detach()}:
 
 \begin{lstlisting}[language=Python]
 h = torch.zeros(batch_size, hidden_size)
-for chunk_x, chunk_y in chunks:                 # consecutive pieces of the sequence
+for chunk_x, chunk_y in chunks:                 # consecutive pieces
     h = h.detach()                              # keep the value, cut the graph
     loss = 0.0
     for x_t, y_t in zip(chunk_x, chunk_y):
@@ -666,7 +707,7 @@ $W_{xh}x_t$, as in \cref{backpropagation:sec:batch}.)
 \section{Appendix: a proof of the chain rule}\label{rnn-bptt:sec:chain-proof}
 
 Everything in this chapter rests on the chain rule (\cref{backpropagation:thm:chain}). We
-prove it, because a common proof contains a gap.
+prove it, because a common proof contains a gap. The idea is simple: $f$ is $Av$ plus a small remainder, $g$ is $Bw$ plus a small remainder, so $g\circ f$ is $BAv$ plus terms that must be shown to be small.
 
 \begin{theorem}\label{rnn-bptt:thm:chain}
 Let $f:\R^n\to\R^m$ be differentiable at $x$ and $g:\R^m\to\R^p$ differentiable at $y = f(x)$, with Jacobians $A = J_f(x)$
@@ -674,7 +715,7 @@ and $B = J_g(y)$. Then $g\circ f$ is differentiable at $x$ and $J_{g\circ f}(x) 
 \end{theorem}
 
 \begin{proof}
-Differentiability of $f$ at $x$ means $f(x + v) = f(x) + Av + \eta(v)$ with
+\emph{The two remainders.} Differentiability of $f$ at $x$ means $f(x + v) = f(x) + Av + \eta(v)$ with
 $\norm{\eta(v)}/\norm v\to0$ as $v\to0$. For $g$, define
 \[
   \varepsilon(w) = \frac{g(y + w) - g(y) - Bw}{\norm w}\quad(w\in\R^m,\
@@ -682,13 +723,17 @@ $\norm{\eta(v)}/\norm v\to0$ as $v\to0$. For $g$, define
 \]
 so that $g(y + w) = g(y) + Bw + \norm w\,\varepsilon(w)$ holds for \emph{every}
 $w$, including $w = 0$, and $\varepsilon(w)\to0 = \varepsilon(0)$
-as $w\to0$: $\varepsilon$ is continuous at $0$. Put $\kappa(v) = f(x + v) - f(x)
-= Av + \eta(v)$. Then
+as $w\to0$: $\varepsilon$ is continuous at $0$.
+
+\emph{The composition.} Put $\kappa(v) = f(x + v) - f(x)
+= Av + \eta(v)$, the displacement of $y$. Then
 \[
   g(f(x + v)) = g(y + \kappa(v)) = g(y) + BAv + \underbrace{B\eta(v) +
   \norm{\kappa(v)}\,\varepsilon(\kappa(v))}_{R(v)} ,
 \]
-and it remains to show $\norm{R(v)}/\norm v\to0$. First, $\norm{B\eta(v)}/\norm
+and it remains to show $\norm{R(v)}/\norm v\to0$.
+
+\emph{The remainder is small.} First, $\norm{B\eta(v)}/\norm
 v\leq\norm B\,\norm{\eta(v)}/\norm v\to0$. Second,
 \[
   \frac{\norm{\kappa(v)}}{\norm v}\leq\norm A + \frac{\norm{\eta(v)}}{\norm v},
@@ -737,12 +782,14 @@ An RNN reads sequences of $100$-dimensional word vectors with $m = 128$ hidden u
 predicts one of $K = 10$ tags at every step. Count its parameters. How many would an MLP with
 one hidden layer of $128$ units need to read sentences of $50$ words at once and output
 $50$ tags?
+\hint{the MLP reads the $50$ word vectors as one vector, and outputs $10$ scores for each word.}
 \solutionlink{rnn-bptt:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{rnn-bptt:exr:2}
 In a many-to-one RNN, the loss is $L = \ell_T$ only. Write the BPTT recursion and the
 gradient of $W_{ho}$. Express $\bar h_t$ with the Jacobian products.
+\hint{what is $\bar o_t$ for $t<T$?}
 \solutionlink{rnn-bptt:exr:2}
 \end{exercise}
 
@@ -767,7 +814,8 @@ gradients? Is $\sigma_1>1$ sufficient for the powers to grow without bound?
 Truncated BPTT with chunks of length $\tau = 1$, the parameters being kept fixed. Show that the computed gradients
 for $W_{hh}$ have the sum
 $\sum_t\bigl((W_{ho}^\top\bar o_t)\odot\phi'(z_t)\bigr)h_{t-1}^\top$. Which term
-of \cref{rnn-bptt:prop:unrolled} is kept?
+of \cref{rnn-bptt:prop:unrolled} is kept? Compute this sum in \cref{rnn-bptt:ex:numbers}.
+\hint{a chunk contains one step and one loss: which children does $h_t$ have in its graph?}
 \solutionlink{rnn-bptt:exr:5}
 \end{exercise}
 
