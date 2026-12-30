@@ -6,10 +6,10 @@
 A language model assigns a probability to every sequence of words. The simplest
 non-trivial one, the \emph{bigram} model, predicts each word from the previous word only.
 It can be estimated by counting, or trained as a multinomial logistic regression (softmax
-regression) whose input is the one-hot code of the previous word. This chapter shows that
+regression) whose input is the one-hot code of the previous word: the vector with a $1$ at the number of this word and $0$ elsewhere. This chapter shows that
 the two approaches are the same model, derives the gradient once and carefully, and
 uses the comparison to explain what the one-hot target of the cross-entropy loss means,
-why unseen bigrams are a problem, and what regularization does about it. You will learn
+why unseen bigrams (pairs of words that never follow each other in the training text) are a problem, and what regularization does about it. You will learn
 \begin{itemize}[nosep]
   \item the bigram model as an autoregressive model with a one-word memory, and its
         maximum-likelihood estimate by counting;
@@ -35,26 +35,39 @@ probability,
   p(w_1,\dots,w_T) = \prod_{t=1}^Tp(w_t\mid w_0,\dots,w_{t-1}),
 \]
 so a language model is an autoregressive model (\cref{sequence-models:sec:autoregressive}): a
-model of the next word given all the previous ones. With the end symbol, the
+model of the next word given all the previous ones. The word $w_0$ is not predicted: it is always $\langle s\rangle$.
+
+\paragraph{Do the probabilities of all the sentences sum to $1$?} Imagine that the model writes a sentence word by word, each word drawn from
+$p(\cdot\mid w_0,\dots,w_{t-1})$, and stops at $\langle/s\rangle$. The probabilities of the sentences of length $T$ sum to the probability that the
+end symbol appears at the time $T$. Hence the
 probabilities of the sentences of all lengths sum to the probability that
 $\langle/s\rangle$ is eventually produced. This probability is $1$ as soon as,
 for example, there is an $\varepsilon > 0$ with
-$p(\langle/s\rangle\mid w_0,\dots,w_{t-1})\geq\varepsilon$ for every prefix:
-the probability that no end symbol has appeared after $T$ words is then
-at most $(1 - \varepsilon)^T$, which tends to $0$. Without such a condition
-the sum can be smaller than $1$ (a model that never predicts
-$\langle/s\rangle$ gives probability $0$ to every finite sentence). A recurrent
-network can condition on the whole prefix.
-The \emph{bigram} model makes the Markov assumption that only the last word matters:
+$p(\langle/s\rangle\mid w_0,\dots,w_{t-1})\geq\varepsilon$ for every prefix $w_0,\dots,w_{t-1}$. Indeed, let $q_T$ be the probability that no end symbol
+has appeared among the first $T$ words. At each time the writing goes on with a probability at most $1 - \varepsilon$, so
+\[
+  q_T\leq(1 - \varepsilon)\,q_{T-1}\leq\dots\leq(1 - \varepsilon)^T\,q_0 = (1 - \varepsilon)^T\longrightarrow0 .
+\]
+Without such a condition
+the sum can be smaller than $1$. If the model gives $\langle/s\rangle$ the probability $1/(t+1)^2$ at the time $t$, whatever the prefix, then
+\[
+  q_T = \prod_{t=1}^T\Bigl(1 - \frac1{(t+1)^2}\Bigr) = \prod_{t=1}^T\frac{t\,(t+2)}{(t+1)^2}
+  = \frac{1}{T+1}\cdot\frac{T+2}{2}\longrightarrow\frac12 ,
+\]
+because both $\prod_t\frac t{t+1}$ and $\prod_t\frac{t+2}{t+1}$ telescope: half of the probability goes to sentences that never end.
+
+\paragraph{The bigram model.} The number of possible prefixes $w_0,\dots,w_{t-1}$ grows exponentially with $t$, and most of them never occur in a corpus. The \emph{bigram} model makes the Markov assumption that only the last word matters:
 \[
   p(w_t\mid w_0,\dots,w_{t-1}) = p(w_t\mid w_{t-1}) .
 \]
-It is described by a $V\times V$ table $\theta_{ij} = p(\text{next} = j\mid\text{previous} = i)$, each row a probability distribution.
+It is described by a $V\times V$ table with the entries $\theta_{ij} = p(\text{next} = j\mid\text{previous} = i)$. Each row contains the probabilities of a distribution over the next word: $\theta_{ij}\geq0$ and $\sum_j\theta_{ij} = 1$.
+We write $\theta_{i\cdot}$ for the distribution in the row $i$.
 
 \paragraph{Maximum likelihood by counting.} Cut each training sentence into its
 bigrams (a sentence $w_0,\dots,w_T$ gives $T$ of them, and no bigram joins two sentences); let
 $(i_n, j_n)$, $n = 1,\dots,N$, be the bigrams of all the sentences, $C_{ij}$ the number of occurrences of the bigram $(i, j)$ and $C_i = \sum_jC_{ij}$ the
-number of bigrams that start with $i$. We write $\log0 = -\infty$ and $0\log0 = 0$: a bigram
+number of bigrams that start with $i$. The sentences are treated as independent, so the probability of the corpus is the product of the probabilities of its sentences, that is the product of
+$\theta_{i_nj_n}$ over all the bigrams. The factor $\theta_{ij}$ appears $C_{ij}$ times in this product. We write $\log0 = -\infty$ and $0\log0 = 0$: a bigram
 that does not occur contributes nothing to a sum, whatever its probability.
 
 \begin{proposition}[Count estimate]\label{bigram-models:prop:counts}
@@ -64,19 +77,34 @@ probability distributions, by $\hat\theta_{ij} = C_{ij}/C_i$ for every $i$ with 
 
 \begin{proof}
 The log-likelihood is a sum of one term per row, $\sum_jC_{ij}\log\theta_{ij}$, and the rows are constrained
-separately, so each row is maximized separately. For $C_i > 0$, $\sum_jC_{ij}\log\theta_{ij} = C_i\sum_j\hat\theta_{ij}\log\theta_{ij}$, and by Gibbs'
-inequality, $\mathrm{KL}(\hat\theta_{i\cdot}\Vert\theta_{i\cdot})\geq0$, which is
-proved in \cref{bayes-decision-theory:prop:logloss},
+separately, so each row is maximized separately. If $C_i = 0$, the term is $0$ for every choice of the row, which is therefore not determined. Let $C_i > 0$. With $C_{ij} = C_i\hat\theta_{ij}$,
 \[
-  \sum_j\hat\theta_{ij}\log\theta_{ij}\leq\sum_j\hat\theta_{ij}\log\hat\theta_{ij},
+  \sum_jC_{ij}\log\hat\theta_{ij} - \sum_jC_{ij}\log\theta_{ij} = C_i\sum_j\hat\theta_{ij}\log\frac{\hat\theta_{ij}}{\theta_{ij}}
+  = C_i\,\mathrm{KL}(\hat\theta_{i\cdot}\Vert\theta_{i\cdot})\geq0
 \]
-with equality iff $\theta_{i\cdot} = \hat\theta_{i\cdot}$.
+by Gibbs'
+inequality (proved in \cref{bayes-decision-theory:prop:logloss}),
+with equality iff $\theta_{i\cdot} = \hat\theta_{i\cdot}$. Hence $\hat\theta_{i\cdot}$ is the only maximizer for the row $i$.
 \end{proof}
 
 \begin{example}[A four-sentence corpus]\label{bigram-models:ex:corpus}
 Take the sentences \emph{the cat sat}, \emph{the dog sat}, \emph{the cat ran}, \emph{a cat sat}, with the vocabulary
-$\langle s\rangle$, the, a, cat, dog, sat, ran, $\langle/s\rangle$ ($V = 8$). Each sentence gives four bigrams, $N = 16$. The non-zero
-estimates are
+$\langle s\rangle$, the, a, cat, dog, sat, ran, $\langle/s\rangle$ ($V = 8$). Each sentence gives four bigrams, $N = 16$; the first one gives ($\langle s\rangle$, the), (the, cat), (cat, sat), (sat, $\langle/s\rangle$). The counts $C_{ij}$, with the previous word $i$ on the left and the next word $j$ on top (a dot stands for $0$), are
+\begin{center}
+\small
+\begin{tabular}{l|cccccccc|c}
+ & $\langle s\rangle$ & the & a & cat & dog & sat & ran & $\langle/s\rangle$ & $C_i$\\ \hline
+$\langle s\rangle$ & $\cdot$ & $3$ & $1$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $4$\\
+the & $\cdot$ & $\cdot$ & $\cdot$ & $2$ & $1$ & $\cdot$ & $\cdot$ & $\cdot$ & $3$\\
+a & $\cdot$ & $\cdot$ & $\cdot$ & $1$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $1$\\
+cat & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $2$ & $1$ & $\cdot$ & $3$\\
+dog & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $1$ & $\cdot$ & $\cdot$ & $1$\\
+sat & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $3$ & $3$\\
+ran & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $1$ & $1$\\
+$\langle/s\rangle$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $\cdot$ & $0$
+\end{tabular}
+\end{center}
+Each row divided by its sum $C_i$ gives the estimates $\hat p(j\mid i) = \hat\theta_{ij}$. The non-zero ones are
 \begin{gather*}
   \hat p(\text{the}\mid\langle s\rangle) = \tfrac34,\quad \hat p(\text{a}\mid\langle s\rangle) = \tfrac14,\qquad
   \hat p(\text{cat}\mid\text{the}) = \tfrac23,\quad \hat p(\text{dog}\mid\text{the}) = \tfrac13,\\
@@ -88,12 +116,12 @@ sentence.
 
 \section{Softmax regression on a one-hot input}\label{bigram-models:sec:softmax}
 
-The same model can be written as a one-layer network. Encode the previous word $i$ by the
+The rows of the table must be probability distributions. The softmax turns any vector of $V$ real numbers into such a distribution, so we can let a network produce the numbers without any constraint and apply the softmax to them. The simplest network has one layer. Encode the previous word $i$ by the
 one-hot vector $x = e_i\in\R^V$ and compute
 \[
   z = W^\top x + b,\qquad p = \softmax(z),\qquad p_j = \frac{e^{z_j}}{\sum_{k=1}^Ve^{z_k}} = p_\theta(\text{next} = j\mid\text{previous} = i),
 \]
-with $W\in\R^{V\times V}$ and $b\in\R^V$; $z$ is the vector of \emph{logits}. Here $W$ enters transposed, as in
+with $W\in\R^{V\times V}$ and $b\in\R^V$. In $p_\theta$ the letter $\theta$ now stands for the parameters $(W, b)$; in the count model it was the table itself. The vector $z$ is the vector of \emph{logits}. Here $W$ enters transposed, as in
 the code \texttt{x @ W}, where \texttt{x} is a row; the layer of \cref{ch:backpropagation} would
 be written with $W^\top$ in place of $W$.
 
@@ -105,7 +133,13 @@ be written with $W^\top$ in place of $W$.
 \]
 the transpose of row $i$. Row $i$ of $W$ contains the logits used after the word $i$, and nothing
 else: each context has its own $V$ parameters. Implementations never form
-the one-hot vector; they index the row (\texttt{W[i]}), which costs $V$ operations instead of $V^2$.
+the one-hot vector; they index the row (\texttt{W[i]}), which costs $V$ operations instead of $V^2$. With $V = 3$ and $i = 2$, for example,
+\[
+  W = \begin{bmatrix}1 & 0 & 2\\ 3 & 1 & 0\\ 0 & 5 & 4\end{bmatrix},\qquad
+  W^\top e_2 = \begin{bmatrix}1 & 3 & 0\\ 0 & 1 & 5\\ 2 & 0 & 4\end{bmatrix}\begin{bmatrix}0\\ 1\\ 0\end{bmatrix}
+  = \begin{bmatrix}3\\ 1\\ 0\end{bmatrix},
+\]
+which is the row $\begin{bmatrix}3 & 1 & 0\end{bmatrix}$ of $W$, transposed. \Cref{bigram-models:fig:network} shows the same fact on the network.
 
 \begin{figure}[ht]
 \centering
@@ -139,13 +173,16 @@ weights leaving the active unit (blue), that is row ``the'' of $W$, contribute t
 
 \paragraph{The bias is redundant.} Let $\mathbf 1\in\R^V$ be the vector whose
 entries are all $1$.
-Since $\sum_ix_i = \mathbf 1^\top x = 1$ for a one-hot vector, $W^\top x + b =
-(W + \mathbf 1b^\top)^\top x$, where
-$\mathbf 1b^\top$ adds $b^\top$ to every row of $W$. Any model with a bias equals a model without bias, so the bias does not
+For a one-hot vector $\mathbf 1^\top x = \sum_ix_i = 1$. Hence
+\[
+  (W + \mathbf 1b^\top)^\top x = W^\top x + b\,(\mathbf 1^\top x) = W^\top x + b .
+\]
+The matrix $W + \mathbf 1b^\top$ is $W$ with $b^\top$ added to every row. So any model with a bias equals a model without bias, and the bias does not
 enlarge the set of conditional tables the model can represent. It is harmless and can
 help optimization (it can learn a part of the logits common to all contexts, for instance
 the logarithms of the unigram frequencies), but it is not needed; many implementations drop it. The softmax has a second
-redundancy: adding the same constant to all the logits of a row does not change $p$.
+redundancy: adding the same constant $\gamma$ to all the logits of a row does not change $p$, since
+$e^{z_j + \gamma}/\sum_ke^{z_k + \gamma} = e^\gamma e^{z_j}/(e^\gamma\sum_ke^{z_k}) = p_j$.
 
 \section{The loss and its gradient}\label{bigram-models:sec:gradient}
 
@@ -154,7 +191,7 @@ next word,
 \[
   \ell = -\log p_j = -\sum_{k=1}^Vy_k\log p_k,\qquad y = e_j,
 \]
-the cross-entropy between the one-hot target $y$ and the prediction $p$.
+the cross-entropy between the one-hot target $y$ and the prediction $p$: in the sum only the term $k = j$ is not $0$.
 
 \begin{pitfall}[The one-hot target is not an approximation]
 It is often said that the ``true'' distribution of the word after ``the'' is not one-hot,
@@ -168,7 +205,7 @@ approximation.
 \end{pitfall}
 
 \begin{proposition}[Empirical cross-entropy]\label{bigram-models:prop:empirical}
-Let $\hat\pi_i = C_i/N$ and $\hat p(j\mid i) = C_{ij}/C_i$. For any model $p_\theta$,
+Let $\hat\pi_i = C_i/N$ be the frequency of the word $i$ among the previous words, and $\hat p(j\mid i) = C_{ij}/C_i$ for $C_i > 0$. For any model $p_\theta$,
 \[
   \frac1N\sum_{n=1}^N-\log p_\theta(j_n\mid i_n) = \sum_{i:\,C_i>0}\hat\pi_i\,H\bigl(\hat p(\cdot\mid i),\,p_\theta(\cdot\mid i)\bigr),\qquad
   H(q, p) = -\sum_jq_j\log p_j .
@@ -176,11 +213,20 @@ Let $\hat\pi_i = C_i/N$ and $\hat p(j\mid i) = C_{ij}/C_i$. For any model $p_\th
 \end{proposition}
 
 \begin{proof}
-Group the $N$ terms by bigram: $(i, j)$ appears $C_{ij}$ times, so the left side is
+Group the $N$ terms by bigram: $(i, j)$ appears $C_{ij}$ times, and $C_{ij} = 0$ if $C_i = 0$. So the left side is
 \[
-  -\frac1N\sum_{i,j}C_{ij}\log p_\theta(j\mid i) = -\sum_i\frac{C_i}N\sum_j\frac{C_{ij}}{C_i}\log p_\theta(j\mid i) . \qedhere
+  -\frac1N\sum_{i,j}C_{ij}\log p_\theta(j\mid i) = -\sum_{i:\,C_i>0}\frac{C_i}N\sum_j\frac{C_{ij}}{C_i}\log p_\theta(j\mid i)
+  = \sum_{i:\,C_i>0}\hat\pi_i\,H\bigl(\hat p(\cdot\mid i),\,p_\theta(\cdot\mid i)\bigr) . \qedhere
 \]
 \end{proof}
+
+For example, in the corpus of \cref{bigram-models:ex:corpus} ``the'' is followed by cat, dog, cat. Three one-hot targets, never a mixture. If a model gives $p(\text{cat}\mid\text{the}) = \frac12$ and
+$p(\text{dog}\mid\text{the}) = \frac14$, the average of the three losses is
+\[
+  \tfrac13\bigl(-\log\tfrac12 - \log\tfrac14 - \log\tfrac12\bigr) = -\tfrac23\log\tfrac12 - \tfrac13\log\tfrac14 = 0.924 :
+\]
+the cross-entropy with the distribution $\hat p(\text{cat}\mid\text{the}) = \frac23$, $\hat p(\text{dog}\mid\text{the}) = \frac13$. The smallest possible value is the entropy of this distribution,
+$-\frac23\log\frac23 - \frac13\log\frac13 = 0.637$, and it is reached by $\hat p(\cdot\mid\text{the})$ itself, not by a one-hot prediction.
 
 \paragraph{Gradient with respect to the logits.} Write $\bbone[A]$ for the
 indicator of a statement $A$: $1$ if $A$ is true, $0$ otherwise. With $\ell =
@@ -210,7 +256,7 @@ For $x = e_i$ only row $i$ is non-zero: one example updates only the logits of i
 \[
   W_{i\cdot}\leftarrow W_{i\cdot} - \eta\,(p - e_j)^\top .
 \]
-It raises the entry of the observed word in row $i$ by $\eta(1 - p_j)$ and lowers every other entry $k$ of the row by $\eta p_k$.
+This update raises the entry of the observed word in row $i$ by $\eta(1 - p_j)$ and lowers every other entry $k$ of the row by $\eta p_k$.
 
 \begin{example}[One gradient step]\label{bigram-models:ex:step}
 In the corpus of \cref{bigram-models:ex:corpus}, start from $W = 0$, $b = 0$: every prediction is uniform,
@@ -225,47 +271,70 @@ and gives $p(\text{cat}\mid\text{the}) = e^{0.875}/(e^{0.875} + 7e^{-0.125}) = 0
 
 \section{What training converges to}\label{bigram-models:sec:convergence}
 
-Summing the gradients of all the bigrams that start with $i$ gives the full-batch gradient of the
-average loss with respect to row $i$:
+One gradient step moves the prediction towards the last observed word. What does the training on the whole corpus do? Read a distribution $p(\cdot\mid i)$ as the vector of its $V$ probabilities. The bigrams that start with $i$ are $C_i$ in number, and $C_{ij}$ of them have the target $e_j$. So the gradient of the
+average loss with respect to the row $i$ is
 \[
-  \frac1N\sum_{n:\,i_n = i}(p_\theta(\cdot\mid i) - e_{j_n}) = \frac{C_i}N\bigl(p_\theta(\cdot\mid i) - \hat p(\cdot\mid i)\bigr).
+  \frac1N\sum_{n:\,i_n = i}\bigl(p_\theta(\cdot\mid i) - e_{j_n}\bigr) = \frac1N\Bigl(C_i\,p_\theta(\cdot\mid i) - \sum_jC_{ij}e_j\Bigr)
+  = \frac{C_i}N\bigl(p_\theta(\cdot\mid i) - \hat p(\cdot\mid i)\bigr) .
 \]
-It vanishes exactly when the model reproduces the counts. Together with
-\cref{bigram-models:prop:empirical}, this gives the following.
+For an observed context $i$ it is zero exactly when the model reproduces the counts. For example, at $W = 0$ the gradient for the row ``the'' has the entry $\frac3{16}(\frac18 - \frac23) = -0.102$ at cat, $\frac3{16}(\frac18 - \frac13) = -0.039$ at dog and
+$\frac3{16}\cdot\frac18 = 0.023$ at each of the six other words. But a word that was never observed after $i$ has $\hat p(j\mid i) = 0$, a value that the softmax never takes. Then the gradient is never zero, and we must distinguish two cases.
 
 \begin{proposition}[Softmax regression learns the counts]\label{bigram-models:prop:same}
 Consider the average loss of the softmax model as a function of $(W, b)$. Its infimum is the loss of the count model.
 \begin{enumerate}[nosep]
-  \item If $C_{ij} > 0$ for every $j$ and every context $i$ with $C_i > 0$, the loss is minimized exactly
+  \item If $C_{ij} > 0$ for every context $i$ with $C_i > 0$ and every $j$, the loss is minimized exactly
         when $\softmax(W_{i\cdot}^\top + b) = \hat p(\cdot\mid i)$ for each of these contexts, that is, when the logits
         of the context $i$ are $\log\hat p(\cdot\mid i)$ up to an additive constant.
-  \item If $C_{ij} = 0$ for some context $i$ with $C_i > 0$ and some $j$, the infimum is not attained: along
-        parameters whose loss tends to the infimum, $p_j\to0$ in the context $i$, hence $z_j - \max_kz_k\to-\infty$.
+  \item If $C_{ij} = 0$ for some context $i$ with $C_i > 0$ and some $j$, the infimum is not attained. For any sequence of
+        parameters whose loss tends to the infimum, the probability $p_j$ of $j$ in the context $i$ tends to $0$, and the logits of this context satisfy $z_j - \max_kz_k\to-\infty$.
 \end{enumerate}
 \end{proposition}
 
 \begin{proof}
-By \cref{bigram-models:prop:empirical} and Gibbs' inequality
-(\cref{bayes-decision-theory:prop:logloss}), the loss is at least that of the
-count
-model, with equality iff $p_\theta(\cdot\mid i) = \hat p(\cdot\mid i)$ for every context $i$ with $C_i > 0$. The softmax reaches a distribution $q$
-iff $q$ has no zero entry, with logits $\log q$ plus a constant; since the rows of $W$ are free, the contexts can be
-treated separately, and this proves the first case.
+We compare the loss with that of the count model, then see when the difference can be $0$ (first case) and how it can tend to $0$ (second case).
 
-In the second case the lower bound is not reached. It is approached: take $b = 0$ and, in the row $i$ of each
+\smallskip
+\emph{Step 1: the loss is at least that of the count model.} Let $J(\theta)$ be the average loss and $\hat J$ that of the count model. By \cref{bigram-models:prop:empirical} applied to both, and since $H(q, p) = H(q, q) + \mathrm{KL}(q\Vert p)$,
+\begin{equation}\label{bigram-models:eq:excess}
+  J(\theta) - \hat J = \sum_{i:\,C_i>0}\frac{C_i}N\,\mathrm{KL}\bigl(\hat p(\cdot\mid i)\,\Vert\,p_\theta(\cdot\mid i)\bigr)\geq0 .
+\end{equation}
+By Gibbs' inequality (\cref{bayes-decision-theory:prop:logloss}) there is equality iff $p_\theta(\cdot\mid i) = \hat p(\cdot\mid i)$ for every context $i$ with $C_i > 0$.
+
+\smallskip
+\emph{Step 2: the first case.} Let $q$ be a distribution without zero entry. Then $\softmax(z) = q$ iff $z_j = \log q_j + \gamma$ for all $j$, with a constant $\gamma$: if $\softmax(z) = q$, take the logarithm of $q_j = e^{z_j}/\sum_ke^{z_k}$, and
+$\gamma = \log\sum_ke^{z_k}$; conversely, $e^{\log q_j + \gamma}/\sum_ke^{\log q_k + \gamma} = q_j/\sum_kq_k = q_j$. Here every $\hat p(\cdot\mid i)$ has no zero entry. Each context has its own row of $W$, so these equations can be satisfied for all the observed contexts at the same time; thus the lower bound $\hat J$ is attained, exactly at the parameters of the statement.
+
+\smallskip
+\emph{Step 3: in the second case, the lower bound is not attained but approached.} Equality in step 1 would need $p_\theta(j\mid i) = \hat p(j\mid i) = 0$ for an unseen bigram, and the softmax is never $0$. To approach the bound, take $b = 0$ and, in the row $i$ of each
 observed context, the entry
-$\log\hat p(j\mid i)$ if $C_{ij} > 0$ and $-c$ if $C_{ij} = 0$. As $c\to\infty$, the probability of every observed bigram $(i, j)$
-tends to $\hat p(j\mid i)$, so the loss tends to that of the count model. Conversely, if the loss tends to the lower bound,
-$\mathrm{KL}\bigl(\hat p(\cdot\mid i)\Vert p_\theta(\cdot\mid i)\bigr)\to0$ for every observed context, so
-$p_\theta(j\mid i)\to\hat p(j\mid i)$ for every $j$ (the divergence $p\mapsto\mathrm{KL}(\hat p(\cdot\mid i)\Vert p)$ is continuous, with values in $[0, \infty]$, on the compact set of the
-probability vectors, and it is $0$ only at $\hat p(\cdot\mid i)$). For an unseen bigram
-$p_j\to0$, and $p_j\geq e^{z_j - \max_kz_k}/V$, because the denominator of the softmax is at most $V e^{\max_kz_k}$;
-therefore $z_j - \max_kz_k\to-\infty$.
+$\log\hat p(j\mid i)$ if $C_{ij} > 0$ and $-c$ if $C_{ij} = 0$. If $r_i$ is the number of words never seen after $i$, the probability of an observed bigram $(i, j)$ is
+\[
+  \frac{\hat p(j\mid i)}{\sum_{k:\,C_{ik}>0}\hat p(k\mid i) + r_ie^{-c}} = \frac{\hat p(j\mid i)}{1 + r_ie^{-c}}\longrightarrow\hat p(j\mid i)\qquad(c\to\infty) .
+\]
+The loss contains only the probabilities of observed bigrams; therefore it tends to $\hat J$, and $\inf J = \hat J$.
+
+\smallskip
+\emph{Step 4: the logits in the second case.} Take a sequence of parameters whose loss tends to $\hat J$. In \eqref{bigram-models:eq:excess} a sum of non-negative terms tends to $0$, so
+$\mathrm{KL}\bigl(\hat p(\cdot\mid i)\Vert p_\theta(\cdot\mid i)\bigr)\to0$ for every observed context $i$. We deduce that the probabilities converge. Let $q$ and $p$ be two distributions, $p$ without zero entry. From $\log u\leq u - 1$ with $u = \sqrt{p_j/q_j}$,
+\begin{align*}
+  \mathrm{KL}(q\Vert p) = -2\sum_{j:\,q_j>0}q_j\log\sqrt{\frac{p_j}{q_j}}
+  &\geq2\sum_{j:\,q_j>0}q_j\Bigl(1 - \sqrt{\frac{p_j}{q_j}}\Bigr)
+  = 2 - 2\sum_j\sqrt{p_jq_j}\\
+  &= \sum_jp_j + \sum_jq_j - 2\sum_j\sqrt{p_jq_j}
+  = \sum_j\bigl(\sqrt{p_j} - \sqrt{q_j}\bigr)^2 .
+\end{align*}
+With $q = \hat p(\cdot\mid i)$ and $p = p_\theta(\cdot\mid i)$ the left-hand side tends to $0$; hence $p_\theta(j\mid i)\to\hat p(j\mid i)$ for every $j$. For an unseen bigram this says
+$p_j\to0$. Finally, the denominator of the softmax is at most $V e^{\max_kz_k}$, so
+\[
+  p_j = \frac{e^{z_j}}{\sum_ke^{z_k}}\geq\frac1V\,e^{z_j - \max_kz_k} ,
+\]
+and $p_j\to0$ forces $z_j - \max_kz_k\to-\infty$.
 \end{proof}
 
 \Cref{bigram-models:prop:same} identifies the minimizers of the loss. That
 gradient descent approaches them is a separate fact, which rests on the
-convexity of the loss.
+convexity of the loss. The next proposition compares the loss after $k$ steps with the loss at any fixed matrix $W'$. It does not use a minimizer, because a minimizer may not exist.
 
 \begin{proposition}[Gradient descent converges to the counts]%
 \label{bigram-models:prop:gd}
@@ -284,6 +353,9 @@ context $i$ with $C_i > 0$.
 \end{proposition}
 
 \begin{proof}
+We bound the Hessian of $J$; then we follow the distance from $W^{(k)}$ to $W'$, which gives an upper bound of the loss after each step; finally we add these bounds.
+
+\smallskip
 \emph{$J$ is convex, with a Hessian of norm at most $1$.} By
 \cref{bigram-models:prop:empirical}, $J(W)$ is the sum over the observed contexts $i$ of
 the terms $J_i(z)$, where $z = W_{i\cdot}^\top$ contains the entries of row $i$ and
@@ -302,6 +374,7 @@ the Hessian of $J$ is block diagonal with these blocks (and a zero block for eac
 its Hessian has spectral norm at most $\max_iC_i/N\leq1$: $J$ is $1$-smooth
 (the remark that precedes \cref{lipschitz-continuity:lem:descent}).
 
+\smallskip
 \emph{One step.} Write $W$ for $W^{(k)}$, $W^+$ for $W^{(k+1)}$ and
 $G = \nabla J(W)$, and let $\inner{\cdot}{\cdot}$ be the entrywise inner
 product of matrices. By \cref{lipschitz-continuity:lem:descent} with
@@ -318,21 +391,23 @@ the last equality being the expansion of
 $\norm{W^+ - W'}^2 = \norm{W - W' - \eta G}^2
 = \norm{W - W'}^2 - 2\eta\inner{G}{W - W'} + \eta^2\norm G^2$.
 
-\emph{Summation.} Adding these inequalities for the steps $0,\dots,k-1$, the
+\smallskip
+\emph{Summation.} Add these inequalities for the steps $0,\dots,k-1$, that is with $W = W^{(m-1)}$ and $W^+ = W^{(m)}$ for $m = 1,\dots,k$. The
 right-hand sides telescope:
-$\sum_{m=1}^k\bigl(J(W^{(m)}) - J(W')\bigr)\leq\norm{W^{(0)} - W'}^2/(2\eta)$.
-The first inequality of the previous step shows that $J(W^{(m)})$ is
+\[
+  \sum_{m=1}^k\bigl(J(W^{(m)}) - J(W')\bigr)\leq\frac1{2\eta}\Bigl(\norm{W^{(0)} - W'}^2 - \norm{W^{(k)} - W'}^2\Bigr)\leq\frac{\norm{W^{(0)} - W'}^2}{2\eta} .
+\]
+The inequality $J(W^+)\leq J(W) - \frac\eta2\norm G^2$ shows that $J(W^{(m)})$ is
 non-increasing in $m$, so the left-hand side is at least
 $k\,\bigl(J(W^{(k)}) - J(W')\bigr)$, which gives the bound.
 
+\smallskip
 \emph{Consequences.} Let $k\to\infty$ in the bound:
 $\lim_kJ(W^{(k)})\leq J(W')$ for every $W'$, so the limit is $\inf J$, which
-is the loss of the count model by \cref{bigram-models:prop:same}. By
-\cref{bigram-models:prop:empirical} and the identity
-$H(q, p) = H(q, q) + \mathrm{KL}(q\Vert p)$,
-$J(W) - \inf J = \sum_{i:\,C_i>0}\frac{C_i}N\,
-\mathrm{KL}\bigl(\hat p(\cdot\mid i)\,\Vert\,p_W(\cdot\mid i)\bigr)$, a sum of
-non-negative terms that tends to $0$, so each term tends to $0$.
+is the loss of the count model by \cref{bigram-models:prop:same} (the bias does not change the infimum, since it is redundant). By
+\eqref{bigram-models:eq:excess},
+$J(W^{(k)}) - \inf J$ is a sum of
+non-negative terms, the divergences of the statement with the weights $C_i/N > 0$. This sum tends to $0$; therefore each divergence tends to $0$.
 \end{proof}
 
 When some bigram $(i, j)$ with $C_i > 0$ is unseen (this is always so with a start symbol, since
@@ -343,32 +418,42 @@ predicted distributions of the observed contexts do. This is the sense in which 
 to the counts.
 
 So the one-layer softmax model with a one-hot input is not a different model from the
-count model: it is the count model, parametrized by logits and fitted by gradient descent
+count model. It is the count model, parametrized by logits and fitted by gradient descent
 (with the one restriction that a probability $0$ is approached and never reached).
-Its interest lies elsewhere: it is the starting point for models that \emph{share} parameters
+The interest of the softmax model lies elsewhere: it is the starting point for models that \emph{share} parameters
 between contexts (\cref{ch:bigram-neural}), which counting cannot do.
 
 \paragraph{Unseen bigrams and regularization.} The count model gives probability $0$ to every
 absent bigram $(i, j)$ whose first word was observed ($C_i > 0$), so a test sentence with one such bigram has
-probability $0$; after a word with $C_i = 0$ it gives no probability at all. In the corpus above, \emph{a dog ran} contains (a, dog) and (dog, ran), never seen. Two
+probability $0$; after a word with $C_i = 0$ it gives no probability at all. In the corpus above, \emph{a dog ran} contains the bigrams (a, dog) and (dog, ran), never seen. There are two
 remedies:
 \begin{itemize}[nosep]
   \item \emph{smoothing} the counts, for instance add-one (Laplace) smoothing,
-        $\hat p(j\mid i) = (C_{ij} + 1)/(C_i + V)$, or more refined methods (Kneser--Ney);
-  \item \emph{regularizing} the softmax model: minimizing $\frac1N\sum_n\ell_n + \frac\lambda2\norm W^2$ keeps the logits finite, and
+        $\hat p(j\mid i) = (C_{ij} + 1)/(C_i + V)$, as if each of the $V$ words had been seen once more after $i$, or more refined methods (Kneser--Ney);
+  \item \emph{regularizing} the softmax model: minimizing $J_\lambda(W) = \frac1N\sum_n\ell_n + \frac\lambda2\norm W^2$ with $\lambda > 0$ keeps the logits finite, and
         the unseen words of each row keep a positive probability.
 \end{itemize}
+How large can the regularized weights be? At $W = 0$ all the predictions are uniform and $J_\lambda(0) = \log V$. At the minimizer $W_\lambda$ the value is not larger and the losses are $\geq0$, so
+$\frac\lambda2\norm{W_\lambda}^2\leq J_\lambda(W_\lambda)\leq\log V$, that is $\norm{W_\lambda}\leq\sqrt{2\log V/\lambda}$. (This argument, applied to the matrices with $J_\lambda(W)\leq\log V$, also shows that a minimizer exists: these matrices form a closed and bounded set, on which the continuous function $J_\lambda$ has a minimum.)
 
 \paragraph{Perplexity.} A language model is evaluated by the average negative log-likelihood
 per word on held-out text, or by its exponential, the \emph{perplexity}:
 \[
   \mathrm{PPL} = \exp\Bigl(-\frac1N\sum_{n=1}^N\log p_\theta(j_n\mid i_n)\Bigr) .
 \]
-The $N$ bigrams are those of the held-out text: the end symbols are predicted, and counted in $N$; the start symbols are not.
-The base of the logarithm does not matter, provided that the same base is used for the power ($2$ to the average
-of $-\log_2p$ gives the same number).
-A model that is uniform over $K$ words, among which are all the observed ones, has perplexity $K$: perplexity is the size of the uniform
-choice that would have the same average loss as the model. A single zero probability makes it infinite.
+The $N$ bigrams $(i_n, j_n)$ are now those of the held-out text: the end symbols are predicted, and counted in $N$; the start symbols are not.
+
+\smallskip
+\emph{How to read the number.} The exponential of a sum is a product, so
+\[
+  \mathrm{PPL} = \Bigl(\prod_{n=1}^N\frac1{p_\theta(j_n\mid i_n)}\Bigr)^{1/N} :
+\]
+the perplexity is the geometric mean of the numbers $1/p_\theta(j_n\mid i_n)$. If the model gives the probability $1/K$ to every observed word, for instance because it is uniform over $K$ words among which are all the observed ones, each of these numbers is $K$ and the perplexity is $K$. So a model with the perplexity $K$ hesitates, on average,
+as much as if it had to choose uniformly among $K$ words. For example, the count model of \cref{bigram-models:ex:corpus} gives the words \emph{the}, \emph{cat}, \emph{ran}, $\langle/s\rangle$ of the sentence \emph{the cat ran} the probabilities $\frac34, \frac23, \frac13, 1$. Their product is $\frac16$, so the perplexity of this sentence is $6^{1/4} = 1.57$.
+
+\smallskip
+\emph{Two remarks.} The base of the logarithm does not matter, provided that the same base is used for the power: $2$ to the average
+of $-\log_2p$ gives the same number, because both are equal to the product above. And a single zero probability makes the perplexity infinite, however good the other predictions are.
 
 \begin{example}[Fitting, overfitting, smoothing]\label{bigram-models:ex:fit}
 Train the softmax model on the corpus of \cref{bigram-models:ex:corpus} by full-batch gradient descent
@@ -381,8 +466,15 @@ Train the softmax model on the corpus of \cref{bigram-models:ex:corpus} by full-
         perplexity rises to $1.860$.
 \end{itemize}
 On the held-out sentence \emph{a dog ran}, the count model has infinite perplexity; the softmax model
-has perplexity $70.2$ with $\lambda = 0$ (and it keeps growing with training) and $7.45$ with $\lambda = 0.01$; add-one
-smoothing gives $6.84$. Regularization trades training fit for robustness to unseen events,
+has perplexity $70.2$ with $\lambda = 0$ (and it keeps growing with training) and $7.45$ with $\lambda = 0.01$. Add-one
+smoothing gives the four words the probabilities
+\begin{gather*}
+  \hat p(\text{a}\mid\langle s\rangle) = \tfrac{1 + 1}{4 + 8} = \tfrac16,\qquad
+  \hat p(\text{dog}\mid\text{a}) = \tfrac{0 + 1}{1 + 8} = \tfrac19,\\
+  \hat p(\text{ran}\mid\text{dog}) = \tfrac{0 + 1}{1 + 8} = \tfrac19,\qquad
+  \hat p(\langle/s\rangle\mid\text{ran}) = \tfrac{1 + 1}{1 + 8} = \tfrac29 ,
+\end{gather*}
+with the product $\frac1{2187} = 3^{-7}$, and the perplexity $3^{7/4} = 6.84$. Regularization trades training fit for robustness to unseen events,
 as in \cref{ch:erm}.
 \end{example}
 
@@ -397,7 +489,7 @@ counting, and apply the same rules to the test data.
 \section{Implementation}\label{bigram-models:sec:code}
 
 The training loop on single bigrams, with the gradient of \cref{bigram-models:sec:gradient}, in
-NumPy. The softmax subtracts the maximum logit before exponentiating, which leaves the result
+NumPy. The function \texttt{softmax} subtracts the maximum logit before exponentiating, which leaves the result
 unchanged (the shift invariance above) and prevents overflow.
 \begin{lstlisting}[language=Python]
 import numpy as np
@@ -406,7 +498,7 @@ def softmax(z):
     e = np.exp(z - z.max())
     return e / e.sum()
 
-def sgd_epoch(W, bigrams, lr):              # bigrams: list of index pairs (i, j)
+def sgd_epoch(W, bigrams, lr):              # bigrams: list of pairs (i, j)
     loss = 0.0
     for i, j in bigrams:
         p = softmax(W[i])                   # W.T @ one_hot(i) is the row W[i]
@@ -450,6 +542,7 @@ numbers of \cref{bigram-models:ex:fit}.
 \begin{exercise}\label{bigram-models:exr:1}
 In \cref{bigram-models:ex:corpus}, compute the probability of the sentence \emph{the cat ran} under the count
 model, and the training perplexity $1.461$.
+\hint{list the $16$ bigrams with their probabilities; the logarithms of equal probabilities can be grouped.}
 \solutionlink{bigram-models:exr:1}
 \end{exercise}
 
@@ -457,18 +550,21 @@ model, and the training perplexity $1.461$.
 Show that replacing $(W, b)$ by $(W + \mathbf 1c^\top,\ b - c)$ does not change any prediction, and that neither
 does adding a constant to every entry of one row of $W$. How many free conditional probabilities
 does the bigram model have, compared with the $V^2 + V$ parameters of $(W, b)$?
+\hint{compute the logits of the context $i$; a row of $V$ probabilities with the sum $1$ has $V - 1$ free entries.}
 \solutionlink{bigram-models:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{bigram-models:exr:3}
 Compute $\nabla_W\ell$ and $\nabla_b\ell$ for $V = 3$, input $x = e_1$, prediction $p = (0.1, 0.7, 0.2)$ and observed next word $2$.
 Which entries of $W$ change in a gradient step?
+\hint{$\nabla_W\ell = x(p - y)^\top$ with $y = e_2$.}
 \solutionlink{bigram-models:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{bigram-models:exr:4}
 With label smoothing, the target is $y = (1 - \varepsilon)e_j + \frac\varepsilon V\mathbf 1$, with $0 < \varepsilon < 1$. Give $\nabla_z\ell$, and the logits that minimize
 the loss for a context that is always followed by the same word $j$.
+\hint{write $\ell = -\sum_ky_k\log p_k$ with $\log p_k = z_k - \log\sum_{k'}e^{z_{k'}}$; then use Gibbs' inequality.}
 \solutionlink{bigram-models:exr:4}
 \end{exercise}
 
@@ -476,6 +572,7 @@ the loss for a context that is always followed by the same word $j$.
 A model is uniform over the $V$ words. Show that its perplexity is $V$ on any text. Show that the
 perplexity of any model on a text is at least $1$, with equality iff it gives probability $1$ to every
 observed word.
+\hint{what is the sign of $-\log p$ for $0\leq p\leq1$?}
 \solutionlink{bigram-models:exr:5}
 \end{exercise}
 \end{notechapter}
