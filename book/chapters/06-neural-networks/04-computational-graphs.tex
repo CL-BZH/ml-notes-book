@@ -7,7 +7,7 @@
 chains: a value can feed several later computations (a skip connection, a shared
 embedding, an attention score), and the loss can combine many terms. The general
 algorithm works on any \emph{computational graph}, and is what automatic differentiation
-software implements. Seen this way, it is a dynamic programme that sums the contributions
+software implements. Seen this way, it is a \emph{dynamic programme}, an algorithm that computes shared partial results once and reuses them: it sums the contributions
 of exponentially many paths in time linear in the number of edges. You will learn
 \begin{itemize}[nosep]
   \item computational graphs, and the derivative of one node with respect to another as a
@@ -27,39 +27,59 @@ of exponentially many paths in time linear in the number of edges. You will lear
 \begin{definition}[Computational graph]\label{computational-graphs:def:graph}
 A computational graph is a directed acyclic graph whose nodes $1,\dots,N$ carry values $y_i$. Each
 node without incoming edges is an \emph{input}; each other node $j$ computes
-$y_j = f_j\bigl(y_{i_1},\dots,y_{i_k}\bigr)$ from its \emph{parents} $i_1,\dots,i_k$, with a differentiable $f_j$. An edge $(i,j)$ carries the
+$y_j = f_j\bigl(y_{i_1},\dots,y_{i_k}\bigr)$ from its \emph{parents} $i_1,\dots,i_k$, with a differentiable $f_j$; there is an edge $(i,j)$ from each parent $i$ to $j$. The edge $(i,j)$ carries the
 \emph{local derivative}
 \[
-  z_{ij} = \frac{\partial f_j}{\partial y_i},
+  J_{ij} = \frac{\partial f_j}{\partial y_i},
 \]
 evaluated at the current values. $\mathcal A(i)$ denotes the set of \emph{children} of $i$, the nodes that use $y_i$.
 \end{definition}
 
+(The letter $J$ recalls the Jacobian: $J_{ij}$ is the $1\times1$ Jacobian of $f_j$ with respect to $y_i$. The first index is the start of the edge.)
 Because the graph is acyclic, its nodes can be numbered in a \emph{topological order}, where
 every edge goes from a smaller to a larger number. The forward pass evaluates the nodes in
 this order.
 
+\Needspace{10\baselineskip}
+\begin{example}[Six nodes]\label{computational-graphs:ex:six}
+Let the inputs be $y_1$ and $y_2$, and
+\[
+  y_3 = y_1^2,\qquad y_4 = y_1y_2,\qquad y_5 = 3y_2,\qquad y_6 = y_3 + y_4y_5 .
+\]
+\Cref{computational-graphs:fig:six} shows the graph. At $(y_1, y_2) = (1, 2)$ the forward pass gives $y_3 = 1$, $y_4 = 2$, $y_5 = 6$, $y_6 = 1 + 12 = 13$, and the local derivatives are
+\begin{gather*}
+  J_{13} = 2y_1 = 2,\qquad J_{14} = y_2 = 2,\qquad J_{24} = y_1 = 1,\qquad J_{25} = 3,\\
+  J_{36} = 1,\qquad J_{46} = y_5 = 6,\qquad J_{56} = y_4 = 2 .
+\end{gather*}
+\end{example}
+
 \begin{figure}[ht]
 \centering
-\begin{tikzpicture}[>=Stealth, x=2.2cm, y=1.1cm,
-  nd/.style={circle, draw=bookaccent, thick, fill=bookaccent!10, minimum size=7mm, inner sep=0pt}]
+\begin{tikzpicture}[>=Stealth, x=3.4cm, y=0.95cm,
+  nd/.style={circle, draw=bookaccent, thick, fill=bookaccent!10, minimum size=7mm, inner sep=0pt},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1pt, pos=0.5}]
   \node[nd] (1) at (0,1) {1};
   \node[nd] (2) at (0,-1) {2};
   \node[nd] (3) at (1,2) {3};
   \node[nd] (4) at (1,0) {4};
   \node[nd] (5) at (1,-2) {5};
   \node[nd] (6) at (2,0) {6};
-  \foreach \a/\b in {1/3,1/4,2/4,2/5,3/6,4/6,5/6} \draw[->, thick, gray] (\a) -- (\b);
-  \node[font=\scriptsize, left] at (1.west) {$\mathcal A(1) = \{3,4\}$};
-  \node[font=\scriptsize, left] at (2.west) {$\mathcal A(2) = \{4,5\}$};
-  \node[font=\scriptsize, right] at (6.east) {output};
+  \foreach \a/\b/\val in {1/3/2,1/4/2,2/4/1,2/5/3,3/6/1,4/6/6,5/6/2} \draw[->, thick, gray] (\a) -- (\b) node[lab, text=black] {$\val$};
+  \node[font=\scriptsize, left] at (1.west) {$y_1 = 1$};
+  \node[font=\scriptsize, left] at (2.west) {$y_2 = 2$};
+  \node[font=\scriptsize, above] at (3.north) {$y_3 = y_1^2 = 1$};
+  \node[font=\scriptsize, above] at (4.north) {$y_4 = y_1y_2 = 2$};
+  \node[font=\scriptsize, below] at (5.south) {$y_5 = 3y_2 = 6$};
+  \node[font=\scriptsize, right] at (6.east) {$y_6 = y_3 + y_4y_5 = 13$};
 \end{tikzpicture}
-\caption{A computational graph with inputs $1,2$ and output $6$. The numbering is a
-topological order.}
+\caption{The computational graph of \cref{computational-graphs:ex:six}, with the inputs $1,2$ and the output $6$. The numbering of the nodes is a
+topological order; on each edge $(i,j)$, the local derivative $J_{ij}$. The children of node $1$ are $\mathcal A(1) = \{3,4\}$, those of node $2$ are $\mathcal A(2) = \{4,5\}$.}
 \label{computational-graphs:fig:six}
 \end{figure}
 
 \section{Derivatives as sums over paths}\label{computational-graphs:sec:paths}
+
+A local derivative $J_{ij}$ sees one edge. We want the effect of a node on a distant node, through everything that lies between them.
 
 For two nodes $s$ and $t$, let $S(s,t) = \partial y_t/\partial y_s$ be the
 derivative of $y_t$ with respect to $y_s$
@@ -68,74 +88,107 @@ removed, $y_s$ becomes a free variable, and the other inputs keep their
 values. If $s$ is already an input, this is the usual partial derivative.
 We set $S(t,t) = 1$.
 
-\begin{lemma}[Path sum]\label{computational-graphs:lem:paths}
+\begin{example}[A skip connection]\label{computational-graphs:ex:skip}
+Let $y_1$ be the input, $y_2 = 3y_1$ and $y_3 = y_1 + y_2$. The value $y_1$ reaches $y_3$ directly and through $y_2$. The local derivatives are $J_{12} = 3$, $J_{13} = 1$ and $J_{23} = 1$. But
+$y_3 = y_1 + 3y_1 = 4y_1$, so $S(1,3) = 4$, not $J_{13} = 1$. The number $4$ is the sum over the two paths from $1$ to $3$ of the products of the local derivatives:
 \[
-  S(s,t) = \sum_{P\in\mathcal P(s,t)}\ \prod_{(i,j)\in P}z_{ij},
+  \underbrace{J_{13}}_{1\to3} + \underbrace{J_{12}J_{23}}_{1\to2\to3} = 1 + 3\cdot1 = 4 .
+\]
+\end{example}
+
+This is a general fact.
+
+\begin{lemma}[Path sum]\label{computational-graphs:lem:paths}
+For all nodes $s$ and $t$ of a computational graph,
+\[
+  S(s,t) = \sum_{P\in\mathcal P(s,t)}\ \prod_{(i,j)\in P}J_{ij},
 \]
 where $\mathcal P(s,t)$ is the set of directed paths from $s$ to $t$ (the empty sum is $0$; for $s = t$ the only path
 is empty, with product $1$).
 \end{lemma}
 
 \begin{proof}
-Fix $s$, turn it into an input, and go through the nodes $t$ in topological order, by induction. If $t = s$, both
-sides are $1$. If $t\neq s$ is an input, $y_t$ does not depend on $y_s$ and no path leads from $s$ to $t$: both sides are $0$.
-Otherwise $y_t = f_t\bigl((y_i)_{i\text{ parent of }t}\bigr)$. The parents of $t$ come before $t$, so by induction each $y_i$ is a differentiable
-function of $y_s$ whose derivative $S(s,i)$ is the sum over the paths from $s$ to $i$. The chain rule
-(\cref{backpropagation:thm:chain}) gives
+Fix $s$ and turn it into an input. We prove the formula for the nodes $t$ one after the other, in topological order.
+
+\emph{Inputs.} If $t = s$, both
+sides are $1$. If $t\neq s$ is an input, $y_t$ does not depend on $y_s$, and no path leads from $s$ to $t$, because $t$ has no incoming edge: both sides are $0$.
+
+\emph{Other nodes.} Now $y_t = f_t(y_{i_1},\dots,y_{i_k})$, where $i_1,\dots,i_k$ are the parents of $t$. The parents come before $t$ in the order, so the formula holds for them: each $y_i$ is a differentiable
+function of $y_s$, and its derivative $S(s,i)$ is the sum over the paths from $s$ to $i$. The chain rule
+(\cref{backpropagation:thm:chain}), then the formula for the parents, give
 \[
-  S(s,t) = \sum_{i\text{ parent of }t}S(s,i)\,z_{it} .
+  S(s,t) = \sum_{i\text{ parent of }t}\frac{\partial f_t}{\partial y_i}\,S(s,i)
+  = \sum_{i\text{ parent of }t}\ \sum_{Q\in\mathcal P(s,i)}\Bigl(\prod_{(a,b)\in Q}J_{ab}\Bigr)J_{it} .
 \]
-A path from $s$ to $t$ is exactly a path from $s$ to a parent $i$ of $t$ followed by the edge $(i,t)$, so the
-right-hand side is the sum over the paths from $s$ to $t$.
+A path $P$ from $s$ to $t\neq s$ has a last edge $(i,t)$, where $i$ is a parent of $t$; what precedes this edge is a path $Q$ from $s$ to $i$. Conversely, each path $Q$ from $s$ to a parent $i$,
+followed by the edge $(i,t)$, is a path from $s$ to $t$. So the double sum runs over the paths $P\in\mathcal P(s,t)$, each one once, and the term of $P$ is $\prod_{(a,b)\in P}J_{ab}$.
 \end{proof}
 
-The proof cuts each path at its last edge. Cutting it at its first edge gives another recursion: for $i\neq t$, a path from $i$ to $t$ is
-exactly an edge $(i,j)$ to a child $j$ followed by a path from $j$ to $t$; therefore, by the lemma,
+In \cref{computational-graphs:ex:six} the paths from $1$ to $6$ are $1\to3\to6$ and $1\to4\to6$, so
+$S(1,6) = J_{13}J_{36} + J_{14}J_{46} = 2\cdot1 + 2\cdot6 = 14$. Directly, $y_6 = y_1^2 + 3y_1y_2^2$ has the partial derivative $2y_1 + 3y_2^2 = 2 + 12 = 14$.
+
+The proof cuts each path at its last edge. For an algorithm that starts from the output, it is better to cut it at its first edge.
+
+\begin{corollary}[Recursion over the children]\label{computational-graphs:cor:children}
+Let $t$ be a node. For every node $i\neq t$,
 \[
-  \boxed{S(i,t) = \sum_{j\in\mathcal A(i)}z_{ij}\,S(j,t)}\qquad(i\neq t),
+  S(i,t) = \sum_{j\in\mathcal A(i)}J_{ij}\,S(j,t) .
 \]
-which computes $S(i,t)$ for \emph{all} nodes $i$ from the values of their children. (In this formula $S(j,t)$ is the total effect of
-$y_j$ on $y_t$, through all the paths that leave $j$, also when one child of $i$ is an ancestor of another. A skip connection is
-the simplest case: with $y_2 = 3y_1$ and $y_3 = y_1 + y_2$, the children of node $1$ are $2$ and $3$, and
-$S(1,3) = z_{12}S(2,3) + z_{13}S(3,3) = 3\cdot1 + 1\cdot1 = 4$, the derivative of $y_3 = 4y_1$.) On
-\cref{computational-graphs:fig:six}, the paths from $1$ to $6$ are $1\to3\to6$ and $1\to4\to6$, so
-$S(1,6) = z_{13}z_{36} + z_{14}z_{46}$.
+\end{corollary}
+
+\begin{proof}
+A path from $i$ to $t\neq i$ is an edge $(i,j)$ to a child $j$ of $i$, followed by a path $Q$ from $j$ to $t$. Grouping the paths of \cref{computational-graphs:lem:paths} by their first edge,
+\[
+  S(i,t) = \sum_{j\in\mathcal A(i)}\ \sum_{Q\in\mathcal P(j,t)}J_{ij}\prod_{(a,b)\in Q}J_{ab}
+  = \sum_{j\in\mathcal A(i)}J_{ij}\Bigl(\sum_{Q\in\mathcal P(j,t)}\ \prod_{(a,b)\in Q}J_{ab}\Bigr) = \sum_{j\in\mathcal A(i)}J_{ij}\,S(j,t),
+\]
+where the last equality is the lemma for the nodes $j$ and $t$. (If $i$ has no child, both sides are $0$.)
+\end{proof}
+
+The corollary computes $S(i,t)$ for \emph{all} nodes $i$ from the values of their children, starting from $S(t,t) = 1$. In the formula, $S(j,t)$ is the total effect of
+$y_j$ on $y_t$, through all the paths that leave $j$, also when one child of $i$ leads to another one. In \cref{computational-graphs:ex:skip} the children of node $1$ are $2$ and $3$, and
+$S(1,3) = J_{12}S(2,3) + J_{13}S(3,3) = 3\cdot1 + 1\cdot1 = 4$.
 
 \section{Reverse accumulation}\label{computational-graphs:sec:reverse}
 
-\begin{algorithm}[ht]
+Fix a target node $t$ and write $S(i)$ for $S(i,t)$. The nodes are numbered in topological order, so the children of a node have larger numbers than the node itself. Going through the nodes in the reverse order, each node
+sends to each of its parents the term of \cref{computational-graphs:cor:children} that it owes.
+
+\begin{algorithm}[H]
 \caption{Reverse accumulation of $\partial y_t/\partial y_i$ for all nodes $i$}\label{computational-graphs:alg:reverse}
 \begin{algorithmic}[1]
-\State forward pass: evaluate all $y_j$ in topological order, and the local derivatives $z_{ij}$
-\State $S(t)\gets1$;\quad $S(i)\gets0$ for $i\neq t$
+\State forward pass: evaluate all $y_j$ in topological order, and the local derivatives $J_{ij}$
+\State $S(t)\gets1$;\quad $S(i)\gets0$ for all $i\neq t$
 \For{$j = t, t - 1,\dots,1$} \Comment{reverse topological order}
   \For{each parent $i$ of $j$}
-    \State $S(i)\gets S(i) + z_{ij}\,S(j)$ \Comment{$S(j)$ is final: all children of $j$ come later}
+    \State $S(i)\gets S(i) + J_{ij}\,S(j)$ \Comment{$S(j)$ is final: all children of $j$ come later}
   \EndFor
 \EndFor
 \end{algorithmic}
 \end{algorithm}
 
 When node $j$ is processed, all its children have been processed, so $S(j)$ has received all its
-terms and is final; it is then pushed to the parents of $j$. Each edge is used once. This is
+terms $J_{jk}S(k)$, $k\in\mathcal A(j)$, and is final; $J_{ij}S(j)$ is then sent to each parent $i$ of $j$. (The nodes with numbers larger than $t$ do not act on $y_t$; they keep the value $0$ and are skipped.) Each edge is used once. This is
 dynamic programming: $S(j)$, shared by all paths through $j$, is computed once and reused.
 
-\paragraph{A trace.} On \cref{computational-graphs:fig:six}, with target $t = 6$:
+\paragraph{A trace.} On the graph of \cref{computational-graphs:ex:six}, with target $t = 6$:
 
 \begin{center}
-\begin{tabular}{lll}
+\begin{tabular}{llll}
 \toprule
-node & children (all final) & value \\
+node & children (all final) & value & at $(1, 2)$ \\
 \midrule
-6 & --- & $S(6) = 1$ \\
-5 & 6 & $S(5) = z_{56}$ \\
-4 & 6 & $S(4) = z_{46}$ \\
-3 & 6 & $S(3) = z_{36}$ \\
-2 & 4, 5 & $S(2) = z_{24}z_{46} + z_{25}z_{56}$ \\
-1 & 3, 4 & $S(1) = z_{13}z_{36} + z_{14}z_{46}$ \\
+6 & --- & $S(6) = 1$ & $1$ \\
+5 & 6 & $S(5) = J_{56}S(6)$ & $2$ \\
+4 & 6 & $S(4) = J_{46}S(6)$ & $6$ \\
+3 & 6 & $S(3) = J_{36}S(6)$ & $1$ \\
+2 & 4, 5 & $S(2) = J_{24}S(4) + J_{25}S(5)$ & $1\cdot6 + 3\cdot2 = 12$ \\
+1 & 3, 4 & $S(1) = J_{13}S(3) + J_{14}S(4)$ & $2\cdot1 + 2\cdot6 = 14$ \\
 \bottomrule
 \end{tabular}
 \end{center}
+
+One pass has given both partial derivatives, $14$ and $12$; indeed $\partial(y_1^2 + 3y_1y_2^2)/\partial y_2 = 6y_1y_2 = 12$. The value $S(4) = 6$ was computed once and used twice.
 
 Another valid order is to keep a queue and process a node as soon as all its children are
 done; any order in which children precede parents gives the same result.
@@ -146,17 +199,22 @@ node. In training, the target is the scalar loss, and one pass suffices.
 
 \section{Three examples}\label{computational-graphs:sec:examples}
 
+In these examples a node is named by its value instead of a number: $S(y)$ is the derivative of the output $o$ with respect to $y$, and $J_{xy}$ is the local derivative on the edge from $x$ to $y$.
+
 \begin{example}[A single path]\label{computational-graphs:ex:path}
-$o = \cos(x^2)$: the graph is $x\to y = x^2\to o = \cos y$. At $x = 2$: $y = 4$, $o = \cos4\approx-0.6536$. Backward:
-$S(o) = 1$, $S(y) = z_{yo} = -\sin4\approx0.7568$, $S(x) = z_{xy}S(y) = 2x\cdot0.7568 = 3.0272$, the derivative $-2x\sin(x^2)$ of
+$o = \cos(x^2)$: the graph is $x\to y\to o$ with $y = x^2$ and $o = \cos y$. At $x = 2$: $y = 4$, $o = \cos4\approx-0.6536$. Backward:
+\[
+  S(o) = 1,\quad S(y) = J_{yo}S(o) = -\sin4\approx0.7568,\quad S(x) = J_{xy}S(y) = 4\cdot0.7568 = 3.0272 .
+\]
+Here $J_{xy} = 2x = 4$. This is the value of the derivative $-2x\sin(x^2)$ of
 calculus.
 \end{example}
 
 \begin{example}[Two paths]\label{computational-graphs:ex:diamond}
-$o = \sin(x^2) + \cos(x^3)$, with $y_1 = x^2$, $y_2 = x^3$, $o = \sin y_1 + \cos y_2$. At $x = 1$: $S(y_1) = \cos1 = 0.5403$,
-$S(y_2) = -\sin1 = -0.8415$, and
+$o = \sin(x^2) + \cos(x^3)$, with $y_1 = x^2$, $y_2 = x^3$, $o = \sin y_1 + \cos y_2$. At $x = 1$: $y_1 = y_2 = 1$, $S(y_1) = \cos y_1 = \cos1 = 0.5403$,
+$S(y_2) = -\sin y_2 = -\sin1 = -0.8415$, $J_{xy_1} = 2x = 2$, $J_{xy_2} = 3x^2 = 3$, and
 \[
-  S(x) = \underbrace{z_{xy_1}S(y_1)}_{\text{path through }y_1} + \underbrace{z_{xy_2}S(y_2)}_{\text{path through }y_2}
+  S(x) = \underbrace{J_{xy_1}S(y_1)}_{\text{path through }y_1} + \underbrace{J_{xy_2}S(y_2)}_{\text{path through }y_2}
   = 2\cdot0.5403 + 3\cdot(-0.8415) = -1.4438 .
 \]
 \end{example}
@@ -167,24 +225,24 @@ Consider the graph of \cref{computational-graphs:fig:deep}:
   y_{11} = x^2,\quad y_{12} = x;\qquad y_{21} = y_{11} - y_{12}^3,\quad y_{22} = y_{11} + y_{12}^2;\\
   y_{31} = y_{21}^2 - y_{22},\quad y_{32} = y_{21}^2 + y_{22};\qquad o = y_{31}y_{32} .
 \end{gather*}
-At $x = 2$ the forward pass gives $y_{11} = 4$, $y_{12} = 2$, $y_{21} = -4$, $y_{22} = 8$, $y_{31} = 8$, $y_{32} = 24$, $o = 192$. Backward,
-layer by layer:
+At $x = 2$ the forward pass gives $y_{11} = 4$, $y_{12} = 2$, $y_{21} = 4 - 8 = -4$, $y_{22} = 4 + 4 = 8$, $y_{31} = 16 - 8 = 8$, $y_{32} = 16 + 8 = 24$, $o = 8\cdot24 = 192$. Backward,
+layer by layer, each line is the sum over the children of (local derivative) $\times$ (value of the child):
 \begin{align*}
   S(y_{31}) &= y_{32} = 24, \qquad S(y_{32}) = y_{31} = 8,\\
-  S(y_{21}) &= 2y_{21}\bigl(S(y_{31}) + S(y_{32})\bigr) = -8\cdot32 = -256,\\
-  S(y_{22}) &= -S(y_{31}) + S(y_{32}) = -16,\\
-  S(y_{11}) &= S(y_{21}) + S(y_{22}) = -272,\\
-  S(y_{12}) &= -3y_{12}^2S(y_{21}) + 2y_{12}S(y_{22}) = 3072 - 64 = 3008,\\
-  S(x) &= 2x\,S(y_{11}) + S(y_{12}) = -1088 + 3008 = 1920 .
+  S(y_{21}) &= 2y_{21}\,S(y_{31}) + 2y_{21}\,S(y_{32}) = -8\cdot24 - 8\cdot8 = -256,\\
+  S(y_{22}) &= (-1)\,S(y_{31}) + 1\cdot S(y_{32}) = -24 + 8 = -16,\\
+  S(y_{11}) &= 1\cdot S(y_{21}) + 1\cdot S(y_{22}) = -256 - 16 = -272,\\
+  S(y_{12}) &= -3y_{12}^2\,S(y_{21}) + 2y_{12}\,S(y_{22}) = -12\cdot(-256) + 4\cdot(-16) = 3072 - 64 = 3008,\\
+  S(x) &= 2x\,S(y_{11}) + 1\cdot S(y_{12}) = 4\cdot(-272) + 3008 = -1088 + 3008 = 1920 .
 \end{align*}
-Check: $o = y_{21}^4 - y_{22}^2 = (x^2 - x^3)^4 - 4x^4$, whose derivative $4(x^2 - x^3)^3(2x - 3x^2) - 16x^3$ is
+Check: $o = (y_{21}^2 - y_{22})(y_{21}^2 + y_{22}) = y_{21}^4 - y_{22}^2 = (x^2 - x^3)^4 - (2x^2)^2$, whose derivative $4(x^2 - x^3)^3(2x - 3x^2) - 16x^3$ is
 $4\cdot(-64)\cdot(-8) - 128 = 1920$ at $x = 2$. There are $2\cdot2\cdot2 = 8$ paths from $x$ to $o$; the dynamic programme
 never enumerates them.
 \end{example}
 
-\begin{figure}[ht]
+\begin{figure}[H]
 \centering
-\begin{tikzpicture}[>=Stealth, x=2.55cm, y=1.25cm,
+\begin{tikzpicture}[>=Stealth, x=2.55cm, y=1.02cm,
   nd/.style={circle, draw=bookaccent, thick, fill=bookaccent!10, minimum size=8mm, inner sep=0pt},
   g/.style={->, thick, bookpitfall, dashed}, lab/.style={font=\scriptsize, fill=white, inner sep=1pt}]
   \node[nd] (x) at (0,0) {$x$};
@@ -217,28 +275,33 @@ never enumerates them.
   \node[font=\scriptsize, align=center, right=1mm of o] {$o = 192$\\[-2pt]$S = 1$};
 \end{tikzpicture}
 \caption{The graph of \cref{computational-graphs:ex:deep}, traversed backwards. Each dashed
-arrow carries the message $z_{ij}S(j)$ from a child $j$ to a parent $i$; each node adds the
+arrow carries the message $J_{ij}S(j)$ from a child $j$ to a parent $i$; each node adds the
 messages it receives. The forward edges go the other way and are not drawn.}
 \label{computational-graphs:fig:deep}
 \end{figure}
 
 \section{Parameters and losses}\label{computational-graphs:sec:params}
 
-Parameters are input nodes like the others. To train, take the loss as the target node,
+What does this give for training? Parameters are input nodes like the others. Take the loss as the target node,
 $t = \ell$, and write $\Delta(i) = \partial\ell/\partial y_i$ for $S(i,\ell)$. One run of
 \cref{computational-graphs:alg:reverse} gives $\Delta$ at every node, in particular at every
-parameter. If a parameter $w$ is used by a single node $j$, as is usual, $\partial\ell/\partial w = \Delta(j)\,\partial f_j/\partial w$: the
+parameter. For a parameter $w$, \cref{computational-graphs:cor:children} reads
+\[
+  \frac{\partial\ell}{\partial w} = \sum_{j\text{ uses }w}\Delta(j)\,\frac{\partial f_j}{\partial w} .
+\]
+If $w$ is used by a single node $j$, as is usual, there is one term: the
 gradient at the node that uses $w$, times the local derivative. If $w$ is used by several nodes
-(shared weights, as in convolutional and recurrent networks), the contributions are added.
+(shared weights, as in convolutional and recurrent networks), the contributions are added. For instance, let $y_1 = wx$ and $\ell = wy_1$: the two nodes $y_1$ and $\ell$ use $w$, and
+$\partial\ell/\partial w = \Delta(y_1)\,x + \Delta(\ell)\,y_1 = w\cdot x + 1\cdot wx = 2wx$, the derivative of $\ell = w^2x$.
 
 \begin{example}[Gradients with respect to four weights]\label{computational-graphs:ex:weights}
 Let $y_1 = w_1x$, $y_2 = w_2x$, $o = w_3y_1 + w_4y_2$ and $\ell = \frac12(o - y)^2$, with $x = 2$, $w = (0.5, -0.3, 1.2, 0.8)$ and target $y = 1$.
 
 \emph{Forward:} $y_1 = 1$, $y_2 = -0.6$, $o = 1.2 - 0.48 = 0.72$, $\ell = \frac12(0.28)^2 = 0.0392$.
 
-\emph{Backward:} $\Delta(o) = o - y = -0.28$; $\Delta(y_1) = w_3\Delta(o) = -0.336$; $\Delta(y_2) = w_4\Delta(o) = -0.224$;
+\emph{Backward:} $\Delta(o) = o - y = -0.28$; $\Delta(y_1) = w_3\Delta(o) = 1.2\cdot(-0.28) = -0.336$; $\Delta(y_2) = w_4\Delta(o) = 0.8\cdot(-0.28) = -0.224$;
 $\Delta(x) = w_1\Delta(y_1) + w_2\Delta(y_2) = -0.168 + 0.0672 = -0.1008$ (not needed for training, but it is the
-sensitivity of the loss to the input).
+sensitivity of the loss to the input). \Cref{computational-graphs:fig:weights} shows these values.
 
 \emph{Weights:}
 \begin{align*}
@@ -250,29 +313,61 @@ $w_1, w_2, w_3$ increase, and $w_4$ decreases because it multiplies the negative
 $0.9933$ and the loss $2.2\times10^{-5}$.
 \end{example}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth, x=2.9cm, y=1.05cm,
+  nd/.style={circle, draw=bookaccent, thick, fill=bookaccent!10, minimum size=8mm, inner sep=0pt},
+  pa/.style={circle, draw=bookdef, thick, fill=bookdef!10, minimum size=8mm, inner sep=0pt},
+  va/.style={font=\scriptsize, align=center}]
+  \node[nd] (x) at (0,0) {$x$};
+  \node[nd] (y1) at (1,1) {$y_1$};
+  \node[nd] (y2) at (1,-1) {$y_2$};
+  \node[nd] (o) at (2.2,0) {$o$};
+  \node[nd] (l) at (3.2,0) {$\ell$};
+  \node[pa] (w1) at (0.3,2) {$w_1$};
+  \node[pa] (w2) at (0.3,-2) {$w_2$};
+  \node[pa] (w3) at (1.75,2) {$w_3$};
+  \node[pa] (w4) at (1.75,-2) {$w_4$};
+  \foreach \a/\b in {x/y1,x/y2,y1/o,y2/o,o/l,w1/y1,w2/y2,w3/o,w4/o} \draw[->, thick, gray] (\a) -- (\b);
+  \node[va, left=0.5mm of x] {$2$\\\textcolor{bookpitfall}{$-0.1008$}};
+  \node[va, above=0.5mm of y1] {$1$\\\textcolor{bookpitfall}{$-0.336$}};
+  \node[va, below=0.5mm of y2] {$-0.6$\\\textcolor{bookpitfall}{$-0.224$}};
+  \node[va, below right=-0.5mm and -1mm of o] {$0.72$\\\textcolor{bookpitfall}{$-0.28$}};
+  \node[va, right=0.5mm of l] {$0.0392$\\\textcolor{bookpitfall}{$1$}};
+  \node[va, left=0.5mm of w1] {$0.5$\\\textcolor{bookpitfall}{$-0.672$}};
+  \node[va, left=0.5mm of w2] {$-0.3$\\\textcolor{bookpitfall}{$-0.448$}};
+  \node[va, right=0.5mm of w3] {$1.2$\\\textcolor{bookpitfall}{$-0.28$}};
+  \node[va, right=0.5mm of w4] {$0.8$\\\textcolor{bookpitfall}{$0.168$}};
+\end{tikzpicture}
+\caption{The graph of \cref{computational-graphs:ex:weights}. The parameters (green nodes) are inputs like $x$. Beside each node, in black its value, in red the
+derivative $\Delta$ of the loss with respect to this value. (The target $y$, a constant input of $\ell$, is not drawn.)}
+\label{computational-graphs:fig:weights}
+\end{figure}
+
+\Needspace{12\baselineskip}
 \begin{example}[A nonlinear node]\label{computational-graphs:ex:tanh}
-A node $y = \tanh(wx + b)$ with $x = 1.5$, $w = 2$, $b = -1$, and an incoming $\Delta(y) = 0.4$. Then $u = wx + b = 2$,
+Suppose that somewhere in a graph a node computes $y = \tanh(wx + b)$ with $x = 1.5$, $w = 2$, $b = -1$, and that the backward pass has given $\Delta(y) = 0.4$. Then $u = wx + b = 2$,
 $y = \tanh2 = 0.9640$, $\partial y/\partial u = 1 - y^2 = 0.0707$, and
-\[
-  \frac{\partial\ell}{\partial w} = \Delta(y)\,(1 - y^2)\,x = 0.0424,\qquad\frac{\partial\ell}{\partial b} = \Delta(y)\,(1 - y^2) = 0.0283 .
-\]
+\begin{align*}
+  \frac{\partial\ell}{\partial w} &= \Delta(y)\,(1 - y^2)\,x = 0.4\cdot0.0707\cdot1.5 = 0.0424,\\
+  \frac{\partial\ell}{\partial b} &= \Delta(y)\,(1 - y^2) = 0.4\cdot0.0707 = 0.0283 .
+\end{align*}
 The node is nearly saturated ($u = 2$), and passes back only $7\%$ of its gradient
 (\cref{activation-functions:sec:vanishing}).
 \end{example}
 
-\paragraph{Vector nodes.} Nothing requires the values to be scalars. If $y_j = f_j(y_i,\dots)$ with vector
-values, $z_{ij}$ is the Jacobian $J_{f_j}(y_i)$ and the update of \cref{computational-graphs:alg:reverse}
-becomes $\Delta(i)\gets\Delta(i) + z_{ij}^\top\Delta(j)$: a vector--Jacobian
-product.
+\paragraph{Vector nodes.} In a network it is natural to take a whole layer as one node. If the values are vectors, the local derivative $J_{ij}$ is a matrix, the Jacobian of $f_j$ with respect to $y_i$, and the update of \cref{computational-graphs:alg:reverse}
+becomes $\Delta(i)\gets\Delta(i) + J_{ij}^\top\Delta(j)$, a \emph{vector--Jacobian
+product} (its transpose is the row $\Delta(j)^\top J_{ij}$).
 
 \begin{corollary}[Vector nodes]\label{computational-graphs:cor:vector}
-Let the nodes carry vectors $y_i\in\R^{d_i}$, let $z_{ij}\in\R^{d_j\times d_i}$
+Let the nodes carry vectors $y_i\in\R^{d_i}$, let $J_{ij}\in\R^{d_j\times d_i}$
 be
 the Jacobian of $f_j$ with respect to $y_i$, and let the target $\ell$ be a
 scalar node. Then the gradients $\Delta(i) = \nabla_{y_i}\ell\in\R^{d_i}$ (with node $i$ turned into an input, as above)
 satisfy, for every node $i\neq\ell$,
 \[
-  \Delta(i) = \sum_{j\in\mathcal A(i)}z_{ij}^\top\,\Delta(j),\qquad\text{starting from }\Delta(\ell) = 1 .
+  \Delta(i) = \sum_{j\in\mathcal A(i)}J_{ij}^\top\,\Delta(j),\qquad\text{starting from }\Delta(\ell) = 1 .
 \]
 \end{corollary}
 
@@ -282,12 +377,12 @@ the coordinates of $y_i$, with an edge from $(i,a)$ to $(j,b)$ whenever
 $(i,j)$ is an edge. This is a computational graph with scalar nodes, the
 children of $(i,a)$ are the $(j,b)$ with $j\in\mathcal A(i)$, and the local
 derivative of the edge from $(i,a)$ to $(j,b)$ is
-$\partial(f_j)_b/\partial(y_i)_a = (z_{ij})_{ba}$. The recursion that
-follows \cref{computational-graphs:lem:paths}, with $t = \ell$, reads
+$\partial(f_j)_b/\partial(y_i)_a = (J_{ij})_{ba}$, the entry of row $b$ and column $a$ of the matrix $J_{ij}$. For the node $(i,a)$ and the target $t = \ell$,
+\cref{computational-graphs:cor:children} reads
 \[
   \Delta(i)_a = \sum_{j\in\mathcal
-  A(i)}\sum_{b=1}^{d_j}(z_{ij})_{ba}\,\Delta(j)_b
-  = \sum_{j\in\mathcal A(i)}\bigl(z_{ij}^\top\Delta(j)\bigr)_a ,
+  A(i)}\sum_{b=1}^{d_j}(J_{ij})_{ba}\,\Delta(j)_b
+  = \sum_{j\in\mathcal A(i)}\bigl(J_{ij}^\top\Delta(j)\bigr)_a ,
 \]
 which is coordinate $a$ of the claim.
 \end{proof}
@@ -296,23 +391,29 @@ The MLP of \cref{ch:backpropagation} is
 the chain $a^{(0)}\to z^{(1)}\to a^{(1)}\to\dots\to\ell$ with vector nodes, and \cref{backpropagation:thm:backprop} is
 \cref{computational-graphs:alg:reverse} with the Jacobians $W^{(l)}$ and $\diag(\phi'(z^{(l)}))$; the parameters $W^{(l)}$ and $b^{(l)}$ are
 input nodes, parents of $z^{(l)}$. Software never forms these
-Jacobians: each operation provides a function computing $z^\top\Delta$ directly ($W^\top\Delta$, or $\Delta\odot\phi'(z)$).
+Jacobians: each operation provides a function that computes the product $J_{ij}^\top\Delta(j)$ directly, $W^{(l)\top}\Delta$ for an affine map and $\Delta\odot\phi'(z^{(l)})$ for an activation. (Here $z^{(l)}$ is a pre-activation, as in \cref{ch:backpropagation}.)
 
 \section{Cost}\label{computational-graphs:sec:cost}
 
-\paragraph{Paths against edges.} In a layered graph with one input, $D$ hidden layers of
-width $w$ fully connected to each other, and one output, there are $w^D$ paths from input to
-output, and $2w + (D - 1)w^2$ edges. Enumerating paths costs $D$ multiplications per path; the
+\paragraph{Paths against edges.} Consider a layered graph with one input, $D$ hidden layers of
+width $w$ fully connected to each other, and one output. A path from the input to the output chooses one of the $w$ nodes in each hidden layer, so there are $w^D$ paths. There are
+$w$ edges from the input, $w^2$ between two successive hidden layers, and $w$ to the output, so $2w + (D - 1)w^2$ edges. Enumerating the paths costs $D$ multiplications per path (it has $D + 1$ edges); the
 dynamic programme costs one multiply-add per edge. For $w = 2$, $D = 4$: $16$ paths ($64$
-multiplications) against $16$ edges. For $w = 1000$, $D = 100$: $10^{300}$ paths against about $10^8$
+multiplications) against $4 + 3\cdot4 = 16$ edges. For $w = 1000$, $D = 100$: $10^{300}$ paths against about $10^8$
 edges.
 
-\paragraph{Forward mode.} The chain rule can also be accumulated forwards. Fix an input
-direction $v$, set $\dot y_i = v_i$ at the inputs, and propagate $\dot y_j = \sum_{i\text{ parent of }j}z_{ij}\dot y_i$ in topological
+\paragraph{Forward mode.} The chain rule can also be accumulated forwards. Let the inputs move with the velocities $v_i$; with which velocity $\dot y_j$ does each node move? Set $\dot y_i = v_i$ at the inputs, and propagate
+\[
+  \dot y_j = \sum_{i\text{ parent of }j}J_{ij}\,\dot y_i
+\]
+in topological
 order. This is the recursion of the proof of \cref{computational-graphs:lem:paths}, summed over the inputs $s$ with weights $v_s$: at the end
-$\dot y_t = \sum_sS(s,t)\,v_s$ is the directional derivative $J_tv$ of $y_t$, with $J_t$ the Jacobian of $y_t$ with respect to the inputs. A single pass computes a
-Jacobian--vector product, alongside the forward evaluation (dual numbers do exactly this,
-\cref{computational-graphs:exr:2}). For $F:\R^n\to\R^m$:
+$\dot y_t = \sum_sS(s,t)\,v_s$, the derivative of $y_t$ in the direction $v$. In \cref{computational-graphs:ex:six} with $v = (1, 0)$: $\dot y_3 = 2$, $\dot y_4 = 2$, $\dot y_5 = 0$ and
+$\dot y_6 = 1\cdot2 + 6\cdot2 + 2\cdot0 = 14 = S(1,6)$; a second pass with $v = (0, 1)$ is needed for $S(2,6) = 12$, whereas the reverse pass has given both.
+
+Now let the graph compute a function $F:\R^n\to\R^m$, with $n$ inputs and $m$ outputs, and let $J$ be its Jacobian, an $m\times n$ matrix. A forward pass computes the
+Jacobian--vector product $Jv$, alongside the evaluation of $F$ (dual numbers do exactly this,
+\cref{computational-graphs:exr:2}). For the reverse mode, take as target the scalar $u^\top F$ for a fixed $u\in\R^m$: its gradient with respect to the inputs is $J^\top u$, whose transpose is the row $u^\top J$. Hence:
 
 \begin{center}
 \begin{tabular}{lll}
@@ -325,7 +426,7 @@ reverse mode & $u^\top J$ (one combination of the rows of $J$) & $m$ passes \\
 \end{tabular}
 \end{center}
 
-For the reverse mode, take as target the scalar $u^\top F$ for a fixed $u\in\R^m$. A loss has $m = 1$ and $n$ in the millions or billions: one reverse pass gives the whole gradient,
+The full Jacobian is obtained column by column in forward mode ($v = e_1,\dots,e_n$, the vectors of the standard basis), row by row in reverse mode ($u = e_1,\dots,e_m$). A loss has $m = 1$ and $n$ in the millions or billions: one reverse pass gives the whole gradient,
 where forward mode would need $n$ passes. The cost of a reverse pass is a constant multiple of
 the cost of evaluating the function, independent of the number of inputs: Baur and Strassen
 (\emph{The Complexity of Partial Derivatives}, Theoretical Computer Science, 1983) proved it
@@ -336,17 +437,18 @@ principle'' is what makes training large networks possible.
 \paragraph{Memory.} Reverse mode needs the values of the forward pass, so memory grows
 with the number of nodes; for a network it is proportional to depth times batch size times
 width, and is often the limiting resource. \emph{Checkpointing} stores only some layers and
-recomputes the others during the backward pass; storing every $\sqrt D$-th layer of a chain of $D$
-layers costs $O(\sqrt D)$ memory (about $\sqrt D$ stored layers, and the $\sqrt D$ layers of the segment being
-differentiated) for about one extra forward pass (Chen, Xu, Zhang and Guestrin,
+recomputes the others during the backward pass. Take a chain of $D = 100$ layers and store every tenth one: $10$ stored layers. The backward pass treats one segment of ten layers at a time, from the last to the first; it recomputes the values
+of this segment from the stored layer before it, uses them, and forgets them. So at most about $10 + 10$ layers are in memory instead of $100$, and each layer is computed twice. In general, storing every $\sqrt D$-th layer
+costs $O(\sqrt D)$ memory for about one extra forward pass (Chen, Xu, Zhang and Guestrin,
 \emph{Training Deep Nets with Sublinear Memory Cost}, 2016).
 
 \section{A reverse-mode differentiator}\label{computational-graphs:sec:code}
 
 The whole algorithm fits in a small class. Each operation creates a node that records its
-parents and the local derivatives; \texttt{backward} sorts the graph topologically by a
-depth-first search and runs \cref{computational-graphs:alg:reverse}.
+parents and the local derivatives. For a product $o = uv$, for example, the local derivatives are $\partial o/\partial u = v$ and $\partial o/\partial v = u$: this is the pair of \texttt{\_\_mul\_\_}. The method \texttt{backward} sorts the graph topologically and runs \cref{computational-graphs:alg:reverse}. The sort is a
+depth-first search: \texttt{visit(v)} first visits the parents of \texttt{v}, then appends \texttt{v} to the list, so every node comes after its parents.
 
+\Needspace{20\baselineskip}
 \begin{lstlisting}[language=Python]
 import math
 
@@ -397,17 +499,18 @@ o.backward()
 print(o.value, x.grad)            # 192.0 1920.0
 \end{lstlisting}
 
-The run reproduces \cref{computational-graphs:ex:deep}. (\texttt{backward} adds to the stored gradients and does not reset them, so
+The run reproduces \cref{computational-graphs:ex:deep}. (The method \texttt{backward} adds to the stored gradients and does not reset them, so
 it is called once per graph.) PyTorch works the same way at the
 level of tensors: each operation records a node with a backward function, and
 \texttt{loss.backward()} traverses the recorded graph in reverse. The recursive search is
 fine for small graphs; deep graphs need an iterative version.
 
+\Needspace{15\baselineskip}
 \begin{chaptersummary}
 \begin{itemize}[nosep]
-  \item A computational graph is a DAG of differentiable operations; $\partial y_t/\partial y_s$ is the sum over paths
+  \item A computational graph is a directed acyclic graph of differentiable operations; $\partial y_t/\partial y_s$ is the sum over paths
         from $s$ to $t$ of the products of local derivatives.
-  \item Reverse accumulation computes $S(i) = \sum_{j\in\mathcal A(i)}z_{ij}S(j)$ for all nodes in reverse topological order,
+  \item Reverse accumulation computes $S(i) = \sum_{j\in\mathcal A(i)}J_{ij}S(j)$ for all nodes in reverse topological order,
         one multiply-add per edge, instead of enumerating exponentially many paths.
   \item With the loss as target, it gives the gradient at every parameter; shared parameters
         add their contributions. With vector nodes, each edge applies a transposed Jacobian.
@@ -422,7 +525,7 @@ fine for small graphs; deep graphs need an iterative version.
 
 \begin{exercise}\label{computational-graphs:exr:1}
 In \cref{computational-graphs:fig:six}, let $y_3 = y_1^2$, $y_4 = y_1y_2$, $y_5 = e^{y_2}$, $y_6 = y_3 + y_4 + y_5$. Compute $\partial y_6/\partial y_1$ and
-$\partial y_6/\partial y_2$ at $(y_1,y_2) = (1,0)$ by the path sum, and check by differentiating $y_6$ directly.
+$\partial y_6/\partial y_2$ at $(y_1,y_2) = (1,0)$ by the path sum, and check by differentiating $y_6$ directly. (The functions are not those of \cref{computational-graphs:ex:six}, but the graph is the same.)
 \solutionlink{computational-graphs:exr:1}
 \end{exercise}
 
@@ -430,6 +533,7 @@ $\partial y_6/\partial y_2$ at $(y_1,y_2) = (1,0)$ by the path sum, and check by
 A \emph{dual number} is $a + b\varepsilon$ with $\varepsilon^2 = 0$. Show that for a polynomial $p$, $p(a + b\varepsilon) = p(a) + p'(a)b\,\varepsilon$, and
 that defining $f(a + b\varepsilon) = f(a) + f'(a)b\varepsilon$ for $\sin$, $\cos$ and $\exp$ makes this hold for the compositions of all these functions.
 Evaluate $o = \sin(x^2) + \cos(x^3)$ at $1 + \varepsilon$ and compare with \cref{computational-graphs:ex:diamond}.
+\hint{in $(a + b\varepsilon)^k$ only the terms with $\varepsilon^0$ and $\varepsilon^1$ remain.}
 \solutionlink{computational-graphs:exr:2}
 \end{exercise}
 
@@ -449,6 +553,7 @@ as well). Compare with $-x\,\sigma(-wx)$.
 \begin{exercise}\label{computational-graphs:exr:5}
 For $F:\R^n\to\R^m$ with $n = 10$ and $m = 1000$, which mode would you use to compute the full Jacobian, and
 how many passes does it take? And for the gradient of $\norm{F(x)}^2$?
+\hint{how many outputs does $x\mapsto\norm{F(x)}^2$ have?}
 \solutionlink{computational-graphs:exr:5}
 \end{exercise}
 \end{notechapter}

@@ -16,7 +16,7 @@ $1,\dots,N$ carry values $y_i$. A node without incoming edges is an
 \emph{input}; every other node $j$ computes
 $y_j=f_j(y_{i_1},\dots,y_{i_k})$ from its \emph{parents}
 $i_1,\dots,i_k$, with $f_j$ differentiable. An edge $(i,j)$ carries the
-\emph{local derivative} $z_{ij}=\partial f_j/\partial y_i$, evaluated
+\emph{local derivative} $J_{ij}=\partial f_j/\partial y_i$, evaluated
 at the current values. $\mathcal A(i)$ is the set of \emph{children} of
 $i$, the nodes that use $y_i$. The nodes can be numbered in a
 \emph{topological order}, in which every edge goes from a smaller to a
@@ -24,20 +24,20 @@ larger number; the forward pass evaluates the nodes in this order.
 \end{essdef}
 
 \begin{essthm}[3]{Path sum}{computational-graphs:lem:paths}
-In a computational graph with local derivatives $z_{ij}$, let
+In a computational graph with local derivatives $J_{ij}$, let
 $S(s,t)=\partial y_t/\partial y_s$ be the derivative of $y_t$ with
 respect to $y_s$ in the graph where node $s$ is turned into an input
 (its incoming edges are removed, $y_s$ becomes a free variable, the
 other inputs keep their values), with $S(t,t)=1$. Then
 \[
-  S(s,t)=\sum_{P\in\mathcal P(s,t)}\ \prod_{(i,j)\in P}z_{ij},
+  S(s,t)=\sum_{P\in\mathcal P(s,t)}\ \prod_{(i,j)\in P}J_{ij},
 \]
 where $\mathcal P(s,t)$ is the set of directed paths from $s$ to $t$
 (an empty sum is $0$; for $s=t$ the only path is empty, with product
 $1$). Moreover, with $\mathcal A(i)$ the set of children of $i$, for
 every node $i\ne t$,
 \[
-  S(i,t)=\sum_{j\in\mathcal A(i)}z_{ij}\,S(j,t).
+  S(i,t)=\sum_{j\in\mathcal A(i)}J_{ij}\,S(j,t).
 \]
 \end{essthm}
 
@@ -46,7 +46,7 @@ every node $i\ne t$,
 Fix $s$ and go through the nodes $t$ in topological order. For $t=s$
 both sides are $1$; for another input $t$ both are $0$. Otherwise
 $y_t=f_t$ of its parents, which come before $t$, and the chain rule
-gives $S(s,t)=\sum_{i\text{ parent of }t}S(s,i)\,z_{it}$. By induction
+gives $S(s,t)=\sum_{i\text{ parent of }t}S(s,i)\,J_{it}$. By induction
 each $S(s,i)$ is a sum over paths from $s$ to $i$; a path from $s$ to
 $t$ is exactly such a path followed by the edge $(i,t)$. The recursion
 over the children cuts the same paths at their \emph{first} edge.
@@ -58,10 +58,10 @@ over the children cuts the same paths at their \emph{first} edge.
 y_i$ for all nodes $i$}
 \begin{steps}
   \item Forward pass: evaluate all $y_j$ in topological order, and the
-        local derivatives $z_{ij}$.
+        local derivatives $J_{ij}$.
   \item Set $S(t)=1$ and $S(i)=0$ for $i\ne t$.
   \item For $j=t,t-1,\dots,1$ (reverse topological order) and for each
-        parent $i$ of $j$: $S(i)\gets S(i)+z_{ij}\,S(j)$.
+        parent $i$ of $j$: $S(i)\gets S(i)+J_{ij}\,S(j)$.
 \end{steps}
 When node $j$ is processed, all its children have been processed, so
 $S(j)$ is final. Each edge is used once. Any order in which children
@@ -127,7 +127,7 @@ dynamic programme never enumerates them.
     {$o=192$\\[-2pt]$S=1$};
 \end{tikzpicture}}{The graph of the example, traversed backwards (book,
 Figure~\bk{computational-graphs:fig:deep}). Each dashed red arrow
-carries the message $z_{ij}S(j)$ from a child $j$ to a parent $i$; each
+carries the message $J_{ij}S(j)$ from a child $j$ to a parent $i$; each
 node adds the messages it receives. The forward edges go the other way
 and are not drawn.}
 
@@ -174,21 +174,21 @@ its gradient.
 
 \begin{essthm}[3]{Vector nodes}{computational-graphs:cor:vector}
 Let the nodes of a computational graph carry vectors $y_i\in\R^{d_i}$,
-let $z_{ij}\in\R^{d_j\times d_i}$ be the Jacobian of $f_j$ with respect
+let $J_{ij}\in\R^{d_j\times d_i}$ be the Jacobian of $f_j$ with respect
 to $y_i$, let $\mathcal A(i)$ be the set of children of $i$, and let
 the target $\ell$ be a scalar node. Then the gradients
 $\Delta(i)=\nabla_{y_i}\ell\in\R^{d_i}$ satisfy, for every node
 $i\ne\ell$,
 \[
-  \Delta(i)=\sum_{j\in\mathcal A(i)}z_{ij}^\top\,\Delta(j),\qquad
+  \Delta(i)=\sum_{j\in\mathcal A(i)}J_{ij}^\top\,\Delta(j),\qquad
   \Delta(\ell)=1.
 \]
 \esswords{each edge applies a transposed Jacobian (a vector--Jacobian
 product). The MLP is the chain
 $a^{(0)}\to z^{(1)}\to a^{(1)}\to\dots\to\ell$ with Jacobians $W^{(l)}$
 and $\diag(\phi'(z^{(l)}))$. Software never forms the Jacobians: each
-operation provides a function computing $z^\top\Delta$ directly
-($W^\top\Delta$, or $\Delta\odot\phi'(z)$).}
+operation provides a function computing $J_{ij}^\top\Delta(j)$
+directly ($W^{(l)\top}\Delta$, or $\Delta\odot\phi'(z^{(l)})$).}
 \end{essthm}
 
 \esssection{Cost: forward mode, reverse mode, memory}
@@ -198,7 +198,7 @@ operation provides a function computing $z^\top\Delta$ directly
 Let $F:\R^n\to\R^m$ be computed by a graph, with Jacobian $J$.
 \emph{Forward mode} fixes an input direction $v$, sets $\dot y_i=v_i$
 at the inputs and propagates
-$\dot y_j=\sum_{i\text{ parent of }j}z_{ij}\dot y_i$ in topological
+$\dot y_j=\sum_{i\text{ parent of }j}J_{ij}\dot y_i$ in topological
 order: one pass computes the Jacobian--vector product $Jv$.
 \emph{Reverse mode} computes $u^\top J$ in one pass.
 \begin{center}
