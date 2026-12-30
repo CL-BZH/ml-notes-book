@@ -19,7 +19,16 @@
 \chaptersubtitle{Matrix factorization, random walks and knowledge graph embeddings}
 
 \begin{chapterintro}
-A \emph{shallow} embedding assigns to every node of a graph its own vector in $\R^d$, learned directly as a free parameter, so that similar nodes in the graph become nearby points. This chapter presents the two classical families of such methods and their extension to graphs with several edge types. Matrix-factorization methods (graph factorization, HOPE, GraRep) choose a node-similarity matrix and factorize it; random-walk methods (DeepWalk, node2vec) generate walks and train the skip-gram model of word embeddings on them, which, as Qiu et al.\ showed, also factorizes a matrix. Knowledge-graph embeddings (RESCAL, DistMult, TransE, ComplEx, RotatE) score typed triples $(h, \tau, t)$ and differ in which relation patterns (symmetry, inversion, composition) they can represent. We follow Hamilton (\emph{Graph Representation Learning}, 2020, Chapters~3 and~4) and use one six-node graph throughout. You will learn
+A \emph{shallow} embedding assigns to every node of a graph its own vector in $\R^d$, learned directly as a free parameter, so that similar nodes in the graph become nearby points. This chapter presents the two classical families of such methods and their extension to graphs with several edge types.
+
+\medskip
+\emph{Matrix-factorization methods} (graph factorization, HOPE, GraRep) choose a matrix of similarities between the nodes and factorize it. \emph{Random-walk methods} (DeepWalk, node2vec) generate walks and train the skip-gram model of word embeddings on them, which, as Qiu et al.\ showed, also factorizes a matrix.
+
+\medskip
+\emph{Knowledge-graph embeddings} (RESCAL, DistMult, TransE, ComplEx, RotatE) work on graphs whose edges have a type: an edge is a triple $(h, \tau, t)$, from a head $h$ to a tail $t$ with the relation $\tau$. They give a score to every triple, and differ in the patterns of relations (symmetry, inversion, composition) that they can represent.
+
+\medskip
+We follow Hamilton (\emph{Graph Representation Learning}, 2020, Chapters~3 and~4) and use one six-node graph for all the methods of the first two families. You will learn
 \begin{itemize}[nosep]
   \item first-, second- and high-order proximity, and why the diagonal of the adjacency matrix cannot be fitted by inner products;
   \item graph factorization, HOPE (Katz similarity and SVD) and GraRep (log-transformed $k$-step transition probabilities), with computed examples;
@@ -27,7 +36,7 @@ A \emph{shallow} embedding assigns to every node of a graph its own vector in $\
   \item the multi-relational encoder--decoder framework, its losses, and the properties of the main decoders;
   \item how to build edge and whole-graph embeddings from node embeddings.
 \end{itemize}
-\prerequisites{\cref{ch:graph-laplacians} (degree, transition matrix), \cref{ch:node-similarity} (Katz index), \cref{ch:word-embeddings,ch:nce-negative-sampling,ch:hierarchical-softmax} (skip-gram and its training), the SVD.}
+\prerequisites{\cref{ch:graph-laplacians} (degree, transition matrix), \cref{ch:node-similarity} (Katz index), \cref{ch:word-embeddings,ch:nce-negative-sampling,ch:hierarchical-softmax} (skip-gram and its training), \cref{ch:svd} (the best approximation of given rank); complex numbers for ComplEx and RotatE. The convergence theorem for Markov chains is quoted where it is used.}
 \end{chapterintro}
 
 % ============================================================================
@@ -45,7 +54,9 @@ Imagine you have a social network with millions of users. You want to:
     \item Classify users by their interests.
 \end{itemize}
 
-The problem is that graphs are \emph{irregular structures} --- unlike images (regular grids) or text (sequences), graphs have variable-size neighbourhoods and no natural ordering. Most machine learning algorithms expect input as fixed-length vectors.
+The problem is that graphs are \emph{irregular structures} --- unlike images (regular grids) or text (sequences), graphs have variable-size neighbourhoods and no natural ordering.
+
+Most machine learning algorithms expect input as fixed-length vectors.
 
 \begin{keyidea}
 \emph{Graph embedding} solves this by mapping each node to a point in a low-dimensional space $\R^d$ (typically $d = 64$ to $256$), such that \emph{similar nodes in the graph become nearby points in the embedding space}.
@@ -55,7 +66,7 @@ Once we have these vectors, we can use any standard ML algorithm: logistic regre
 
 \subsection{Our running example: a small social network}
 
-Throughout this chapter we use the following small graph to illustrate every concept:
+The graph of \cref{shallow-embeddings:fig:running_example} illustrates every method for graphs with one type of edge.
 
 \begin{figure}[htbp]
 \centering
@@ -111,12 +122,17 @@ A good embedding should place nodes 1, 2, 3 close together (they are in the same
 
 \subsection{What makes a good embedding?}
 
-Throughout the chapter, $G = (V, E)$ is an undirected graph without
+Until we come to graphs with several types of edges, $G = (V, E)$ is an
+undirected graph without
 self-loops, with $n = \abs V$ nodes $v_1, \ldots, v_n$, which we identify
-with their indices $1, \ldots, n$, and $m = \abs E$ edges. Its adjacency
+with their indices $1, \ldots, n$, and $m = \abs E$ edges.
+
+Its adjacency
 matrix is $\adj \in \R^{n\times n}$, with $A_{ij} = 1$ if $\{i, j\} \in E$
 and $A_{ij} = 0$ otherwise (or $A_{ij}$ is the weight of the edge, for a
-weighted graph). We write $\mathcal N(i) = \{j : A_{ij} \neq 0\}$ for the
+weighted graph).
+
+We write $\mathcal N(i) = \{j : A_{ij} \neq 0\}$ for the
 set of neighbours of node $i$ and $d_i = \sum_j A_{ij}$ for its degree. The
 embedding dimension is always denoted by $d$, without index.
 
@@ -127,7 +143,43 @@ A \emph{graph embedding} is a mapping $\phi: V \to \R^d$ that assigns each node 
 \]
 \end{definition}
 
-The key question is: \emph{what does ``similar in the graph'' mean?} This leads us to different notions of proximity.
+The map $\phi$ is also called the \emph{encoder}. Here it is only a lookup: the
+embedding of node $i$ is the row $i$ of a table, and the entries of the table are
+the parameters to learn.
+
+To compare the embeddings with the graph we need a second function, the
+\emph{decoder}, which computes from the vectors $\vect y_i$ and $\vect y_j$ one
+number, read as the similarity of the nodes $i$ and $j$. In the first part of
+the chapter the decoder is the inner product $\vect y_i^\top\vect y_j$: ``nearby''
+then means ``with a large inner product''
+(\cref{shallow-embeddings:fig:encoder_decoder}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small,
+    nd/.style={circle, draw, thick, minimum size=0.75cm, font=\small\bfseries},
+    vec/.style={draw, thick, rounded corners, minimum width=1.5cm,
+                minimum height=0.7cm}]
+    \node[nd, fill=node1color!30] (i) at (0, 0.7) {$i$};
+    \node[nd, fill=node2color!30] (j) at (0, -0.7) {$j$};
+    \node[vec, fill=node1color!15] (yi) at (3.4, 0.7) {$\vect y_i \in \R^d$};
+    \node[vec, fill=node2color!15] (yj) at (3.4, -0.7) {$\vect y_j \in \R^d$};
+    \node[vec, fill=gray!10] (s) at (7.4, 0) {$\vect y_i^\top\vect y_j$};
+    \node (t) at (10.9, 0) {$s_{ij}$, similarity in the graph};
+    \draw[->, thick] (i) -- node[above] {encoder} (yi);
+    \draw[->, thick] (j) -- node[below] {encoder} (yj);
+    \draw[->, thick] (yi.east) -- (s.north west);
+    \draw[->, thick] (yj.east) -- (s.south west);
+    \node at (5.35, 0) {decoder};
+    \node at (8.6, 0) {$\approx$};
+\end{tikzpicture}
+\caption{The encoder looks up the vectors of two nodes $i$ (blue) and $j$ (red);
+the decoder computes one number from the two vectors. Training adjusts the vectors
+so that this number approximates a similarity $s_{ij}$ chosen in the graph.}
+\label{shallow-embeddings:fig:encoder_decoder}
+\end{figure}
+
+The question that remains is: \emph{what does ``similar in the graph'' mean?} Each answer is a notion of proximity, and gives a method.
 
 % ============================================================================
 % SECTION 2: GRAPH CONCEPTS
@@ -138,11 +190,15 @@ We use the matrices of \cref{ch:graph-laplacians}. For the running example the d
 \[
 \degree = \diag(2, 3, 2, 3, 2, 2):
 \]
-the bridge nodes $2$ and $4$ have degree $3$, all others degree $2$. The random-walk transition matrix is $\transition = \degree^{-1}\adj$ (rows sum to $1$; $P_{ij}$ is the probability of stepping from $i$ to $j$), and $(\transition^k)_{ij}$ is the probability that a walk started at $i$ is at $j$ after $k$ steps. Note that $\transition = \identity - \lamark_{\text{rw}}$, where $\lamark_{\text{rw}} = \identity - \degree^{-1}\adj$ is the random-walk Laplacian, so random-walk methods and spectral methods are built from the same matrices.
+the bridge nodes $2$ and $4$ have degree $3$, all others degree $2$.
+
+The random-walk transition matrix is $\transition = \degree^{-1}\adj$, that is $P_{ij} = A_{ij}/d_i$: the probability of stepping from $i$ to $j$. Its rows sum to $1$. For instance $P_{21} = P_{23} = P_{24} = \frac13$: from node $2$ the walk goes to one of its three neighbours, each with the same probability. The entry $(\transition^k)_{ij}$ of the $k$-th power is the probability that a walk started at $i$ is at $j$ after $k$ steps.
+
+Note that $\transition = \identity - \lamark_{\text{rw}}$, where $\lamark_{\text{rw}} = \identity - \degree^{-1}\adj$ is the random-walk Laplacian, so random-walk methods and spectral methods are built from the same matrices.
 
 \subsection{Notions of proximity: how to measure ``similarity'' in graphs}
 
-Different embedding methods preserve different notions of similarity. Understanding these is crucial for choosing the right method.
+Different embedding methods preserve different notions of similarity. We go from the closest (an edge) to more and more distant relations.
 
 \begin{definition}[First-order proximity]
 Two nodes have high \emph{first-order proximity} if they are directly connected:
@@ -162,13 +218,20 @@ where $\adj_i = (A_{i1}, \ldots, A_{in}) \in \R^n$ is the vector whose
 coordinates are the entries of the $i$-th row of $\adj$.
 \end{definition}
 
-For an unweighted graph $A_{iu}A_{ju} = 1$ exactly when $u$ is a neighbour
-of both $i$ and $j$, so $s^{(2)}_{ij} = \abs{\mathcal N(i)\cap\mathcal N(j)}$,
-and since $\adj$ is symmetric, $s^{(2)}_{ij} = \sum_u A_{iu}A_{uj} =
-(\adj^2)_{ij}$. Other measures of the similarity of the two neighbourhoods are used
-in the same role, for instance the cosine of the angle between $\adj_i$ and
-$\adj_j$, or the Jaccard index
-$\abs{\mathcal N(i)\cap\mathcal N(j)}/\abs{\mathcal N(i)\cup\mathcal N(j)}$.
+For an unweighted graph $A_{iu}A_{ju} = 1$ when $u$ is a neighbour
+of both $i$ and $j$, and $A_{iu}A_{ju} = 0$ otherwise. The sum therefore counts
+the common neighbours: $s^{(2)}_{ij} = \abs{\mathcal N(i)\cap\mathcal N(j)}$.
+
+Since $\adj$ is symmetric, $A_{ju} = A_{uj}$, and the sum is also an entry of the
+square of $\adj$:
+\[
+s^{(2)}_{ij} = \sum_{u=1}^n A_{iu}A_{uj} = (\adj^2)_{ij} .
+\]
+
+Other measures of the similarity of the two neighbourhoods are used
+in the same role: the cosine of the angle between $\adj_i$ and
+$\adj_j$, or the Jaccard index, which is the number of common neighbours divided by
+$\abs{\mathcal N(i)\cup\mathcal N(j)}$.
 
 \begin{example}
 In our graph, consider nodes 1 and 4:
@@ -186,7 +249,7 @@ Now consider nodes 1 and 6:
     $\{4,5\}$ --- no overlap, so $s^{(2)}_{16} = 0$.
 \end{itemize}
 
-\emph{Conclusion}: Even though both (1,4) and (1,6) are not directly connected, nodes 1 and 4 are ``more similar'' in the second-order sense.
+\emph{Conclusion}: Even though both (1,4) and (1,6) are not directly connected, nodes 1 and 4 are ``more similar'' in the second-order sense (\cref{shallow-embeddings:fig:proximity_types}).
 \end{example}
 
 \begin{figure}[htbp]
@@ -214,7 +277,9 @@ Now consider nodes 1 and 6:
         \node[below of=d, yshift=0.5cm] {\small High 2nd-order};
     \end{scope}
 \end{tikzpicture}
-\caption{First-order proximity (direct edge) vs.\ second-order proximity (shared neighbours).}
+\caption{Left: nodes $1$ and $2$ of the running example are joined by an edge
+(green), $s^{(1)}_{12} = 1$. Right: nodes $1$ and $4$ are not joined by an edge,
+but share the neighbour $2$ (grey), $s^{(2)}_{14} = 1$ (dashed orange line).}
 \label{shallow-embeddings:fig:proximity_types}
 \end{figure}
 
@@ -226,16 +291,24 @@ s^{(k)}_{ij} = (\adj^k)_{ij} .
 \]
 \end{definition}
 
-For $k = 1$ and $k = 2$ this agrees with the two definitions above. For an
+For $k = 1$ and $k = 2$ this agrees with the two definitions above.
+
+For an
 unweighted graph, $(\adj^k)_{ij}$ is the number of \emph{walks} of length
 $k$ from $i$ to $j$, that is, of sequences $i = u_0, u_1, \ldots, u_k = j$
 of nodes in which consecutive nodes are adjacent; a walk may visit a node
-several times. Indeed this holds for $k = 1$, and if it holds for $k - 1$,
-then $(\adj^k)_{ij} = \sum_u (\adj^{k-1})_{iu}A_{uj}$ counts, for each
-neighbour $u$ of $j$, the walks of length $k - 1$ from $i$ to $u$, each of
-which extends in exactly one way to a walk of length $k$ from $i$ to $j$
-with last step $u \to j$. As in \cref{ch:node-similarity}, we follow common
+several times. As in \cref{ch:node-similarity}, we follow common
 usage and also call these walks ``paths''.
+
+We prove this by induction on $k$. A walk of length $1$ is an edge, so the
+statement holds for $k = 1$. Suppose that it holds for $k - 1$. A walk of length
+$k$ from $i$ to $j$ consists of a walk of length $k - 1$ from $i$ to some node $u$
+and a last step along an edge $\{u, j\}$. For a fixed $u$ there are
+$(\adj^{k-1})_{iu}$ choices for the first part and $A_{uj}$ (that is, $1$ or $0$)
+for the last step. The number of walks is therefore
+\[
+\sum_{u=1}^n(\adj^{k-1})_{iu}A_{uj} = (\adj^{k-1}\adj)_{ij} = (\adj^k)_{ij} .
+\]
 
 \begin{example}
 Let us compute $\adj^2$ for our graph (walks of length 2):
@@ -250,12 +323,22 @@ Let us compute $\adj^2$ for our graph (walks of length 2):
 \end{bmatrix}
 \]
 
-Reading off: there are 3 walks of length 2 from node 2 to itself (2→1→2, 2→3→2,
-2→4→2), one per neighbour: the diagonal of $\adj^2$ contains the degrees.
+For instance the entry $(1, 4)$ is the product of the row $1$ of $\adj$ with the
+column $4$ of $\adj$:
+\[
+(\adj^2)_{14} = 0\cdot0 + 1\cdot1 + 1\cdot0 + 0\cdot0 + 0\cdot1 + 0\cdot1 = 1 .
+\]
+There is exactly one walk of length $2$ from node $1$ to node $4$, which is
+$1 \to 2 \to 4$.
 
-$(\adj^2)_{14} = 1$: there is exactly one walk of length 2 from node 1 to node 4
-(1→2→4).
+There are $3$ walks of length $2$ from node $2$ to itself ($2 \to 1 \to 2$,
+$2 \to 3 \to 2$ and $2 \to 4 \to 2$), one per neighbour: the diagonal of $\adj^2$
+contains the degrees.
 \end{example}
+
+All these proximities compare the \emph{positions} of two nodes in the graph. One
+can also compare their \emph{roles}: nodes $2$ and $4$ are both the end of a
+bridge. The next definition is the strictest form of ``same role''.
 
 \begin{definition}[Structural equivalence]
 \label{shallow-embeddings:def:structural-equivalence}
@@ -265,33 +348,47 @@ nodes $i$ and $j$ are \emph{structurally equivalent} if some automorphism
 maps one to the other: $\pi(i) = j$.
 \end{definition}
 
-In the running example the permutation that exchanges nodes $1$ and $3$ and
-fixes the others maps the edge list $\{12, 13, 23, 24, 45, 46, 56\}$ to
-$\{32, 31, 21, 24, 45, 46, 56\}$, the same set of edges: it is an
-automorphism, so nodes $1$ and $3$ are structurally equivalent. In the same
-way nodes $5$ and $6$ are.
-
-The permutation that exchanges $1$ with $5$, $2$ with $4$ and $3$ with $6$
-(the reflection of \cref{shallow-embeddings:fig:running_example} that
-exchanges the two triangles) is an automorphism too. So the nodes $1, 3, 5,
-6$ are all structurally equivalent, and so are $2$ and $4$: structurally
-equivalent nodes can be far apart, in different communities.
+In the running example the edges are $\{12, 13, 23, 24, 45, 46, 56\}$ (we write
+$12$ for $\{1, 2\}$). Three permutations of the nodes show which nodes are
+structurally equivalent.
+\begin{itemize}
+    \item The exchange of $1$ and $3$, all other nodes being fixed, changes the
+    edges $12, 13, 23$ to $32, 31, 21$ and leaves the others in place. The set of
+    edges is the same. This permutation is an
+    automorphism, so nodes $1$ and $3$ are structurally equivalent.
+    \item The exchange of $5$ and $6$ changes the edges $45, 46, 56$ to
+    $46, 45, 65$: again the same set. So nodes $5$ and $6$ are
+    structurally equivalent.
+    \item The permutation that exchanges $1$ with $5$, $2$ with $4$ and $3$ with
+    $6$ (the reflection of \cref{shallow-embeddings:fig:running_example} that
+    exchanges the two triangles) changes the seven edges, in the order above, to
+    $54, 56, 46, 42, 21, 23, 13$: again the same set. So $1$ and $5$ are structurally equivalent, and so are $2$
+    and $4$.
+\end{itemize}
+Two automorphisms, one after the other, make an automorphism, so the relation is
+transitive: the nodes $1, 3, 5, 6$ are all structurally equivalent. Structurally
+equivalent nodes can thus be far apart, in different communities.
 
 Nothing in the graph, except the names of the nodes, distinguishes two
 structurally equivalent nodes. (Other authors call this relation
 \emph{automorphic equivalence}, and keep ``structurally equivalent'' for
 two nodes with the same neighbours.)
 
-\paragraph{High-order proximity.} Combining all path lengths with geometrically decaying weights gives the Katz index of \cref{ch:node-similarity},
+\paragraph{High-order proximity.} We come back to positions. Combining all path lengths with geometrically decaying weights gives the Katz index of \cref{ch:node-similarity},
 \[
 \similarity_{\text{Katz}} = \sum_{k=1}^{\infty} \beta^k \adj^k = (\identity - \beta\adj)^{-1} - \identity, \qquad 0 < \beta < 1/\lambda_{\max}(\adj).
 \]
+(The sum of the same series from $k = 0$ on is $(\identity - \beta\adj)^{-1}$; the
+term $k = 0$, which is $\identity$, is subtracted.)
+
 The largest eigenvalue $\lambda_{\max}(\adj)$ is also the spectral radius of
-$\adj$; for a directed graph, whose adjacency matrix is not symmetric, the
+$\adj$, the largest modulus of its eigenvalues. For a directed graph, whose adjacency matrix is not symmetric, the
 condition is $0 < \beta < 1/\rho(\adj)$, with $\rho(\adj)$ the spectral
 radius (any $\beta > 0$ if $\rho(\adj) = 0$).
 
-With $\beta = 0.1$, a path of length $k$ contributes $10^{-k}$. Other choices of a high-order similarity (personalized PageRank, the LHN index, the Adamic--Adar score) can be used in the same way.
+With $\beta = 0.1$, a path of length $k$ contributes $10^{-k}$.
+
+Other choices of a high-order similarity (personalized PageRank, the LHN index, the Adamic--Adar score) can be used in the same way.
 
 \section{Matrix factorization methods}
 
@@ -307,11 +404,17 @@ A_{ij} \approx \vect{y}_i^\top \vect{y}_j
 Adjacent nodes ($A_{ij} = 1$) should have $\vect{y}_i^\top \vect{y}_j \approx 1$, a positive inner product: the angle between their embeddings is acute. Non-adjacent nodes ($A_{ij} = 0$) should have $\vect{y}_i^\top \vect{y}_j \approx 0$: their embeddings are nearly orthogonal, or short.
 \end{keyidea}
 
-The embeddings are never determined by such inner products alone. For an
+The embeddings are never determined by such inner products alone.
+
+For an
 orthogonal matrix $\mathbf Q \in \R^{d \times d}$, the vectors
-$\mathbf Q\vect y_i$ have the same inner products,
-$(\mathbf Q\vect y_i)^\top(\mathbf Q\vect y_j) = \vect y_i^\top
-\mathbf Q^\top\mathbf Q\vect y_j = \vect y_i^\top\vect y_j$. A rotation or
+$\mathbf Q\vect y_i$ have the same inner products, since
+$\mathbf Q^\top\mathbf Q = \identity$:
+\[
+(\mathbf Q\vect y_i)^\top(\mathbf Q\vect y_j)
+= \vect y_i^\top\mathbf Q^\top\mathbf Q\vect y_j = \vect y_i^\top\vect y_j .
+\]
+A rotation or
 a reflection of all the embeddings changes nothing, so a single coordinate
 of an embedding has no meaning by itself.
 
@@ -326,7 +429,7 @@ But for graphs without self-loops, the diagonal of the adjacency matrix is zero:
 
 So a true factorization $\adj = \embed\embed^\top$ would require $\|\vect{y}_i\|^2 = 0$ for all nodes: all embeddings would be the zero vector, and $\embed\embed^\top = 0$ is not $\adj$ as soon as the graph has an edge. No exact factorization exists, whatever $d$.
 
-\emph{Solution}: leave the diagonal out of the loss. The graph factorization loss below goes further: its sum runs over the edges $\{i, j\} \in E$ only, so it ignores the diagonal \emph{and} the zeros of the non-edges. It does not factorize $\adj$; it looks for embeddings whose inner products approximate the \emph{edge weights}.
+\emph{Solution}: leave the diagonal out of the loss (\cref{shallow-embeddings:fig:diagonal}). The graph factorization loss below goes further: its sum runs over the edges $\{i, j\} \in E$ only, so it ignores the diagonal \emph{and} the zeros of the non-edges. It does not factorize $\adj$; it looks for embeddings whose inner products approximate the \emph{edge weights}.
 \end{pitfall}
 
 \begin{figure}[htbp]
@@ -366,6 +469,7 @@ So a true factorization $\adj = \embed\embed^\top$ would require $\|\vect{y}_i\|
     };
 \end{tikzpicture}
 \caption{Matrix factorization idea: we approximate the \emph{off-diagonal} entries of $\adj$ by inner products of embedding vectors. The diagonal (red) is ignored.}
+\label{shallow-embeddings:fig:diagonal}
 \end{figure}
 
 \subsection{Graph factorization (GF)}
@@ -381,17 +485,26 @@ where the first sum has one term per undirected edge and $\lambda \geq 0$
 is a regularization parameter.
 \end{definition}
 
-\paragraph{Gradient and stochastic step.} Write $e_{ij} = A_{ij} -
-\vect y_i^\top\vect y_j$ for the error on the edge $\{i, j\}$. Since
-$\nabla_{\vect y_i}(\vect y_i^\top\vect y_j) = \vect y_j$, the chain rule
-gives $\nabla_{\vect y_i}\tfrac12 e_{ij}^2 = -e_{ij}\vect y_j$, and
-$\nabla_{\vect y_i}\tfrac\lambda2\norm{\vect y_i}^2 = \lambda\vect y_i$. The
-vector $\vect y_i$ appears in the terms of the edges incident to $i$ (there are
-$d_i$ of them when the graph is unweighted), so
+\paragraph{The gradient.} Write $e_{ij} = A_{ij} -
+\vect y_i^\top\vect y_j$ for the error on the edge $\{i, j\}$. As a function of
+$\vect y_i$, the inner product $\vect y_i^\top\vect y_j$ has the gradient
+$\vect y_j$, so $\nabla_{\vect y_i}e_{ij} = -\vect y_j$ and, by the chain rule,
+\[
+\nabla_{\vect y_i}\Bigl(\tfrac12 e_{ij}^2\Bigr)
+= e_{ij}\,\nabla_{\vect y_i}e_{ij} = -e_{ij}\,\vect y_j ,
+\qquad
+\nabla_{\vect y_i}\Bigl(\tfrac\lambda2\norm{\vect y_i}^2\Bigr)
+= \lambda\,\vect y_i .
+\]
+The vector $\vect y_i$ appears in the terms of the edges incident to $i$, one for
+each neighbour $j$, and in one term of the penalty. The gradient of the loss with
+respect to $\vect y_i$ is therefore
 \[
 \nabla_{\vect y_i}\mathcal L_{\text{GF}}
 = -\sum_{j \in \mathcal N(i)} e_{ij}\,\vect y_j + \lambda\,\vect y_i .
 \]
+
+\paragraph{The stochastic step.}
 Stochastic gradient descent visits one edge $\{i, j\}$ at a time and moves
 its two endpoints against the gradient of that edge's term, with a learning
 rate $\eta > 0$:
@@ -401,11 +514,19 @@ rate $\eta > 0$:
 \vect y_j \leftarrow \vect y_j + \eta\,(e_{ij}\,\vect y_i - \lambda\,\vect y_j),
 \label{shallow-embeddings:eq:gf_step}
 \end{equation}
-both right-hand sides being computed from the values before the step. In
-this usual form the penalty is applied at every visit of an edge, hence
-$d_i$ times per epoch to node $i$ of an unweighted graph: to first order in $\eta$, one epoch
-follows the gradient of the loss with the penalty $\frac\lambda2\sum_i d_i\norm{\vect y_i}^2$, in which
-each node is weighted by its degree.
+both right-hand sides being computed from the values before the step.
+
+In this usual form the penalty is applied at every visit of an edge. For an
+unweighted graph node $i$ belongs to $d_i$ edges, so its penalty is applied $d_i$
+times per epoch (an epoch visits every edge once). To first order in $\eta$, one epoch is therefore a gradient step
+on the loss
+\begin{equation}
+\widetilde{\mathcal L}_{\text{GF}} = \frac12\sum_{\{i,j\}\in E}
+\left(A_{ij} - \vect y_i^\top\vect y_j\right)^2
++ \frac\lambda2\sum_{i=1}^n d_i\norm{\vect y_i}^2 ,
+\label{shallow-embeddings:eq:gf_degree_loss}
+\end{equation}
+in which the penalty of each node is weighted by its degree.
 
 \begin{intuition}
 \emph{Why only sum over edges?} Two reasons:
@@ -413,15 +534,14 @@ each node is weighted by its degree.
     \item \textbf{Efficiency}: Only $O(m)$ terms instead of $O(n^2)$.
     \item \textbf{Missing data}: We observe edges; a non-edge might be an edge that was not observed, not a true negative.
 \end{enumerate}
-This choice has a price, which we compute below: nothing in the loss keeps two non-adjacent nodes apart.
+This choice has a price, as \cref{shallow-embeddings:prop:gf} will show: nothing in the loss keeps two non-adjacent nodes apart.
 
 The regularization $\frac\lambda2\norm{\vect{y}_i}^2$ prevents embeddings from growing too large.
 \end{intuition}
 
 \begin{example}
 Let us trace through one gradient update for our graph with $d=2$ dimensions.
-
-Suppose current embeddings are (randomly initialized):
+Suppose that the current embeddings of nodes $1$ and $2$ are
 \begin{align*}
 \vect{y}_1 &= (0.5, 0.3) \\
 \vect{y}_2 &= (0.4, 0.6)
@@ -468,37 +588,34 @@ $\mathcal{N}(0, 1/d)$
 \end{algorithm}
 
 \paragraph{What the algorithm converges to.}
-\Cref{shallow-embeddings:fig:gf_embedding} shows the embeddings that the
-algorithm computes for the running example in $d = 2$, with $\eta = 0.05$
+We run the algorithm on the running example in $d = 2$, with $\eta = 0.05$
 and $\lambda = 0.01$ (script
-\path{code/graph-embeddings/gf_running_example.py} of the repository,
-seed $0$). After $2000$ epochs the seven edges are fitted, with inner
-products between $0.986$ and $0.991$, and the two communities point in
-different directions; the inner products on the eight non-edges are
-between $0.58$ and $0.81$. This is \emph{not} a converged state, and the
-separation of the communities is not a property of graph factorization: it
-is what is left of the random initialization. It changes with the seed
-(for the seeds $0$ to $7$ the angle between the two most distant
-embeddings after $2000$ epochs ranges from $3^\circ$ to $94^\circ$), and it
-disappears when training continues: for seed $0$ this angle is $54^\circ$
-after $2000$ epochs, $25^\circ$ after $5000$, $8^\circ$ after $10\,000$ and
-$1^\circ$ after $20\,000$; after $50\,000$ epochs the six embeddings
-coincide, for each of the eight seeds.
+\path{code/graph-embeddings/gf_running_example.py} of the repository). Take
+first the seed $0$ and stop after $2000$ epochs
+(\cref{shallow-embeddings:fig:gf_embedding}, coloured points).
+\begin{itemize}
+    \item The seven edges are fitted: their inner products are between $0.986$ and
+    $0.991$.
+    \item The two communities point in different directions: the inner products on
+    the eight non-edges are between $0.58$ and $0.81$.
+\end{itemize}
 
-The limit is easy to identify. If all nodes have the same embedding
-$\vect y_i = \vect u$ with $\norm{\vect u}^2 = 1 - \lambda$, then every
-edge has the error $e_{ij} = 1 - \norm{\vect u}^2 = \lambda$, and the step
-\eqref{shallow-embeddings:eq:gf_step} is $\eta(\lambda\vect u -
-\lambda\vect u) = 0$: this configuration is a fixed point of the
-algorithm, whatever the direction of $\vect u$, and the runs above reach a
-configuration of this kind. In it every inner
-product equals $1 - \lambda = 0.99$, on the edges and on the non-edges
-alike. (The minimizer of $\mathcal L_{\text{GF}}$ itself, computed
-numerically, is of the same kind: the six vectors have the same direction,
-with squared norms $0.994$ for the nodes of degree $2$ and $0.998$ for
-those of degree $3$.) A loss that only contains edge terms can fit all of
-them at once with a single common vector, so nothing in it separates
-non-adjacent nodes.
+One could conclude that graph factorization separates the communities. It does
+\emph{not}: this state is not converged. The angle between the two most distant
+embeddings keeps decreasing when the training continues:
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Epochs & $2000$ & $5000$ & $10\,000$ & $20\,000$ & $50\,000$ \\
+\midrule
+Angle & $54^\circ$ & $25^\circ$ & $8^\circ$ & $1^\circ$ & $0^\circ$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The separation is what is left of the random initialization, and it changes with
+the seed: for the seeds $0$ to $7$ the angle after $2000$ epochs ranges from
+$3^\circ$ to $94^\circ$. After $50\,000$ epochs the six embeddings coincide, for
+each of the eight seeds (black diamond in the figure).
 
 \begin{figure}[htbp]
 \centering
@@ -545,12 +662,75 @@ is $0.99$.}
 \label{shallow-embeddings:fig:gf_embedding}
 \end{figure}
 
+This limit is no accident. The loss \eqref{shallow-embeddings:eq:gf_degree_loss},
+which the steps follow, has no other minimizers than such collapsed
+configurations.
+
+\begin{proposition}[Graph factorization without non-edges collapses]
+\label{shallow-embeddings:prop:gf}
+Let $G$ be connected and unweighted, with at least one edge, and let
+$0 < \lambda < 1$. The minimizers of $\widetilde{\mathcal L}_{\text{GF}}$ are the
+configurations in which all the nodes have the same embedding,
+$\vect y_1 = \cdots = \vect y_n = \vect u$, with $\norm{\vect u}^2 = 1 - \lambda$.
+\end{proposition}
+
+\begin{proof}
+We write the loss as a constant plus a sum of squares, one group per edge.
+
+\emph{The penalty, edge by edge.} Node $i$ belongs to $d_i$ edges, so
+\[
+\sum_{i=1}^n d_i\norm{\vect y_i}^2
+= \sum_{\{i,j\}\in E}\bigl(\norm{\vect y_i}^2 + \norm{\vect y_j}^2\bigr)
+= \sum_{\{i,j\}\in E}\bigl(\norm{\vect y_i - \vect y_j}^2
+  + 2\,\vect y_i^\top\vect y_j\bigr) .
+\]
+
+\emph{The terms of one edge.} Write $s = \vect y_i^\top\vect y_j$. The edge
+$\{i, j\}$ contributes $\frac12(1 - s)^2 + \lambda s
++ \frac\lambda2\norm{\vect y_i - \vect y_j}^2$ to the loss, and
+\[
+\tfrac12\bigl(s - (1 - \lambda)\bigr)^2
+= \tfrac12\bigl((s - 1) + \lambda\bigr)^2
+= \tfrac12(1 - s)^2 + \lambda s - \lambda + \tfrac{\lambda^2}2 .
+\]
+
+\emph{Sum over the $m$ edges.} Therefore
+\[
+\widetilde{\mathcal L}_{\text{GF}}
+= m\Bigl(\lambda - \frac{\lambda^2}2\Bigr)
++ \sum_{\{i,j\}\in E}\Bigl[\tfrac12\bigl(\vect y_i^\top\vect y_j
+  - (1 - \lambda)\bigr)^2
+  + \tfrac\lambda2\norm{\vect y_i - \vect y_j}^2\Bigr] .
+\]
+The bracket is never negative, so the loss is at least the constant, with equality
+if and only if, for every edge, $\vect y_i = \vect y_j$ and
+$\vect y_i^\top\vect y_j = 1 - \lambda$. As $G$ is connected, the first condition
+says that all the embeddings are equal to one vector $\vect u$, and the second
+that $\norm{\vect u}^2 = 1 - \lambda$. Such a $\vect u$ exists because
+$\lambda < 1$; the constant is thus the minimum of the loss.
+\end{proof}
+
+In such a configuration every edge has the error $e_{ij} = 1 - \norm{\vect u}^2 =
+\lambda$, so the step \eqref{shallow-embeddings:eq:gf_step} is
+$\eta(\lambda\vect u - \lambda\vect u) = 0$: the algorithm stays there. Every inner
+product equals $1 - \lambda = 0.99$, on the edges and on the non-edges alike.
+
+The proof shows the reason. A loss that only contains edge terms can fit all of
+them at once with a single common vector, and among the ways to fit the edges the
+penalty prefers this one. Nothing in the loss separates non-adjacent nodes.
+
+(The loss $\mathcal L_{\text{GF}}$ itself, in which every node has the same
+penalty, behaves in nearly the same way. Its minimizer, computed numerically on
+the running example, consists of six vectors with the same direction and with the
+squared norms $0.994$ for the nodes of degree $2$ and $0.998$ for those of degree
+$3$.)
+
 \paragraph{Limitations of GF.}
 \begin{itemize}
     \item Only uses first-order proximity (direct edges).
-    \item Ignores non-edges completely: as we have just seen, trained to
-    convergence on the running example it gives all the nodes the same
-    embedding, and what separates them before that is the initialization.
+    \item Ignores non-edges completely: by \cref{shallow-embeddings:prop:gf},
+    trained to convergence on a connected unweighted graph it gives all the nodes
+    the same embedding, and what separates them before that is the initialization.
     (On a graph whose edges have different weights, the weights to be
     fitted can separate nodes.)
     \item Symmetric: cannot handle directed graphs naturally.
@@ -581,14 +761,11 @@ For undirected graphs $\similarity$ is symmetric, but $\embed_s = \embed_t$ is p
 \end{keyidea}
 
 \begin{example}
-Let us compute the Katz similarity for our graph with $\beta = 0.1$:
+Let us compute the Katz similarity for our graph with $\beta = 0.1$. The largest
+eigenvalue of $\adj$ is $1 + \sqrt2 \approx 2.414$, so $\beta < 1/2.414 \approx
+0.414$ and the series converges. A computer gives
 \[
-\similarity_{\text{Katz}} = (\identity - 0.1 \cdot \adj)^{-1} - \identity
-\]
-
-After computation (using a calculator or computer):
-\[
-\similarity_{\text{Katz}} \approx \begin{bmatrix}
+\similarity_{\text{Katz}} = (\identity - 0.1 \cdot \adj)^{-1} - \identity \approx \begin{bmatrix}
 0.023 & 0.115 & 0.114 & 0.012 & 0.001 & 0.001 \\
 0.115 & 0.034 & 0.115 & 0.106 & 0.012 & 0.012 \\
 0.114 & 0.115 & 0.023 & 0.012 & 0.001 & 0.001 \\
@@ -605,50 +782,111 @@ Notice:
     \item $S_{16} \approx 0.001$: three steps apart, $\beta^3 = 0.001$;
     \item $S_{24} \approx 0.106$: the bridge is an edge, but it lies on no triangle, so it gets slightly less than $S_{12}$.
 \end{itemize}
-
-The largest eigenvalue of $\adj$ is $1 + \sqrt2 \approx 2.414$, so $\beta = 0.1
-< 1/2.414$ and the series converges. HOPE factorizes this matrix. Its singular
-values are $0.318, 0.209, 0.148, 0.091, 0.091, 0.040$, and the rank-$2$ factor
-$\embed_s = \mathbf U_2\mathbf\Sigma_2^{1/2}$ gives (to three decimals)
-$(-0.199, \mp0.203)$ for nodes $1, 3$ and $5, 6$, and $(-0.282, \mp0.149)$ for
-nodes $2$ and $4$, with the minus sign in community A. The first coordinate is
-the same sign for everybody (it reflects overall connectedness, larger for the
-two bridge nodes); the second separates the communities exactly. Here the two
-retained
-singular values $0.318$ and $0.209$ are positive eigenvalues of
-$\similarity_{\text{Katz}}$, so $\embed_t = \embed_s$ and one factor is
-enough; from $d = 3$ on the two factors differ, because $\sigma_3 = 0.148$
-is the absolute value of the eigenvalue $-0.148$
-(\cref{shallow-embeddings:exr:1}). Note also that
-$\sigma_4 = \sigma_5 = 0.091$, from the double eigenvalue $-1$ of $\adj$:
-an SVD may take any orthonormal basis of this two-dimensional eigenspace, so
-infinitely many truncations of rank $4$ have the same, minimal, error.
 \end{example}
 
-The SVD used in this example solves the HOPE problem in general.
-
-\paragraph{Solution via SVD.} Let
+\paragraph{Solution via SVD.} We look for the matrix of rank at most $d$ that is
+closest to $\similarity$, because a product $\embed_s\embed_t^\top$ of an
+$n \times d$ matrix and a $d \times n$ matrix has rank at most $d$. Let
 $\similarity = \mathbf U\mathbf\Sigma\mathbf V^\top$ be a singular value
 decomposition, with singular values
-$\sigma_1 \geq \sigma_2 \geq \cdots \geq 0$, and let $\mathbf U_d$,
-$\mathbf V_d$ contain the first $d$ columns of $\mathbf U$, $\mathbf V$ and
-$\mathbf\Sigma_d = \diag(\sigma_1, \ldots, \sigma_d)$. A product
-$\embed_s\embed_t^\top$ of two $n \times d$ matrices has rank at most $d$,
-and by the Eckart--Young--Mirsky theorem (\cref{svd:thm:eckart-young}) the
-matrix of rank at most $d$ closest to $\similarity$ in Frobenius norm is
-the truncated SVD
+$\sigma_1 \geq \sigma_2 \geq \cdots \geq 0$. Let $\mathbf U_d$ and
+$\mathbf V_d$ contain the first $d$ columns of $\mathbf U$ and $\mathbf V$, and
+let $\mathbf\Sigma_d = \diag(\sigma_1, \ldots, \sigma_d)$.
+
+By the Eckart--Young--Mirsky theorem (\cref{svd:thm:eckart-young}), the
+truncated SVD $\mathbf U_d\mathbf\Sigma_d\mathbf V_d^\top$ is a closest matrix of
+rank at most $d$ in Frobenius norm. It is a product of the required form:
 \[
-\similarity \approx \mathbf{U}_d \mathbf{\Sigma}_d \mathbf{V}_d^\top
+\mathbf{U}_d \mathbf{\Sigma}_d \mathbf{V}_d^\top
+= \mathbf U_d\mathbf\Sigma_d^{1/2}\,\mathbf\Sigma_d^{1/2}\mathbf V_d^\top
 = \bigl(\mathbf U_d\mathbf\Sigma_d^{1/2}\bigr)
-  \bigl(\mathbf V_d\mathbf\Sigma_d^{1/2}\bigr)^\top .
+  \bigl(\mathbf V_d\mathbf\Sigma_d^{1/2}\bigr)^\top ,
 \]
+where $\mathbf\Sigma_d^{1/2} = \diag(\sqrt{\sigma_1}, \ldots, \sqrt{\sigma_d})$.
 Hence $\embed_s = \mathbf{U}_d \mathbf{\Sigma}_d^{1/2}$ and
 $\embed_t = \mathbf{V}_d \mathbf{\Sigma}_d^{1/2}$ minimize
-$\mathcal L_{\text{HOPE}}$. The minimizer is not unique: the pair
-$(\embed_s\mathbf Q, \embed_t\mathbf Q^{-\top})$ gives the same product for
-any invertible $\mathbf Q \in \R^{d\times d}$, and when
+$\mathcal L_{\text{HOPE}}$.
+
+The minimizer is not unique. For any invertible $\mathbf Q \in \R^{d\times d}$,
+the pair $(\embed_s\mathbf Q, \embed_t\mathbf Q^{-\top})$ gives the same product,
+since $\embed_s\mathbf Q(\embed_t\mathbf Q^{-\top})^\top
+= \embed_s\mathbf Q\mathbf Q^{-1}\embed_t^\top = \embed_s\embed_t^\top$. And when
 $\sigma_d = \sigma_{d+1} > 0$ the truncated SVD itself depends on the
 singular vectors chosen for the equal singular values.
+
+\begin{example}[HOPE on the running example]
+We factorize the matrix $\similarity_{\text{Katz}}$ above. It is symmetric, with
+the eigenvectors of $\adj$: if $\adj\vect x = \lambda\vect x$, then
+$\similarity_{\text{Katz}}\vect x = \mu\vect x$ with
+$\mu = \frac1{1 - \beta\lambda} - 1 = \frac{\beta\lambda}{1 - \beta\lambda}$.
+Its singular values are the absolute values $\abs\mu$:
+\begin{center}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Eigenvalue $\lambda$ of $\adj$ & $2.414$ & $1.732$ & $-1.732$ & $-1$ & $-1$ & $-0.414$ \\
+Eigenvalue $\mu$ of $\similarity_{\text{Katz}}$ & $0.318$ & $0.209$ & $-0.148$ & $-0.091$ & $-0.091$ & $-0.040$ \\
+Singular value $\abs\mu$ & $0.318$ & $0.209$ & $0.148$ & $0.091$ & $0.091$ & $0.040$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\emph{Dimension $d = 2$.} The two retained singular values, $0.318$ and $0.209$,
+are positive eigenvalues of $\similarity_{\text{Katz}}$, so $\embed_t = \embed_s$
+and one factor is enough (\cref{shallow-embeddings:exr:1}). The factor
+$\embed_s = \mathbf U_2\mathbf\Sigma_2^{1/2}$ gives, to three decimals,
+\begin{gather*}
+\vect y_1 = \vect y_3 = (-0.199, -0.203), \qquad \vect y_2 = (-0.282, -0.149), \\
+\vect y_5 = \vect y_6 = (-0.199, 0.203), \qquad \vect y_4 = (-0.282, 0.149) .
+\end{gather*}
+
+The first coordinate has the same sign for all the nodes; it reflects how well
+connected a node is, and is larger in absolute value for the two bridge nodes. The
+second coordinate separates the communities exactly
+(\cref{shallow-embeddings:fig:hope_embedding}).
+
+The non-edges now count. Nodes $1$ and $2$ (an edge) have the inner product
+$0.199\cdot0.282 + 0.203\cdot0.149 \approx 0.086$, nodes $1$ and $5$ (three steps
+apart) have $0.199\cdot0.199 - 0.203\cdot0.203 \approx -0.002$; the entries of
+$\similarity_{\text{Katz}}$ are $0.115$ and $0.001$.
+
+\emph{Dimension $d \geq 3$.} The two factors differ, because $\sigma_3 = 0.148$
+is the absolute value of the eigenvalue $-0.148$
+(\cref{shallow-embeddings:exr:1}).
+
+\emph{Dimension $d = 4$.} Here $\sigma_4 = \sigma_5 = 0.091$, from the double
+eigenvalue $-1$ of $\adj$. An SVD may take any orthonormal basis of this
+two-dimensional eigenspace, so infinitely many truncations of rank $4$ have the
+same, minimal, error.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+    \begin{axis}[
+        width=9cm, height=5.6cm,
+        xlabel={Dimension 1}, ylabel={Dimension 2},
+        xmin=-0.35, xmax=0.05, ymin=-0.28, ymax=0.28,
+        xtick={-0.3,-0.2,-0.1,0}, ytick={-0.2,-0.1,0,0.1,0.2},
+        ticklabel style={/pgf/number format/fixed, font=\small},
+        grid=both,
+    ]
+    \addplot[only marks, mark=*, mark size=3pt, color=node1color]
+        coordinates {(-0.1995,-0.2032) (-0.2821,-0.1488)};
+    \addplot[only marks, mark=square*, mark size=3pt, color=node2color]
+        coordinates {(-0.1995,0.2032) (-0.2821,0.1488)};
+    \node[anchor=west, font=\small] at (axis cs:-0.193,-0.2032) {1, 3};
+    \node[anchor=east, font=\small] at (axis cs:-0.289,-0.1488) {2};
+    \node[anchor=west, font=\small] at (axis cs:-0.193,0.2032) {5, 6};
+    \node[anchor=east, font=\small] at (axis cs:-0.289,0.1488) {4};
+    \end{axis}
+\end{tikzpicture}
+\caption{HOPE embeddings of the running example in $d = 2$ (Katz similarity,
+$\beta = 0.1$): community A (blue discs) and community B (red squares). Nodes $1$
+and $3$ have the same embedding, and so have nodes $5$ and $6$. Unlike the
+collapsed embeddings of graph factorization, these are the exact solution of the
+problem, up to an invertible matrix $\mathbf Q$.}
+\label{shallow-embeddings:fig:hope_embedding}
+\end{figure}
 
 \subsection{GraRep: multi-scale proximity}
 
@@ -681,9 +919,11 @@ Why not just factorize $\transition^k$ directly? GraRep draws
 inspiration from word2vec's skip-gram with negative sampling, which implicitly
 factorizes a shifted \emph{pointwise mutual information} (PMI) matrix, not raw
 co-occurrence counts (\cref{nce-negative-sampling:prop:ns}).
-\end{intuition}
 
-The log-transformation converts transition probabilities into PMI-like quantities:
+The PMI of two values $i$ and $j$ of a pair of random variables is
+$\log\frac{P(i, j)}{P(i)P(j)}$: positive when $i$ and $j$ occur together more
+often than if the two variables were independent, $0$ when exactly as often.
+\end{intuition}
 
 \begin{definition}[GraRep's log-transformation]
 For the $k$-step transition matrix $\transition^k$, let
@@ -703,14 +943,28 @@ with the convention $\log 0 = -\infty$, so that $X^{(k)}_{ij} = 0$ when
 $(\transition^k)_{ij} = 0$.
 \end{definition}
 
+This is a PMI, clipped at $0$. Choose the starting node $i$ of a walk uniformly
+among the $n$ nodes, and let $j$ be its position after $k$ steps. Then
+\[
+P(i, j) = \frac1n(\transition^k)_{ij}, \qquad P(i) = \frac1n, \qquad
+P(j) = \frac1n\sum_{u=1}^n(\transition^k)_{uj} ,
+\]
+and therefore
+\[
+\log\frac{P(i, j)}{P(i)P(j)}
+= \log\frac{(\transition^k)_{ij}}{\frac1n\sum_u(\transition^k)_{uj}}
+= \log\bigl(n\,\tilde P^{(k)}_{ij}\bigr) .
+\]
+
 (The paper subtracts $\log\frac Kn$, where $K$ is the number of negative
 samples in the skip-gram objective from which the authors start; we take
 $K = 1$.)
 
-The column sums are positive on a graph without isolated nodes: a node $j$
-with a neighbour $u$ can be reached from $j$ in $k$ steps for even $k$
-(going back and forth along the edge) and from $u$ for odd $k$, so column
-$j$ of $\transition^k$ has a positive entry.
+The division by the column sums is allowed: on a graph without isolated nodes
+they are positive. Let $u$ be a neighbour of $j$. Going back and forth along the
+edge $\{u, j\}$, a walk comes to $j$ after $k$ steps if it starts from $j$ when
+$k$ is even, and from $u$ when $k$ is odd. In both cases the column $j$ of
+$\transition^k$ has a positive entry.
 
 \begin{intuition}
 \emph{What does this formula mean?}
@@ -722,7 +976,7 @@ $j$ of $\transition^k$ has a positive entry.
     \item The ratio $\tilde P^{(k)}_{ij}$, compared with the value $1/n$ that it
     would have if all starting nodes reached $j$ equally often, asks: ``Is node
     $i$ \emph{unexpectedly} likely to reach $j$, compared to random?''
-    \item The $\log$ gives the scale on which skip-gram with negative sampling works: there an inner product fits a log-ratio of probabilities.
+    \item The $\log$ gives the scale of skip-gram with negative sampling, in which an inner product fits a log-ratio of probabilities.
     \item The $\max(\cdot, 0)$ clips negative values (like Positive PMI in NLP).
 \end{itemize}
 
@@ -730,15 +984,26 @@ $j$ of $\transition^k$ has a positive entry.
 \end{intuition}
 
 \begin{example}
-Consider nodes $1$ and $4$, and nodes $1$ and $3$, at $k = 2$. Both have the
-same raw probability, $(\transition^2)_{14} = (\transition^2)_{13} = \frac16
-\approx 0.167$. But node $4$ is a popular destination: the column sum
-$\sum_u(\transition^2)_{u4} = 1.28$ includes its own large return probability
-$0.44$ and contributions from community B. Node $3$'s column sums to $0.86$.
-Hence
+Take $k = 2$, and compare the pair of nodes $(1, 4)$ with the pair $(1, 3)$. Both
+have the same raw probability: from $1$ the only way to $4$ is $1 \to 2 \to 4$ and
+the only way to $3$ is $1 \to 2 \to 3$, so
+\[
+(\transition^2)_{14} = (\transition^2)_{13} = \tfrac12\cdot\tfrac13 = \tfrac16
+\approx 0.167 .
+\]
+
+But node $4$ is a popular destination. The column sums (the whole matrix
+$\transition^2$ is written out below) are
+\begin{align*}
+\textstyle\sum_u(\transition^2)_{u4} &= 0.167 + 0 + 0.167 + 0.444 + 0.25 + 0.25
+\approx 1.28 , \\
+\textstyle\sum_u(\transition^2)_{u3} &= 0.167 + 0.167 + 0.417 + 0.111 + 0 + 0
+\approx 0.86 .
+\end{align*}
+Hence, with $n = 6$,
 \begin{gather*}
-X^{(2)}_{14} = \max\bigl(\log(6\cdot0.167/1.28),\,0\bigr) = \max(-0.25, 0) = 0, \\
-X^{(2)}_{13} = \log(6\cdot0.167/0.86) \approx 0.15 .
+X^{(2)}_{14} = \max\bigl(\log(6\cdot0.167/1.28),\,0\bigr) \approx \max(-0.25, 0) = 0, \\
+X^{(2)}_{13} = \max\bigl(\log(6\cdot0.167/0.86),\,0\bigr) \approx \max(0.15, 0) = 0.15 .
 \end{gather*}
 The log-ratio keeps the specific relation of node $1$ to its community and discards its two-step contact with the popular node $4$.
 \end{example}
@@ -748,7 +1013,7 @@ The log-ratio keeps the specific relation of node $1$ to its community and disca
 \begin{keyidea}
 With $k_{\max}$ scales (e.g.\ $k_{\max} = 4$ for 1-hop to 4-hop) and $d$
 dimensions per scale (e.g.\ $d = 64$), each node's final embedding has dimension
-$k_{\max} \times d = 4 \times 64 = 256$.
+$k_{\max} \times d = 4 \times 64 = 256$ (\cref{shallow-embeddings:fig:grarep_concat}).
 
 \emph{This is by design}: the scales carry different information, and the concatenation keeps the embedding of each of them. The downstream ML algorithm can learn which scales matter for the specific task.
 \end{keyidea}
@@ -795,9 +1060,10 @@ scales and $d=64$ dimensions each, the final embedding has $256$ dimensions.}
 \begin{itemize}
     \item \textbf{Choosing $k_{\max}$}: A small number, for instance
     $k_{\max} = 4$. On a connected, non-bipartite graph all the rows of
-    $\transition^k$ tend to the same row, the stationary distribution, as
-    $k \to \infty$: for large $k$ all starting nodes look alike and the
-    log-ratio tends to $0$. How fast depends on the graph.
+    $\transition^k$ tend to the same row as $k \to \infty$: $(\transition^k)_{ij}
+    \to \pi_j$, where $\pi_j$ does not depend on $i$. Then $n\tilde P^{(k)}_{ij}
+    \to n\pi_j/(n\pi_j) = 1$ and the log-ratio tends to $0$: for large $k$ all
+    starting nodes look alike. How fast depends on the graph.
     \item \textbf{Choosing $d$}: Often $d \in \{32, 64\}$ per scale. Total
     dimension $k_{\max}d$ should balance expressiveness vs.\ overfitting.
     \item \textbf{Computational cost}: $\transition^k$ is dense after a few
@@ -842,9 +1108,12 @@ Notice: at $k=2$, node 1 now has non-zero ``similarity'' to node 4 (via node 2),
 
 \emph{$k=3$ (three-hop)}:
 \[
-(\transition^3)_{15} = (\transition^3)_{16} = \tfrac1{18} \approx 0.056 > 0
+(\transition^3)_{15} = \tfrac12\cdot\tfrac13\cdot\tfrac13 = \tfrac1{18} \approx 0.056
 \]
-Now even nodes 1 and 5/6 are connected through paths.
+from the only walk of three steps, $1 \to 2 \to 4 \to 5$, and
+$(\transition^3)_{16} = \frac1{18}$ from $1 \to 2 \to 4 \to 6$. Now node $1$ sees
+all the nodes.
+
 \Cref{shallow-embeddings:fig:grarep_scales} shows the first rows of
 $\transition$, $\transition^2$ and $\transition^3$ side by side.
 
@@ -899,7 +1168,7 @@ In a sentence, nearby words are related: ``The \underline{cat} sat on the \under
 
 In a graph, nodes visited consecutively during a random walk are related: if a random walk visits $3 \to 2 \to 4$, then nodes 2 and 3, and also 3 and 4, occur in the same context (like neighbouring words).
 
-\emph{Key idea}: Generate random walks on the graph, treat them as sentences, and use word embedding techniques.
+\emph{Key idea}: Generate random walks on the graph, treat them as sentences, and use word embedding techniques (\cref{shallow-embeddings:fig:random_walk}).
 \end{intuition}
 
 \begin{figure}[htbp]
@@ -943,7 +1212,7 @@ walks should have similar embeddings.}
 
 \subsection{The skip-gram model}
 
-The skip-gram model, originally from word2vec, learns embeddings by training a classifier to predict context from a target. Let us build up the idea step by step.
+The skip-gram model, originally from word2vec, learns embeddings by training a classifier. The classifier receives a node of a walk, the \emph{target}, and must predict the nodes that surround it in the walk, its \emph{context}. The embeddings are the parameters of this classifier.
 
 \begin{definition}[Skip-gram objective]
 Given a sequence of nodes (from random walks), the skip-gram model learns embeddings by predicting context nodes from target nodes:
@@ -963,19 +1232,20 @@ From the walk $(3, 1, 2, 4, 6)$ with window $c = 2$:
 For target node $v_s = 2$ (position $s = 3$ in the walk):
 \begin{itemize}
     \item Context window: positions 1--2 and 4--5.
-    \item Context nodes: $\{3, 1, 4, 6\}$.
+    \item Context nodes: $3, 1, 4, 6$.
+    \item Training pairs (target, context): $(2, 3), (2, 1), (2, 4), (2, 6)$.
 \end{itemize}
 
-Training pairs generated: $(2, 3), (2, 1), (2, 4), (2, 6)$
-
-The model learns: ``node 2 should predict nodes 1, 3, 4, 6 as context''
+The target $2$ adds to the objective the four terms $\log P(3 \mid 2)$,
+$\log P(1 \mid 2)$, $\log P(4 \mid 2)$ and $\log P(6 \mid 2)$: node $2$ should
+predict each of these nodes.
 \end{example}
 
 \subsubsection*{How do we model $P(v_j \mid v_i)$?}
 
 The natural choice is a \emph{softmax} over all nodes:
 \[
-P(v_j \mid v_i) = \frac{\exp(\vect{y}_j^\top \vect{y}_i)}{\sum_{k=1}^{n} \exp(\vect{y}_k^\top \vect{y}_i)}
+P(v_j \mid v_i) = \frac{\exp(\vect{y}_j^\top \vect{y}_i)}{\sum_{k=1}^{n} \exp(\vect{y}_k^\top \vect{y}_i)} .
 \]
 
 \begin{intuition}
@@ -994,34 +1264,50 @@ Training maximizes this probability for true (target, context) pairs from random
 
 Negative sampling, derived in \cref{ch:nce-negative-sampling}, replaces the
 softmax by a binary task: distinguish the true context node from $K$ ``noise''
-nodes drawn from a distribution $P_n$. Here $\sigma(x) = 1/(1 + e^{-x})$ is the
+nodes drawn from a distribution $P_n$ on $V$ (the index $n$ stands for
+\emph{noise}).
+
+Let $\sigma(x) = 1/(1 + e^{-x})$ be the
 logistic sigmoid. For a true pair $(v_i, v_j)$ and noise nodes $v_{k_1}, \ldots,
 v_{k_K} \sim P_n$, it maximizes
 \[
 \mathcal{J} = \log \sigma(\vect{y}_j^\top \vect{y}_i) + \sum_{a=1}^{K} \log
 \sigma(-\vect{y}_{k_a}^\top \vect{y}_i),
 \]
-a Monte Carlo estimate of $\log\sigma(\vect y_j^\top\vect y_i) + K\,\E_{v\sim P_n}\log\sigma(-\vect y_v^\top\vect y_i)$, at cost $O(K)$ per pair instead of $O(n)$. The first term attracts the embeddings of true pairs, the second repels those of noise pairs. (In word2vec, and in DeepWalk trained in this way, each node actually has two embeddings, one used as a target and one as a context; we write a single $\vect y$ to lighten the notation.)
+at cost $O(K)$ per pair instead of $O(n)$. The first term attracts the embeddings of true pairs, the second repels those of noise pairs.
+
+The sum over the drawn nodes is random. Its expectation, which it estimates by Monte
+Carlo, is
+\[
+K\,\E_{v\sim P_n}\bigl[\log\sigma(-\vect y_v^\top\vect y_i)\bigr] .
+\]
+
+(In word2vec, and in DeepWalk trained in this way, each node actually has two embeddings, one used as a target and one as a context; we write a single $\vect y$ to lighten the notation.)
 
 \begin{example}
 Continuing our example with target node 2 and true context node 1:
 
-\emph{Positive pair}: $(2, 1)$ --- nodes that actually co-occur in the walk
+\emph{Positive pair}: $(2, 1)$, two nodes that actually co-occur in the walk.
 
-\emph{Negative samples}: Randomly draw $K=5$ nodes, say $\{5, 6, 3, 5, 4\}$ (with replacement from $P_n$)
+\emph{Negative samples}: $K=5$ nodes drawn from $P_n$ with replacement, say $5, 6, 3, 5, 4$.
 
-The objective for this one positive pair becomes:
-\[
-\mathcal{J}_{(2,1)} = \log \sigma(\vect{y}_1^\top \vect{y}_2) + \log \sigma(-\vect{y}_5^\top \vect{y}_2) + \log \sigma(-\vect{y}_6^\top \vect{y}_2) + \cdots
-\]
+The objective for this one positive pair is
+\begin{align*}
+\mathcal{J}_{(2,1)} = {}& \log \sigma(\vect{y}_1^\top \vect{y}_2) + \log \sigma(-\vect{y}_5^\top \vect{y}_2) + \log \sigma(-\vect{y}_6^\top \vect{y}_2) \\
+&+ \log \sigma(-\vect{y}_3^\top \vect{y}_2) + \log \sigma(-\vect{y}_5^\top \vect{y}_2) + \log \sigma(-\vect{y}_4^\top \vect{y}_2) .
+\end{align*}
 
 Maximizing $\mathcal{J}_{(2,1)}$ will:
 \begin{itemize}
     \item Pull $\vect{y}_2$ towards $\vect{y}_1$ (true context).
-    \item Push $\vect{y}_2$ away from $\vect{y}_5, \vect{y}_6$, etc.\ (random noise).
+    \item Push $\vect{y}_2$ away from $\vect{y}_3, \vect{y}_4, \vect{y}_5, \vect{y}_6$ (random noise).
 \end{itemize}
+Nodes $3$ and $4$ are neighbours of $2$, and were drawn as noise all the same. Over
+the whole training they are also drawn as true contexts, much more often than nodes
+$5$ and $6$: only the balance between the two matters.
 \end{example}
 
+\medskip
 \begin{remark}[The noise distribution $P_n$]
 What distribution should we sample negative nodes from? A common choice, taken
 from word2vec, is:
@@ -1033,6 +1319,12 @@ where $d_v$ is the degree of node $v$. The exponent $3/4$ (found empirically in 
     \item Uniform sampling ($\propto 1$): Too many rare nodes as negatives.
     \item Degree sampling ($\propto d_v$): Too many hub nodes as negatives.
 \end{itemize}
+In the running example $2^{3/4} \approx 1.682$ and $3^{3/4} \approx 2.280$, with the
+sum $4\cdot1.682 + 2\cdot2.280 \approx 11.29$ over the six nodes. A bridge node is
+drawn with probability $2.280/11.29 \approx 0.202$, between the values
+$\frac16 \approx 0.167$ of uniform sampling and $\frac3{14} \approx 0.214$ of degree
+sampling.
+
 The choice matters for what is learned: the theorem of the next subsection
 is stated for degree sampling, and a remark after its proof gives the
 change brought by the exponent $3/4$.
@@ -1047,12 +1339,14 @@ The number $K$ is not only a matter of precision: it is part of the objective. B
 
 \subsubsection*{Hierarchical softmax}
 
-The original DeepWalk used the other classical remedy, the hierarchical softmax of \cref{ch:hierarchical-softmax}: the nodes are the leaves of a binary tree, and $P(v_j \mid v_i)$ is the product of the probabilities of the binary decisions on the path from the root to $v_j$, each a logistic function of the inner product of $\vect y_i$ with a vector attached to the inner node. In a balanced tree a path has $O(\log n)$ decisions. A Huffman tree built from the frequencies of the nodes in the walks shortens the paths of the frequent nodes (and lengthens those of the rare ones).
+The original DeepWalk used the other classical remedy, the hierarchical softmax of \cref{ch:hierarchical-softmax}: the nodes of the graph are the leaves of a binary tree, and $P(v_j \mid v_i)$ is the product of the probabilities of the binary decisions on the path from the root to the leaf $v_j$. The probability of each decision is a logistic function of the inner product of $\vect y_i$ with a vector attached to the vertex of the tree where the decision is taken.
+
+In a balanced tree a path has $O(\log n)$ decisions. A Huffman tree built from the frequencies of the nodes in the walks shortens the paths of the frequent nodes (and lengthens those of the rare ones).
 
 \subsection{DeepWalk}
 
 \begin{definition}[DeepWalk]
-DeepWalk = Random Walks + Skip-Gram
+DeepWalk applies skip-gram to random walks.
 \begin{enumerate}
     \item Generate $\gamma$ random walks of length $T$ (the number of steps)
     starting from each node; at each step the walk moves to a neighbour of the
@@ -1114,9 +1408,7 @@ Target & Context \\
 \end{center}
 
 \emph{Step 3: train skip-gram.}
-For pair (target=2, context=3): increase $\vect{y}_2^\top \vect{y}_3$
-
-For negative sample (target=2, negative=6): decrease $\vect{y}_2^\top \vect{y}_6$
+For the pair (target $2$, context $3$) a gradient step increases $\vect{y}_2^\top \vect{y}_3$. For a negative sample (target $2$, noise node $6$) it decreases $\vect{y}_2^\top \vect{y}_6$.
 
 After many iterations, two nodes that co-occur in the walks more often than chance would have it get a large inner product; the theorem below makes this precise.
 \end{example}
@@ -1166,8 +1458,9 @@ these scores tend to $-\infty$ and the others have the values $M_{ij}$.
 \end{theorem}
 
 In assumption 3, $d \geq n$ is enough because, for $d = n$, $\embed =
-\identity$ and $\mathbf C^\top = \mathbf M$ give the product $\mathbf M$ for any
-real matrix $\mathbf M$.
+\identity$ and $\mathbf C^\top = \mathbf X$ give the product
+$\embed\mathbf C^\top = \mathbf X$, for any real matrix $\mathbf X$ of prescribed
+scores (for $d > n$, add columns of zeros).
 
 This is the result of Qiu et al.\ (\emph{Network Embedding as Matrix
 Factorization}, 2018), quoted by Hamilton (\emph{Graph Representation
@@ -1176,82 +1469,178 @@ the negative-sampling optimum of \cref{nce-negative-sampling:prop:ns} is
 available.
 
 \begin{proof}
-We find the limiting frequencies of the pairs $(X_s, X_{s+r})$ along a walk
-(Step 1), deduce the distribution of the training pairs (Step 2), and insert
+Write $X_0, X_1, X_2, \ldots$ for the successive nodes of a walk. We find how
+often the pair $(X_s, X_{s+r})$ equals $(i, j)$ along a very long walk (Step 1),
+deduce the distribution of the training pairs (Step 2), and insert
 this distribution in the known optimum of negative sampling (Step 3).
 
-\emph{Step 1: the stationary distribution.} Let
-$\pi_i = d_i/\mathrm{vol}(G)$. Then
-$\sum_i \pi_i P_{ij} = \sum_i \frac{d_i}{\mathrm{vol}(G)}\frac{A_{ij}}{d_i}
-= \frac{d_j}{\mathrm{vol}(G)} = \pi_j$: the distribution $\pi$ is
-stationary for the walk. The walk is irreducible because $G$ is connected,
-and aperiodic because of the odd cycle: from any node there are closed
-walks of length $2$ (along an edge and back) and of some odd length (to
-the odd cycle, around it, and back the same way), and these two lengths
-have greatest common divisor $1$. By the convergence theorem for Markov chains
-(Durrett,
-\emph{Probability: Theory and Examples}, 5th edition, Theorem~5.6.6),
-$\Prob(X_s = i) \to \pi_i$ as $s \to \infty$ for a walk $(X_s)_{s \geq 0}$
-started anywhere. Hence $\Prob(X_s = i, X_{s+r} = j) =
-\Prob(X_s = i)\,(\transition^r)_{ij} \to \pi_i(\transition^r)_{ij}$: in an
-infinitely long walk, $\pi_i(\transition^r)_{ij}$ is the limiting expected
-proportion of the positions $s$ at which the pair $(X_s, X_{s+r})$ equals
-$(i, j)$ (the averages of a convergent sequence have the same limit). We call
-it the frequency of the pair.
-
-\emph{Step 2: the distribution of the training pairs.} With window $c$,
-position $s$ contributes the pairs (target $X_s$, context $X_{s+r}$) and
-(target $X_s$, context $X_{s-r}$) for $r = 1, \ldots, c$, so each of the
-$2c$ offsets provides the same number of pairs. For the offset $+r$ the
-pair $(i, j)$ has frequency $\pi_i(\transition^r)_{ij}$. For the offset
-$-r$ the target is the later node, and the frequency is
-$\pi_j(\transition^r)_{ji}$. The two are equal: $\degree\transition^r =
-\adj\degree^{-1}\adj\cdots\degree^{-1}\adj$ (with $r$ factors $\adj$) is a
-symmetric matrix, so $d_i(\transition^r)_{ij} = d_j(\transition^r)_{ji}$.
-The joint distribution of a training pair (target $i$, context $j$) is
-therefore
+\emph{Step 1: the frequency of a pair $(X_s, X_{s+r})$.} Let
+$\pi_i = d_i/\mathrm{vol}(G)$. These numbers are positive and their sum is $1$.
+The distribution $\pi$ is \emph{stationary}: if a node is drawn from $\pi$, the
+next node of the walk has the distribution $\pi$ too, since for every $j$
 \[
-P(i, j) = \frac1c\sum_{r=1}^{c}\pi_i(\transition^r)_{ij} .
+\sum_i \pi_i P_{ij}
+= \sum_i \frac{d_i}{\mathrm{vol}(G)}\cdot\frac{A_{ij}}{d_i}
+= \frac1{\mathrm{vol}(G)}\sum_i A_{ij}
+= \frac{d_j}{\mathrm{vol}(G)} = \pi_j .
 \]
-Its marginals are $P(i) = \pi_i$ for the target (the rows of
-$\transition^r$ sum to $1$) and $P(j) = \sum_i\pi_i(\transition^r)_{ij} =
-\pi_j$ for the context ($\pi$ is stationary), and the conditional
-distribution of the context is
-$P_d(j \mid i) = \frac1c\sum_{r=1}^{c}(\transition^r)_{ij}$.
 
-\emph{Step 3: negative sampling.} The expected objective for one training pair
-is, as in \cref{nce-negative-sampling:prop:ns} and with $x_{ij}$ for the score
-of $(i, j)$,
+We want $\Prob(X_s = i) \to \pi_i$ as $s \to \infty$, whatever the starting node.
+This is the convergence theorem for Markov chains (Durrett,
+\emph{Probability: Theory and Examples}, 5th edition, Theorem~5.6.6), which has two
+hypotheses besides the stationary distribution.
+\begin{itemize}
+    \item The walk is \emph{irreducible}: from any node it can reach any other one.
+    This holds because $G$ is connected.
+    \item The walk is \emph{aperiodic}: for every node, the lengths of the closed
+    walks through this node have greatest common divisor $1$. There is a closed
+    walk of length $2$, along an edge and back. There is also one of odd length: go
+    to the odd cycle along a path, once around the cycle, and back along the same
+    path. A number that divides $2$ and an odd number is $1$.
+\end{itemize}
+
+Let now $r \geq 1$. The next $r$ steps of the walk depend on the past only through
+the present node, so
+\[
+\Prob(X_s = i, X_{s+r} = j) = \Prob(X_s = i)\,(\transition^r)_{ij}
+\;\longrightarrow\; \pi_i(\transition^r)_{ij} \qquad (s \to \infty) .
+\]
+The averages of a convergent sequence have the same limit. Therefore, among the
+first $S$ positions of the walk, the expected proportion of the positions $s$ with
+$(X_s, X_{s+r}) = (i, j)$ satisfies
+\[
+\frac1S\sum_{s=0}^{S-1}\Prob(X_s = i, X_{s+r} = j)
+\;\longrightarrow\; \pi_i(\transition^r)_{ij} \qquad (S \to \infty) .
+\]
+We call this limit the frequency of the pair $(i, j)$ at the distance $r$.
+
+\emph{Step 2: the distribution of the training pairs.} With window $c$, the
+position $s$ contributes the pairs
+\[
+(\text{target } X_s, \text{ context } X_{s+r}) \quad\text{and}\quad
+(\text{target } X_s, \text{ context } X_{s-r}), \qquad r = 1, \ldots, c .
+\]
+(The first $c$ positions have fewer pairs; this has no effect on the limits.)
+Each of the $2c$ offsets $\pm r$ provides the same number of pairs, so the
+distribution of a training pair is the average of $2c$ frequencies.
+\begin{itemize}
+    \item For the offset $+r$, the pair (target $i$, context $j$) means
+    $X_s = i$ and $X_{s+r} = j$. Its frequency is $\pi_i(\transition^r)_{ij}$.
+    \item For the offset $-r$, the context comes first: $X_{s-r} = j$ and
+    $X_s = i$. The frequency is $\pi_j(\transition^r)_{ji}$.
+\end{itemize}
+
+The two frequencies are equal. Indeed the matrix
+\[
+\degree\transition^r = \degree\,(\degree^{-1}\adj)(\degree^{-1}\adj)\cdots
+(\degree^{-1}\adj)
+= \adj\,\degree^{-1}\adj\,\degree^{-1}\cdots\degree^{-1}\adj
+\qquad (r \text{ factors } \adj)
+\]
+reads the same from right to left, and $\adj$ and $\degree^{-1}$ are symmetric; so
+$\degree\transition^r$ equals its transpose. The entries $(i, j)$ and
+$(j, i)$ are thus equal, $d_i(\transition^r)_{ij} = d_j(\transition^r)_{ji}$, and it
+remains to divide by $\mathrm{vol}(G)$.
+
+The joint distribution of a training pair (target $i$, context $j$) is therefore
+\[
+P(i, j) = \frac1{2c}\sum_{r=1}^{c}\bigl(\pi_i(\transition^r)_{ij}
++ \pi_j(\transition^r)_{ji}\bigr)
+= \frac1c\sum_{r=1}^{c}\pi_i(\transition^r)_{ij} .
+\]
+
+The target has the marginal distribution $P(i) = \sum_jP(i, j) = \pi_i$, because
+the rows of $\transition^r$ sum to $1$. The context has the marginal distribution
+$P(j) = \frac1c\sum_{r=1}^c\sum_i\pi_i(\transition^r)_{ij} = \pi_j$, because $\pi$
+is stationary: $r$ steps do not change it. Dividing $P(i, j)$ by $P(i) = \pi_i$ gives
+the conditional distribution of the context,
+\[
+P_d(j \mid i) = \frac1c\sum_{r=1}^{c}(\transition^r)_{ij} .
+\]
+
+\emph{Step 3: the optimum of negative sampling.} The expected objective for one
+training pair is, as in \cref{nce-negative-sampling:prop:ns} and with $x_{ij}$ for
+the score $\vect y_i^\top\vect c_j$,
 \[
 \sum_i\pi_i\sum_j\Bigl[P_d(j\mid i)\log\sigma(x_{ij})
 + K\,P_n(j)\log\sigma(-x_{ij})\Bigr] .
 \]
-Every $\pi_i$ and every $P_n(j)$ is positive, and by assumption 3 each term can
-be maximized separately. If $P_d(j\mid i) = 0$, only the term
-$K\,P_n(j)\log\sigma(-x_{ij})$ is left; it is negative and increases to $0$ as
-$x_{ij} \to -\infty$. If $P_d(j\mid i) > 0$, by
-\cref{nce-negative-sampling:prop:ns} the term is maximal exactly when
-$x_{ij} = \log\frac{P_d(j\mid i)}{K\,P_n(j)}$. With $P_n(j) = d_j/\mathrm{vol}(G)$
-this is
-\[
-\log\Bigl(\frac{\mathrm{vol}(G)}{c}\sum_{r=1}^{c}
-\frac{(\transition^r)_{ij}}{d_j}\Bigr) - \log K
-= \log\Bigl(\frac{\mathrm{vol}(G)}{c}\sum_{r=1}^{c}
-\transition^r\degree^{-1}\Bigr)_{ij} - \log K = M_{ij},
-\]
-since multiplying on the right by $\degree^{-1}$ divides column $j$ by
-$d_j$. As $P_n(j) = \pi_j = P(j)$ is the marginal distribution of the
-contexts, $M_{ij} = \log\frac{P(i,j)}{P(i)P(j)} - \log K$ is the pointwise
-mutual information of the pair, shifted by $\log K$.
+By assumption 3 the scores $x_{ij}$ can be chosen freely, and every $\pi_i$ is
+positive. So each bracket can be maximized separately. Every $P_n(j)$ is positive
+too, and there are two cases.
+\begin{itemize}
+    \item If $P_d(j\mid i) = 0$, only the term $K\,P_n(j)\log\sigma(-x_{ij})$ is
+    left. It is negative and increases to $0$ as $x_{ij} \to -\infty$.
+    \item If $P_d(j\mid i) > 0$, by \cref{nce-negative-sampling:prop:ns} the bracket
+    is maximal exactly when $x_{ij} = \log\frac{P_d(j\mid i)}{K\,P_n(j)}$.
+\end{itemize}
+
+It remains to insert $P_n(j) = d_j/\mathrm{vol}(G)$. In the second case the optimal
+score is
+\begin{align*}
+\log\frac{P_d(j\mid i)}{K\,P_n(j)}
+&= \log\Bigl(\frac{\mathrm{vol}(G)}{d_j}\cdot\frac1c\sum_{r=1}^{c}
+(\transition^r)_{ij}\Bigr) - \log K \\
+&= \log\Bigl(\frac{\mathrm{vol}(G)}{c}\sum_{r=1}^{c}
+\transition^r\degree^{-1}\Bigr)_{ij} - \log K = M_{ij} ,
+\end{align*}
+since multiplying on the right by $\degree^{-1}$ divides the column $j$ by
+$d_j$. In the first case the entry inside the logarithm is $0$ and
+$M_{ij} = -\infty$, the limit of the optimal score.
 \end{proof}
+
+The matrix $\mathbf M$ is a shifted PMI. Here $P_n(j) = \pi_j = P(j)$ is the
+marginal distribution of the contexts, and $P_d(j\mid i) = P(i, j)/P(i)$, so
+\[
+M_{ij} = \log\frac{P_d(j\mid i)}{P(j)} - \log K
+= \log\frac{P(i,j)}{P(i)P(j)} - \log K .
+\]
+
+\begin{example}[The matrix $\mathbf M$ on the running example]
+\label{shallow-embeddings:ex:deepwalk}
+Take $K = 1$; another $K$ subtracts $\log K$ from every entry. Here
+$\mathrm{vol}(G) = 14$.
+
+\emph{Window $c = 1$.} Since $(\transition\degree^{-1})_{ij} = A_{ij}/(d_id_j)$,
+we have $M_{ij} = \log\frac{14\,A_{ij}}{d_id_j}$:
+\[
+M_{13} = \log\tfrac{14}{2\cdot2} \approx 1.25, \qquad
+M_{12} = \log\tfrac{14}{2\cdot3} \approx 0.85, \qquad
+M_{24} = \log\tfrac{14}{3\cdot3} \approx 0.44 ,
+\]
+and $M_{14} = -\infty$. All three pairs are edges, but the bridge, between two nodes
+of degree $3$, has the smallest score.
+
+\emph{Window $c = 2$.} Now $M_{ij} = \log\bigl(\frac{14}{2\,d_j}
+(\transition_{ij} + (\transition^2)_{ij})\bigr)$. With the entries of
+$\transition$ and $\transition^2$ written out in the example on GraRep,
+\begin{align*}
+M_{13} &= \log\bigl(\tfrac{14}{4}(\tfrac12 + \tfrac16)\bigr)
+= \log\tfrac73 \approx 0.85, &
+M_{12} &= \log\bigl(\tfrac{14}{6}(\tfrac12 + \tfrac14)\bigr)
+= \log\tfrac74 \approx 0.56, \\
+M_{24} &= \log\bigl(\tfrac{14}{6}(\tfrac13 + 0)\bigr)
+= \log\tfrac79 \approx -0.25, &
+M_{14} &= \log\bigl(\tfrac{14}{6}(0 + \tfrac16)\bigr)
+= \log\tfrac7{18} \approx -0.94 .
+\end{align*}
+The nodes $1$ and $4$ now have a finite score, and $M_{15} = -\infty$ because three
+steps separate the nodes $1$ and $5$. The pairs of different nodes of one community have larger
+scores than the bridge and the pair $(1, 4)$: these are the numbers that DeepWalk
+fits.
+\end{example}
 
 \medskip
 \begin{remark}[What the odd cycle is used for]
 The odd cycle gives the convergence of $\Prob(X_s = i)$ itself. On a connected
-bipartite graph this probability oscillates, but its averages over the
+bipartite graph this probability oscillates: from a given node, the walk is on one
+side of the graph after an even number of steps and on the other side after an odd
+number. Its averages over the
 positions $s$ still converge to $\pi_i$ (Durrett, Equation~(5.6.1)), and only
-averages enter the frequencies of the pairs. The formula for $\mathbf M$ is
-therefore the same; for instance, simulated walks of $4 \times 10^5$ steps on a
+averages enter the frequencies of the pairs.
+
+The formula for $\mathbf M$ is
+therefore the same. For instance, simulated walks of $4 \times 10^5$ steps on a
 cycle of four nodes, with $c = 2$, give it to within $0.01$. We kept the
 hypothesis of Qiu et al.
 \end{remark}
@@ -1261,8 +1650,10 @@ hypothesis of Qiu et al.
 The matrix $\mathbf M$ is symmetric, because $\transition^r\degree^{-1} =
 \degree^{-1}(\degree\transition^r)\degree^{-1}$ and $\degree\transition^r$ is
 symmetric (Step 2 of the proof). But in general it is not positive
-semi-definite. For the running example with $c = 3$ and $K = 5$ all its
-entries are finite and five of its six eigenvalues are negative. No single
+semi-definite: for the running example with $c = 3$ and $K = 5$ all its
+entries are finite and five of its six eigenvalues are negative.
+
+No single
 matrix $\embed$ satisfies $\embed\embed^\top = \mathbf M$, since
 $\embed\embed^\top$ has no negative eigenvalue: the context embeddings
 $\mathbf C$ must differ from $\embed$.
@@ -1271,16 +1662,18 @@ $\mathbf C$ must differ from $\embed$.
 \medskip
 \begin{remark}[With the exponent $3/4$]
 Only Step~3 uses the noise distribution. With
-$P_n(j) = d_j^{3/4}/Z$, $Z = \sum_u d_u^{3/4}$, the same computation gives
-the optimum
+$P_n(j) = d_j^{3/4}/Z$, where $Z = \sum_u d_u^{3/4}$, the optimal score becomes
 \[
 \log\frac{P_d(j\mid i)}{K\,P_n(j)}
+= \log\Bigl(\frac{Z}{d_j^{3/4}}\cdot\frac1c\sum_{r=1}^c(\transition^r)_{ij}\Bigr)
+- \log K
 = \log\Bigl(\frac{Z}{c}\sum_{r=1}^{c}\transition^r\degree^{-3/4}\Bigr)_{ij}
 - \log K ,
 \]
-where $\degree^{-3/4} = \diag(d_1^{-3/4}, \ldots, d_n^{-3/4})$: popular
-contexts are discounted less than in $\mathbf M$, and the matrix is no
-longer a shifted PMI, unless all degrees are equal.
+where $\degree^{-3/4} = \diag(d_1^{-3/4}, \ldots, d_n^{-3/4})$. Popular
+contexts are discounted less than in $\mathbf M$. The matrix is no
+longer a shifted PMI, because $P_n$ is not the marginal distribution $\pi$ of the
+contexts any more, unless all degrees are equal.
 \end{remark}
 
 \begin{intuition}
@@ -1316,10 +1709,13 @@ What the theorem says:
 \begin{intuition}[Motivation]
 DeepWalk uses uniform random walks. The authors of node2vec want to choose between two notions of similarity:
 \begin{itemize}
-    \item \textbf{Homophily}: Nodes of the same community should be similar (they associate it with a depth-first, DFS-like exploration).
+    \item \textbf{Homophily}: Nodes of the same community should be similar. They
+    associate this with a walk that moves away from its start, like a
+    \emph{depth-first search} (DFS), which follows a path as far as possible.
     \item \textbf{Structural roles}: Nodes with similar roles (hubs, bridges)
-    should be similar (they associate it with a breadth-first, BFS-like
-    exploration, which stays local). The node2vec paper calls this
+    should be similar. They associate this with a walk that stays near its start,
+    like a \emph{breadth-first search} (BFS), which visits all the neighbours of a
+    node before going farther. The node2vec paper calls this
     ``structural equivalence''; it is a looser notion than that of
     \cref{shallow-embeddings:def:structural-equivalence}.
 \end{itemize}
@@ -1354,15 +1750,7 @@ $A_{vx}$.)
 \end{definition}
 
 For $p = q = 1$ the three weights are equal and the walk is that of DeepWalk.
-In general the next node depends on the current node $v$ \emph{and} on the
-previous node $u$: the walk is of \emph{second order}, and the sequence of its
-nodes is not a Markov chain.
-
-In the running example with $(p, q) = (1, \frac14)$, the
-walk goes from $4$ to $2$ with probability $\frac{1}{1 + 4 + 4} \approx 0.11$
-if it came from $2$, and with probability $\frac{4}{1 + 1 + 4} \approx 0.67$ if
-it came from $5$. The sequence of the oriented edges $(X_{s-1}, X_s)$, on the
-other hand, is a Markov chain.
+\Cref{shallow-embeddings:fig:node2vec_walk} shows the three cases.
 
 \begin{figure}[H]
 \centering
@@ -1378,8 +1766,8 @@ other hand, is a Markov chain.
     \node[main, fill=yellow!30, right=of t, label=below:current] (v) {$v$};
 
     % Neighbors
-    \node[main, fill=blue!10, above right=1.1cm and 2cm of v] (x1) {$x_1$};
-    \node[main, fill=green!10, right=2.5cm of v] (x2) {$x_2$};
+    \node[main, fill=green!15, above right=1.1cm and 2cm of v] (x1) {$x_1$};
+    \node[main, fill=red!10, right=2.5cm of v] (x2) {$x_2$};
     \node[main, fill=red!10, below right=1.1cm and 2cm of v] (x3) {$x_3$};
 
     % Structural Undirected Edges
@@ -1436,22 +1824,43 @@ weight $\alpha_{pq}(u, x)$:
     \item $x = 6$: Is $6 \in \mathcal{N}(2)$? No. Thus $\alpha_{pq}(2, 6) = 1/q$.
 \end{itemize}
 
+Let $P(x)$ be the probability that the next node is $x$, the walk having just gone
+from $2$ to $4$.
+
 \emph{Case 1:} $p=1, q=2$ (moving away has a smaller weight than
 returning). The sum of the weights is $1 + 0.5 + 0.5 = 2$:
 \begin{align*}
 \alpha_{pq}(2,2) &= 1/1 = 1, \quad \alpha_{pq}(2,5) = \alpha_{pq}(2,6) = 1/2 = 0.5 \\
-P(4 \to 2) &= 1/2 = 0.5, \quad P(4 \to 5) = P(4 \to 6) = 0.5/2 = 0.25
+P(2) &= 1/2 = 0.5, \quad P(5) = P(6) = 0.5/2 = 0.25
 \end{align*}
 
 \emph{Case 2:} $p=2, q=0.5$ (discourage returning, encourage exploring). The sum
 of the weights is $0.5 + 2 + 2 = 4.5$:
 \begin{align*}
 \alpha_{pq}(2,2) &= 1/2 = 0.5, \quad \alpha_{pq}(2,5) = \alpha_{pq}(2,6) = 1/0.5 = 2 \\
-P(4 \to 2) &= 0.5/4.5 \approx 0.11, \quad P(4 \to 5) = P(4 \to 6) = 2/4.5 \approx 0.44
+P(2) &= 0.5/4.5 \approx 0.11, \quad P(5) = P(6) = 2/4.5 \approx 0.44
 \end{align*}
 
 The second setting pushes the walk deeper into community B (away from where it came from).
 \end{example}
+
+\paragraph{A walk of second order.} The next node depends on the current node $v$
+\emph{and} on the previous node $u$. Take again $(p, q) = (2, 0.5)$ and the current
+node $4$, and compare two previous nodes.
+\begin{itemize}
+    \item If the walk came from $2$, it goes to $2$ with probability
+    $0.5/4.5 \approx 0.11$, as we have just computed.
+    \item If the walk came from $5$, the weights are $1/p = 0.5$ for $5$ (return),
+    $1$ for $6$ (a neighbour of $5$) and $1/q = 2$ for $2$ (not a neighbour of $5$).
+    The walk goes to $2$ with probability $2/3.5 \approx 0.57$.
+\end{itemize}
+From the same node $4$, the probability of the step to $2$ is not the same: the
+sequence of the nodes is not a Markov chain. One says that the walk is of
+\emph{second order}.
+
+The sequence of the oriented edges $(X_{s-1}, X_s)$, on the
+other hand, is a Markov chain: the edge $(u, v)$ contains both the previous and the
+current node, which determine the probabilities of the next edge $(v, x)$.
 
 \begin{keyidea}
 \emph{What $p$ and $q$ do to the walk}:
@@ -1463,7 +1872,7 @@ The second setting pushes the walk deeper into community B (away from where it c
 \end{itemize}
 
 \emph{Rule of thumb of the authors}: low $q$ for communities, high $q$ for
-structural roles. In practice $p$ and $q$ are chosen on validation data.
+structural roles (\cref{shallow-embeddings:fig:bfs_dfs}). In practice $p$ and $q$ are chosen on validation data.
 \end{keyidea}
 
 
@@ -1492,7 +1901,10 @@ structural roles. In practice $p$ and $q$ are chosen on validation data.
         \node[below of=n1, yshift=0.1cm, xshift=0.5cm, font=\small] {Goes deeper};
     \end{scope}
 \end{tikzpicture}
-\caption{Different walk strategies: BFS-like (high $q$) stays local; DFS-like (low $q$) explores further.}
+\caption{Two extreme explorations from a start node (yellow). Left: with a high
+$q$ the walk stays near the start (blue nodes), like a breadth-first search. Right:
+with a low $q$ it moves away from the start (green nodes), like a depth-first
+search.}
 \label{shallow-embeddings:fig:bfs_dfs}
 \end{figure}
 
@@ -1532,12 +1944,12 @@ A \emph{multi-relational graph} is a tuple $\mathcal{G} = (V, E, \mathcal{R})$ w
 \begin{itemize}
     \item $V = \{v_1, \ldots, v_n\}$ is the set of \emph{nodes} (also called \emph{entities}).
     \item $\mathcal{R}$ is the finite set of \emph{relation types}; a relation
-    type is denoted by $\tau$, and their number by $\abs{\mathcal R}$.
+    type is denoted by $\tau$, and the number of types by $\abs{\mathcal R}$.
     \item $E \subseteq V \times \mathcal{R} \times V$ is the set of \emph{edges} (also called \emph{triples} or \emph{facts}).
 \end{itemize}
 Each edge is a triple $(u, \tau, v)$ indicating that relation $\tau$ holds from
 node $u$ to node $v$; unlike in the first part of the chapter, edges are now
-directed.
+directed (\cref{shallow-embeddings:fig:knowledge_graph}).
 \end{definition}
 
 \begin{intuition}
@@ -1644,7 +2056,7 @@ Our embedding methods must capture these diverse patterns.
 
 \subsection{The encoder--decoder framework for multi-relational data}
 
-We extend the encoder--decoder framework from simple graphs to multi-relational graphs.
+We extend the encoder and the decoder of \cref{shallow-embeddings:fig:encoder_decoder} to multi-relational graphs. The new point is that the relation has parameters of its own.
 
 \begin{definition}[Multi-relational encoder]
 The encoder maps each entity $v \in V$ to an embedding vector:
@@ -1667,6 +2079,10 @@ The decoder takes entity embeddings and a relation type to produce a score:
 \]
 The score $f(h, \tau, t)$ should be high for true triples and low for false ones.
 \end{definition}
+
+Here $\vect z_h$ is the embedding of the head $h$ and $\vect z_t$ the embedding of
+the tail $t$. Training looks for the embeddings of all the entities and for the
+parameters of all the relations; the set $E$ of known triples is given.
 
 \begin{keyidea}
 The key distinction from simple graph embedding is that the decoder is now \emph{relation-specific}. We cannot just use $\vect{z}_h^\top \vect{z}_t$ because:
@@ -1702,7 +2118,7 @@ approaches.
 
 \subsubsection*{Cross-entropy loss with negative sampling}
 
-The most common approach uses \emph{negative sampling}, similar to what we saw for DeepWalk:
+The most common approach uses \emph{negative sampling}, as for DeepWalk: the true triples are compared with a few triples drawn at random, not with all of them. A true triple is \emph{corrupted} by replacing its head, or its tail, with a random entity.
 
 \begin{definition}[Cross-entropy loss with negative sampling]
 For each true triple $(h, \tau, t) \in E$:
@@ -1740,8 +2156,9 @@ Complexity: $(2K + 1)\abs E$ decoder evaluations per epoch, which is tractable.
 \end{intuition}
 
 A decoder whose scores are never positive, such as the distance-based decoders
-below, cannot be used in this loss as it is: $\sigma(f) \leq \frac12$ when
-$f \leq 0$, so the positive term could not go below $\log 2$. One adds a
+below, cannot be used in this loss as it is. When $f \leq 0$ we have
+$\sigma(f) \leq \sigma(0) = \frac12$, so the positive term $-\log\sigma(f)$ is at
+least $\log 2$, even for a perfect score. One adds a
 constant $\gamma > 0$ to the score, that is, one uses $\sigma(\gamma + f)$; Sun
 et al.\ (RotatE, 2019) do so.
 
@@ -1777,6 +2194,26 @@ violates this condition adds the amount of its violation.
 Both are widely used; the choice often depends on the decoder.
 \end{intuition}
 
+\begin{example}[The two losses for one triple]
+Let a true triple have the score $2$. We compare it with one triple whose head is
+corrupted, of score $1.5$, and one triple whose tail is corrupted, of score $-1$.
+
+\emph{Cross-entropy} ($K = 1$). Since $-\log\sigma(x) = \log(1 + e^{-x})$,
+\begin{align*}
+-\log\sigma(2) - \log\sigma(-1.5) - \log\sigma(1)
+&= \log(1 + e^{-2}) + \log(1 + e^{1.5}) + \log(1 + e^{-1}) \\
+&\approx 0.127 + 1.701 + 0.313 = 2.141 .
+\end{align*}
+The largest term comes from the negative whose score is high.
+
+\emph{Margin loss} with $\Delta = 1$. The first negative violates the margin, the
+second does not:
+\[
+\max(0,\, 1 + 1.5 - 2) + \max(0,\, 1 - 1 - 2) = 0.5 + 0 = 0.5 .
+\]
+\end{example}
+
+\medskip
 \begin{remark}[Negative sampling strategies]
 The quality of negative samples significantly impacts learning:
 \begin{itemize}
@@ -1820,44 +2257,82 @@ Let $E$ be a set of triples.
 \end{itemize}
 \end{definition}
 
+Relations between persons give an example of each pattern.
+\begin{itemize}
+    \item \textsc{Spouse} is symmetric: if (Alice, \textsc{Spouse}, Bob) is a fact,
+    so is (Bob, \textsc{Spouse}, Alice).
+    \item \textsc{ParentOf} is antisymmetric: nobody is a parent of his or her own
+    parent.
+    \item \textsc{ChildOf} is the inverse of \textsc{ParentOf}.
+    \item \textsc{GrandparentOf} is the composition of \textsc{ParentOf} followed by
+    \textsc{ParentOf}: a parent of a parent is a grandparent.
+\end{itemize}
+
 These are the patterns considered by Sun et al.\ (RotatE, 2019) and by
 Hamilton (2020, Section~4.3.1). (An antisymmetric relation in this sense is
 called \emph{asymmetric} in mathematics.)
 
-To say that a decoder \emph{can represent}
-a pattern we must say which triples a model declares true.
+\subsubsection*{When can a decoder represent a pattern?}
 
-\paragraph{Distance-based decoders (TransE, TransH, RotatE).} Their scores are
-$\leq 0$. We say that a triple
-\emph{fits} when its score is $0$, the largest possible value, and we read
-the definition with ``fits'' in place of ``$\in E$''. The question is whether
-the relation parameters can be chosen so that the pattern holds whatever the
-entity embeddings, and so that two entities with different embeddings can fit
-the relation. (Without the second condition TransE would represent
+The definition speaks of a set $E$ of triples, but a decoder gives scores, not a
+set. We must say what each pattern means for the scores. The rule differs for the
+two families of decoders of this section, because their scores behave differently.
+
+\begin{definition}[Representing a pattern: distance-based decoders]
+\label{shallow-embeddings:def:represent-distance}
+Let the scores of a decoder be $\leq 0$ (TransE, TransH, RotatE). A triple
+\emph{fits} when its score is $0$, the largest possible value. The decoder
+\emph{can represent} a pattern if the parameters of the relations can be chosen so
+that
+\begin{enumerate}
+    \item the pattern of \cref{shallow-embeddings:def:patterns} holds with ``fits'' in
+    place of ``$\in E$'', whatever the entity embeddings;
+    \item two entities with different embeddings can fit the relation.
+\end{enumerate}
+For RotatE the entity embeddings are supposed different from $0$.
+\end{definition}
+
+Condition 2 excludes useless solutions. Without it TransE would represent
 symmetry with $\vect r_\tau = 0$, a relation that only fits pairs with equal
-embeddings.)
+embeddings.
 
-For RotatE the entity embeddings are supposed different from $0$. A rotation
-does not move $0$: two entities with the embedding $0$ fit every relation, in
+The restriction for RotatE is needed because a rotation
+does not move $0$. Two entities with the embedding $0$ fit every relation, in
 both directions, and no choice of the angles prevents it.
 
-\paragraph{Bilinear decoders (RESCAL, DistMult, ComplEx).} Their scores have
-no largest value, so we compare scores, for all entity embeddings:
+\begin{definition}[Representing a pattern: bilinear decoders]
+\label{shallow-embeddings:def:represent-bilinear}
+The scores of RESCAL, DistMult and ComplEx have no largest value, so we compare
+scores. The decoder \emph{can represent} a pattern if the parameters of the
+relations can be chosen so that, for all entity embeddings:
 \begin{itemize}
     \item symmetry: $f(t, \tau, h) = f(h, \tau, t)$;
     \item antisymmetry: $f(t, \tau, h) = -f(h, \tau, t)$, for a relation whose
-    scores are not all $0$; a triple and its reverse then cannot both have a
-    positive score;
+    scores are not all $0$;
     \item inversion: $f(t, \tau_2, h) = f(h, \tau_1, t)$, for a relation
-    $\tau_1$ that is not symmetric.
+    $\tau_1$ that is not symmetric;
+    \item composition: the map of $\tau_3$ is the map of $\tau_1$ followed by the
+    map of $\tau_2$, in the sense explained below.
 \end{itemize}
-Composition needs another reading. For a given head, a bilinear score is an
-inner product of the tail embedding with a vector that depends on the head and
-the relation only: $f(h, \tau, t) = (\vect R_\tau^\top\vect z_h)^\top\vect z_t$
-for RESCAL. So the relation defines a map, $\vect z_h \mapsto
-\vect R_\tau^\top\vect z_h$, and we ask whether some relation $\tau_3$ defines
-the composite of the maps of $\tau_1$ and $\tau_2$
-(\cref{shallow-embeddings:exr:5}).
+\end{definition}
+
+With the condition of antisymmetry, a triple and its reverse cannot both have a
+positive score.
+
+Composition is about maps, because a bilinear decoder attaches a map to each
+relation. Take RESCAL, whose score is $\vect z_h^\top\vect R_\tau\vect z_t$ with a
+matrix $\vect R_\tau$ (next subsection). For a given head, the score is the inner
+product of the tail embedding with a vector that depends on the head and the
+relation only:
+\[
+f(h, \tau, t) = \vect z_h^\top\vect R_\tau\vect z_t
+= (\vect R_\tau^\top\vect z_h)^\top\vect z_t .
+\]
+The map of the relation is $\vect z_h \mapsto \vect R_\tau^\top\vect z_h$: it sends
+the head to the direction in which the decoder looks for the tail
+(\cref{shallow-embeddings:exr:5}). For DistMult and ComplEx the map is
+$\vect z_h \mapsto \vect z_h \odot \vect r_\tau$, the product coordinate by
+coordinate.
 
 \subsubsection{Bilinear models: RESCAL and its descendants}
 
@@ -1866,18 +2341,15 @@ One of the earliest approaches uses \emph{bilinear forms} to model relation-spec
 \begin{definition}[RESCAL decoder]
 Each relation $\tau$ is associated with a \emph{relation matrix} $\vect{R}_\tau \in \R^{d \times d}$:
 \begin{equation}
-f_{\text{RESCAL}}(h, \tau, t) = \vect{z}_h^\top \vect{R}_\tau \vect{z}_t = \sum_{i=1}^{d} \sum_{j=1}^{d} z_{h,i} \cdot R_{\tau,ij} \cdot z_{t,j}
+f_{\text{RESCAL}}(h, \tau, t) = \vect{z}_h^\top \vect{R}_\tau \vect{z}_t = \sum_{k=1}^{d} \sum_{l=1}^{d} z_{h,k} \cdot R_{\tau,kl} \cdot z_{t,l}
 \end{equation}
+where $z_{h,k}$ is the $k$-th coordinate of $\vect z_h$ and $R_{\tau,kl}$ the entry
+$(k, l)$ of $\vect R_\tau$.
 \end{definition}
 
 \begin{intuition}
 \emph{Understanding the bilinear form.}
-Let us unpack what $\vect{z}_h^\top \vect{R}_\tau \vect{z}_t$ computes. If we write out the matrix multiplication:
-\[
-\vect{z}_h^\top \vect{R}_\tau \vect{z}_t = \sum_{i=1}^{d} \sum_{j=1}^{d} z_{h,i} \cdot R_{\tau,ij} \cdot z_{t,j}
-\]
-
-Each entry $R_{\tau,ij}$ controls how the $i$-th dimension of the head interacts with the $j$-th dimension of the tail \emph{for this specific relation}.
+Each entry $R_{\tau,kl}$ controls how the $k$-th coordinate of the head interacts with the $l$-th coordinate of the tail \emph{for this specific relation}.
 
 \emph{Special cases}:
 \begin{itemize}
@@ -1907,7 +2379,15 @@ f(\text{Einstein}, \textsc{BornIn}, \text{Germany}) &= \begin{bmatrix} 0.8 & 0.3
 &= 0.152 + 0.204 = 0.356
 \end{align*}
 
-Note: $f(\text{Germany}, \textsc{BornIn}, \text{Einstein}) = \vect z_{\text{Germany}}^\top\vect R_{\textsc{BornIn}}\vect z_{\text{Einstein}} = (0.2, 0.9)\cdot(0.43, 0.08) = 0.158 \neq 0.356$ because the relation matrix is not symmetric. This allows RESCAL to model asymmetric relations.
+For the reversed triple the two entities change places:
+\begin{align*}
+f(\text{Germany}, \textsc{BornIn}, \text{Einstein}) &= \begin{bmatrix} 0.2 & 0.9 \end{bmatrix}
+\begin{bmatrix} 0.5 & 0.1 \\ -0.2 & 0.8 \end{bmatrix}
+\begin{bmatrix} 0.8 \\ 0.3 \end{bmatrix} \\
+&= \begin{bmatrix} 0.2 & 0.9 \end{bmatrix} \begin{bmatrix} 0.43 \\ 0.08 \end{bmatrix} \\
+&= 0.086 + 0.072 = 0.158 .
+\end{align*}
+The two scores differ because the relation matrix is not symmetric. This allows RESCAL to model relations that are not symmetric.
 \end{example}
 
 \begin{keyidea}
@@ -1938,9 +2418,9 @@ This motivates more efficient variants.
 \begin{definition}[DistMult: diagonal bilinear model]
 Restrict $\vect{R}_\tau$ to be diagonal: $\vect{R}_\tau = \diag(\vect{r}_\tau)$ where $\vect{r}_\tau \in \R^d$:
 \begin{equation}
-f_{\text{DistMult}}(h, \tau, t) = \langle \vect{z}_h, \vect{r}_\tau, \vect{z}_t \rangle = \sum_{i=1}^{d} z_{h,i} \cdot r_{\tau,i} \cdot z_{t,i}
+f_{\text{DistMult}}(h, \tau, t) = \langle \vect{z}_h, \vect{r}_\tau, \vect{z}_t \rangle = \sum_{k=1}^{d} z_{h,k} \cdot r_{\tau,k} \cdot z_{t,k} ,
 \end{equation}
-This is equivalent to elementwise multiplication followed by summation:
+where the bracket with three vectors is a notation for this sum. This is equivalent to elementwise multiplication followed by summation:
 \[
 f_{\text{DistMult}}(h, \tau, t) = (\vect{z}_h \odot \vect{r}_\tau)^\top \vect{z}_t
 \]
@@ -1949,16 +2429,11 @@ where $\odot$ denotes the Hadamard (elementwise) product.
 
 \begin{intuition}
 \emph{Why diagonal restriction?}
-With a diagonal relation matrix:
-\[
-\vect{z}_h^\top \diag(\vect{r}_\tau) \vect{z}_t = \sum_i z_{h,i} \cdot r_{\tau,i} \cdot z_{t,i}
-\]
-
-Each dimension $i$ contributes $z_{h,i} \cdot z_{t,i}$, weighted by $r_{\tau,i}$:
+With a diagonal relation matrix, the coordinate $k$ of the head only meets the coordinate $k$ of the tail. It contributes $z_{h,k} \cdot z_{t,k}$, weighted by $r_{\tau,k}$:
 \begin{itemize}
-    \item If $r_{\tau,i} > 0$: Dimension $i$ should \emph{match} (positive contribution when $z_{h,i}$ and $z_{t,i}$ have same sign).
-    \item If $r_{\tau,i} < 0$: Dimension $i$ should \emph{differ} in sign (positive contribution when $z_{h,i}$ and $z_{t,i}$ have opposite signs).
-    \item If $r_{\tau,i} \approx 0$: Dimension $i$ is irrelevant for this relation.
+    \item If $r_{\tau,k} > 0$: the two coordinates should \emph{match} (positive contribution when $z_{h,k}$ and $z_{t,k}$ have the same sign).
+    \item If $r_{\tau,k} < 0$: they should \emph{differ} in sign (positive contribution when $z_{h,k}$ and $z_{t,k}$ have opposite signs).
+    \item If $r_{\tau,k} \approx 0$: the coordinate $k$ is irrelevant for this relation.
 \end{itemize}
 
 The relation vector $\vect{r}_\tau$ thus acts as a vector of \emph{weights}, positive or negative, on the embedding dimensions.
@@ -1973,16 +2448,20 @@ f_{\text{DistMult}}(h, \tau, t) = f_{\text{DistMult}}(t, \tau, h)
 
 \begin{proof}
 \[
-f_{\text{DistMult}}(h, \tau, t) = \sum_i z_{h,i} \cdot r_{\tau,i} \cdot z_{t,i} = \sum_i z_{t,i} \cdot r_{\tau,i} \cdot z_{h,i} = f_{\text{DistMult}}(t, \tau, h)
+f_{\text{DistMult}}(h, \tau, t) = \sum_{k=1}^d z_{h,k} \cdot r_{\tau,k} \cdot z_{t,k} = \sum_{k=1}^d z_{t,k} \cdot r_{\tau,k} \cdot z_{h,k} = f_{\text{DistMult}}(t, \tau, h)
 \]
 since multiplication is commutative.
 \end{proof}
 
-\begin{keyidea}
-\emph{DistMult's limitation}: Every relation it models is symmetric in the sense
-of \cref{shallow-embeddings:def:patterns}.
+For instance, with the embeddings of Einstein and Germany above and
+$\vect r_\tau = (0.5, 0.8)$, both triples have the score
+$0.8\cdot0.5\cdot0.2 + 0.3\cdot0.8\cdot0.9 = 0.08 + 0.216 = 0.296$.
 
-For the triple (Alice, \textsc{Supervises}, Bob), DistMult gives the same score as (Bob, \textsc{Supervises}, Alice). This is clearly wrong for asymmetric relations like \textsc{Supervises}, \textsc{ParentOf}, \textsc{BornIn}, etc.
+\begin{keyidea}
+\emph{DistMult's limitation}: every relation of this decoder is symmetric:
+exchanging the head and the tail never changes the score.
+
+For the triple (Alice, \textsc{Supervises}, Bob), DistMult gives the same score as (Bob, \textsc{Supervises}, Alice). This is wrong for antisymmetric relations such as \textsc{Supervises}, \textsc{ParentOf} or \textsc{BornIn}.
 
 \emph{However}, DistMult is cheap: only $O(d)$ parameters per relation, and $O(d)$ computation per triple. For symmetric relations its symmetry is no restriction.
 \end{keyidea}
@@ -2003,7 +2482,9 @@ once and for all, and used in all the distance-based decoders of this section).
 \emph{Intuition}: If $(h, \tau, t)$ is true, then $\vect{z}_h + \vect{r}_\tau \approx \vect{z}_t$. The relation ``translates'' the head embedding to the tail embedding.
 \end{definition}
 
-\begin{figure}[htbp]
+\Cref{shallow-embeddings:fig:transe} shows two relations applied to the same head.
+
+\begin{figure}[H]
 \centering
 \begin{tikzpicture}[scale=1.2]
     % Embedding space
@@ -2057,7 +2538,7 @@ TransE learns:
 \vect{z}_{\text{Paris}} + \vect{r}_{\textsc{LocatedIn}} &\approx \vect{z}_{\text{Europe}}
 \end{align*}
 
-The same relation vector $\vect{r}_{\textsc{CapitalOf}}$ works for all capital-country pairs. This enables generalization: if we see a new city embedding $\vect{z}_{\text{Rome}}$, we can predict its country as the entity closest to $\vect{z}_{\text{Rome}} + \vect{r}_{\textsc{CapitalOf}}$.
+The same relation vector $\vect{r}_{\textsc{CapitalOf}}$ works for all capital-country pairs. This enables generalization: if the embedding $\vect{z}_{\text{Rome}}$ has been learned from other triples, we can predict its country as the entity closest to $\vect{z}_{\text{Rome}} + \vect{r}_{\textsc{CapitalOf}}$.
 \end{example}
 
 \begin{proposition}[TransE and relation composition]
@@ -2095,9 +2576,12 @@ $\boldsymbol\delta_3$ gives the identity
 \]
 valid for all embeddings. Item~1 is the case where the right-hand side is
 $0$; item~2 follows from the triangle inequality, $\norm{\boldsymbol\delta_3
-- \boldsymbol\delta_1 - \boldsymbol\delta_2} \leq 3\varepsilon$; and in
-item~3 the left-hand side and $\boldsymbol\delta_1$, $\boldsymbol\delta_2$
-are $0$, so $\boldsymbol\delta_3 = 0$.
+- \boldsymbol\delta_1 - \boldsymbol\delta_2} \leq
+\norm{\boldsymbol\delta_3} + \norm{\boldsymbol\delta_1} +
+\norm{\boldsymbol\delta_2} \leq 3\varepsilon$.
+
+In item~3 the left-hand side is $0$, and so are $\boldsymbol\delta_1$ and
+$\boldsymbol\delta_2$; hence $\boldsymbol\delta_3 = 0$.
 \end{proof}
 
 \begin{example}[Compositionality in action]
@@ -2106,9 +2590,14 @@ Consider:
     \item (Alice, \textsc{MotherOf}, Jane).
     \item (Jane, \textsc{MotherOf}, Carol).
 \end{itemize}
-TransE can learn that $\vect{r}_{\textsc{GrandmotherOf}} \approx \vect{r}_{\textsc{MotherOf}} + \vect{r}_{\textsc{MotherOf}}$.
-
-This is powerful: even if we have never seen (Alice, \textsc{GrandmotherOf}, Carol) in training, we can infer it.
+From other families of the graph, in which the three triples are recorded, TransE can learn that $\vect{r}_{\textsc{GrandmotherOf}} \approx \vect{r}_{\textsc{MotherOf}} + \vect{r}_{\textsc{MotherOf}}$. Then
+\[
+\vect z_{\text{Alice}} + \vect r_{\textsc{GrandmotherOf}}
+\approx \vect z_{\text{Alice}} + \vect r_{\textsc{MotherOf}} + \vect r_{\textsc{MotherOf}}
+\approx \vect z_{\text{Jane}} + \vect r_{\textsc{MotherOf}}
+\approx \vect z_{\text{Carol}} :
+\]
+the triple (Alice, \textsc{GrandmotherOf}, Carol) gets a high score, even if it never occurred in training.
 \end{example}
 
 \begin{keyidea}
@@ -2125,31 +2614,31 @@ TransE requires:
 \vect{z}_{\text{USA}} + \vect{r}_{\textsc{HasCitizen}} \approx \vect{z}_{\text{Alice}} \approx \vect{z}_{\text{Jane}} \approx \vect{z}_{\text{Carol}}
 \]
 
-This forces all citizens of USA to have \emph{nearly identical} embeddings, which collapses distinct entities: if the residuals of two of these triples have norm at most $\varepsilon$, the two tails are at distance at most $2\varepsilon$, by the triangle inequality.
+This forces all citizens of USA to have \emph{nearly identical} embeddings, which collapses distinct entities. Precisely, let $\boldsymbol\delta = \vect z_h + \vect r_\tau - \vect z_t$ and $\boldsymbol\delta' = \vect z_h + \vect r_\tau - \vect z_{t'}$ be the residuals of two triples with the same head. Their difference is $\boldsymbol\delta' - \boldsymbol\delta = \vect z_t - \vect z_{t'}$, so if both have norm at most $\varepsilon$, then $\norm{\vect z_t - \vect z_{t'}} \leq 2\varepsilon$.
 
-For a many-to-one relation (e.g.\ \textsc{BornIn}) the heads collapse in the same way. For a symmetric relation (e.g.\ \textsc{Spouse}) the head and the tail do (\cref{shallow-embeddings:exr:3}).
+For a many-to-one relation (e.g.\ \textsc{BornIn}) two triples $(h, \tau, t)$ and $(h', \tau, t)$ have the same tail, the difference of the residuals is $\vect z_h - \vect z_{h'}$, and the heads collapse. For a symmetric relation (e.g.\ \textsc{Spouse}) the head and the tail do (\cref{shallow-embeddings:exr:3}).
 \end{keyidea}
 
 \begin{definition}[TransE extensions (TransX family)]
 Several methods extend TransE to address its limitations:
 
-\emph{TransH} (hyperplane translation; Wang et al., 2014): Project entities onto
-a relation-specific hyperplane before translation:
+\emph{TransH} (hyperplane translation; Wang et al., 2014): project the entities onto
+a hyperplane that belongs to the relation, then translate inside this hyperplane.
+Let $\vect w_\tau \in \R^d$ be a \emph{unit} normal vector of the hyperplane
+$\{\vect x : \vect w_\tau^\top\vect x = 0\}$ ($\norm{\vect w_\tau}_2 = 1$), and
+write
+\[
+\Pi_\tau(\vect z) = \vect z - (\vect w_\tau^\top\vect z)\,\vect w_\tau
+\]
+for the projection of $\vect z$ on the hyperplane. The score is
 \begin{equation}
-f_{\text{TransH}}(h, \tau, t) = - \bigl\|
-\underbrace{( \vect{z}_h - \underbrace{(\vect{w}_\tau^\top \vect{z}_h)\,
-\vect{w}_\tau}_{\text{component along } \vect{w}_\tau})}_{\text{projection of }
-\vect{z}_h \text{ on the hyperplane}}
-+ \vect{r}_\tau
-- (\vect{z}_t - (\vect{w}_\tau^\top \vect{z}_t)\, \vect{w}_\tau)
-\bigr\|
+f_{\text{TransH}}(h, \tau, t) = - \bigl\|\Pi_\tau(\vect z_h) + \vect r_\tau
+- \Pi_\tau(\vect z_t)\bigr\| ,
 \end{equation}
-where $\vect{w}_\tau \in \R^d$ is a \emph{unit} normal vector of the
-hyperplane $\{\vect x : \vect w_\tau^\top\vect x = 0\}$
-($\norm{\vect w_\tau}_2 = 1$) and the translation $\vect r_\tau$ lies in
+where the translation $\vect r_\tau$ lies in
 the hyperplane ($\vect w_\tau^\top\vect r_\tau = 0$).
 
-\emph{TransR} (Lin et al., 2015): Use separate entity and relation spaces, with
+\emph{TransR} (Lin et al., 2015): use separate entity and relation spaces, with
 a projection matrix:
 \begin{equation}
 f_{\text{TransR}}(h, \tau, t) = -\|\vect{M}_\tau \vect{z}_h + \vect{r}_\tau - \vect{M}_\tau \vect{z}_t\|
@@ -2158,18 +2647,37 @@ where $\vect{M}_\tau \in \R^{d_r \times d}$ maps the entity space (of dimension
 $d$) to a relation space of dimension $d_r$, and $\vect r_\tau \in \R^{d_r}$.
 \end{definition}
 
-In TransH the vector $\vect z - (\vect w_\tau^\top\vect z)\vect w_\tau$ is
-indeed the orthogonal projection of $\vect z$ on the hyperplane: it
-differs from $\vect z$ by a multiple of the normal $\vect w_\tau$, and it
-lies in the hyperplane, since $\vect w_\tau^\top\bigl(\vect z -
-(\vect w_\tau^\top\vect z)\vect w_\tau\bigr) = \vect w_\tau^\top\vect z\,
-(1 - \norm{\vect w_\tau}_2^2) = 0$. (For a normal vector that is not of
+The vector $\Pi_\tau(\vect z)$ is the orthogonal projection of $\vect z$ on the
+hyperplane, for two reasons. It
+differs from $\vect z$ by a multiple of the normal $\vect w_\tau$. And it
+lies in the hyperplane, since
+\[
+\vect w_\tau^\top\Pi_\tau(\vect z)
+= \vect w_\tau^\top\vect z - (\vect w_\tau^\top\vect z)\,\vect w_\tau^\top\vect w_\tau
+= \vect w_\tau^\top\vect z\,\bigl(1 - \norm{\vect w_\tau}_2^2\bigr) = 0 .
+\]
+(For a normal vector that is not of
 unit length the projection is $\vect z - \frac{\vect w_\tau^\top\vect z}
-{\norm{\vect w_\tau}_2^2}\vect w_\tau$.) The score only depends on the
+{\norm{\vect w_\tau}_2^2}\vect w_\tau$.)
+
+The score of TransH only depends on the
 projections, so two tails that differ by a multiple of $\vect w_\tau$ get
-the same score: a head can have several tails with distinct embeddings that all
-fit exactly, which TransE does not allow
-(\cref{shallow-embeddings:fig:transX}).
+the same score. A head can then have several tails with distinct embeddings that all
+fit exactly, which TransE does not allow.
+
+Take in $\R^2$ the unit normal $\vect w_\tau = \frac1{\sqrt{13}}(-2, 3)$ and the two
+tails $\vect z_{t_1} = (2.4, 2.9)$ and $\vect z_{t_2} = (3.6, 1.1)$
+(\cref{shallow-embeddings:fig:transX}, right). Here
+$\vect w_\tau^\top\vect z_{t_1} = \frac{-4.8 + 8.7}{\sqrt{13}} =
+\frac{3.9}{\sqrt{13}}$ and $\vect w_\tau^\top\vect z_{t_2} =
+\frac{-7.2 + 3.3}{\sqrt{13}} = -\frac{3.9}{\sqrt{13}}$, so
+\begin{align*}
+\Pi_\tau(\vect z_{t_1}) &= (2.4, 2.9) - \tfrac{3.9}{13}(-2, 3)
+= (2.4, 2.9) - (-0.6, 0.9) = (3, 2) , \\
+\Pi_\tau(\vect z_{t_2}) &= (3.6, 1.1) + \tfrac{3.9}{13}(-2, 3)
+= (3.6, 1.1) + (-0.6, 0.9) = (3, 2) :
+\end{align*}
+the two tails have the same projection, hence the same score for every head.
 
 \begin{figure}[htbp]
 \centering
@@ -2238,7 +2746,7 @@ which differ only along $\vect w_\tau$ and both fit exactly.}
 
 \subsubsection{Complex-valued embeddings: ComplEx and RotatE}
 
-To model asymmetric relations with only $O(d)$ parameters per relation, we can use \emph{complex numbers}. The letter $i$ is now the imaginary unit, and $k$ numbers the coordinates.
+To model asymmetric relations with only $O(d)$ parameters per relation, we can use \emph{complex numbers}. From here to the end of the section $i$ is the imaginary unit; $k$ numbers the coordinates, as before.
 
 \begin{definition}[ComplEx: complex embeddings]
 Embed entities and relations in $\mathbb{C}^d$ (complex vector space). The scoring function uses a Hermitian inner product:
@@ -2272,18 +2780,38 @@ In ComplEx, using the relation embedding $r_\tau$ (also complex), we get:
 The asymmetry comes from the conjugate. The number of parameters stays $O(d)$: a vector of $\C^d$ is given by $2d$ real numbers.
 \end{intuition}
 
-\begin{proposition}[ComplEx asymmetry]
+\begin{proposition}[ComplEx asymmetry]\label{shallow-embeddings:prop:complex}
 For ComplEx with embeddings $\vect{z}_h, \vect{z}_t, \vect{r}_\tau \in \mathbb{C}^d$:
 \begin{equation}
 f_{\text{ComplEx}}(h, \tau, t) - f_{\text{ComplEx}}(t, \tau, h) = -2 \sum_{k=1}^{d} \operatorname{Im}(r_{\tau,k})\,\operatorname{Im}\bigl(z_{h,k}\,\bar z_{t,k}\bigr).
 \end{equation}
-It is generally non-zero, which allows asymmetric relations; it vanishes for all $\vect z_h, \vect z_t$ exactly when $\vect r_\tau$ is real, so the symmetric relations are those with a real relation vector (DistMult is the special case where the entity embeddings are real too).
+The difference is $0$ for all $\vect z_h, \vect z_t$ exactly when $\vect r_\tau$ is real.
 \end{proposition}
 
-\begin{proof}
-For each coordinate, $z_t\bar z_h = \overline{z_h\bar z_t}$, so $z_h\bar z_t - z_t\bar z_h = 2i\,\operatorname{Im}(z_h\bar z_t)$. Hence the difference is $\operatorname{Re}\sum_k r_{\tau,k}\cdot 2i\,\operatorname{Im}(z_{h,k}\bar z_{t,k})$, and $\operatorname{Re}(r\cdot 2ic) = -2c\,\operatorname{Im}(r)$ for real $c$.
+So the symmetric relations of ComplEx are those with a real relation vector; the
+others are not symmetric. (DistMult is the special case where the relation vector
+\emph{and} the entity embeddings are real.)
 
-If $\vect r_\tau$ is real, every term of the sum is $0$. If $\operatorname{Im}(r_{\tau,k}) \neq 0$ for some coordinate $k$, take for $z_{h,k}$ the imaginary unit, $z_{t,k} = 1$, and $0$ for all other coordinates: then $\operatorname{Im}(z_{h,k}\bar z_{t,k}) = 1$ and the difference is $-2\operatorname{Im}(r_{\tau,k}) \neq 0$.
+\begin{proof}
+\emph{The formula.} Fix a coordinate $k$ and write $w = z_{h,k}\,\bar z_{t,k}$. The
+score $f(h, \tau, t)$ contains $\operatorname{Re}(r_{\tau,k}\,w)$, and
+$f(t, \tau, h)$ contains $\operatorname{Re}(r_{\tau,k}\,\bar w)$, because
+$z_{t,k}\,\bar z_{h,k} = \overline{z_{h,k}\,\bar z_{t,k}} = \bar w$. The difference
+of these two terms is
+\[
+\operatorname{Re}\bigl(r_{\tau,k}(w - \bar w)\bigr)
+= \operatorname{Re}\bigl(r_{\tau,k}\cdot2i\operatorname{Im}(w)\bigr)
+= 2\operatorname{Im}(w)\,\operatorname{Re}(i\,r_{\tau,k})
+= -2\operatorname{Im}(w)\,\operatorname{Im}(r_{\tau,k}) ,
+\]
+since $i(a + bi) = -b + ai$ has the real part $-b$. Summing over $k$ gives the
+formula.
+
+\emph{When the difference is $0$.} If $\vect r_\tau$ is real, every term of the sum
+is $0$. If $\vect r_\tau$ is not real, $\operatorname{Im}(r_{\tau,k}) \neq 0$ for
+some coordinate $k$. Take $z_{h,k} = i$ and $z_{t,k} = 1$, and $0$ for all the other
+coordinates: then $\operatorname{Im}(z_{h,k}\,\bar z_{t,k}) = \operatorname{Im}(i) =
+1$ and the difference is $-2\operatorname{Im}(r_{\tau,k}) \neq 0$.
 \end{proof}
 
 \begin{example}
@@ -2309,7 +2837,9 @@ z_t \cdot r_\tau \cdot \bar{z}_h &= (2 + i)(1 + 0.5i)(1 - 2i) \\
 &= 1.5 - 3i + 2i - 4i^2 = 5.5 - i \\
 f_{\text{ComplEx}}(t, \tau, h) &= \operatorname{Re}(5.5 - i) = 5.5
 \end{align*}
-So $f(h, \tau, t) = 2.5 \neq 5.5 = f(t, \tau, h)$. The proposition predicts the difference: $\operatorname{Im}(z_h\bar z_t) = \operatorname{Im}((1+2i)(2-i)) = \operatorname{Im}(4 + 3i) = 3$ and $\operatorname{Im}(r_\tau) = 0.5$, so $f(h,\tau,t) - f(t,\tau,h) = -2\cdot0.5\cdot3 = -3$.
+So $f(h, \tau, t) = 2.5 \neq 5.5 = f(t, \tau, h)$.
+
+\emph{Comparison with the proposition.} Here $z_h\bar z_t = (1+2i)(2-i) = 2 - i + 4i - 2i^2 = 4 + 3i$ has the imaginary part $3$, and $\operatorname{Im}(r_\tau) = 0.5$. The proposition gives $f(h,\tau,t) - f(t,\tau,h) = -2\cdot0.5\cdot3 = -3$, which is indeed $2.5 - 5.5$.
 \end{example}
 
 \begin{definition}[RotatE: rotation-based embedding]
@@ -2393,11 +2923,17 @@ All products are coordinate by coordinate.
 $r_{\tau,k}^2 = 1$ for every $k$, then $\vect z_t \odot \vect r_\tau =
 \vect z_h \odot \vect r_\tau \odot \vect r_\tau = \vect z_h$.
 
-\emph{2.} If both $(h, \tau, t)$ and $(t, \tau, h)$ fitted, we would have
-$z_{h,k}\,r_{\tau,k}^2 = z_{t,k}\,r_{\tau,k} = z_{h,k}$, that is
-$z_{h,k}(r_{\tau,k}^2 - 1) = 0$, for every $k$. This fails for a coordinate
-with $z_{h,k} \neq 0$ and $r_{\tau,k}^2 = e^{2i\theta_{\tau,k}} \neq 1$,
-that is, $\theta_{\tau,k} \notin \{0, \pi\}$ modulo $2\pi$.
+\emph{2.} Suppose that both $(h, \tau, t)$ and $(t, \tau, h)$ fit. Then
+$z_{h,k}\,r_{\tau,k} = z_{t,k}$ and $z_{t,k}\,r_{\tau,k} = z_{h,k}$ for every $k$.
+Inserting the first equation in the second gives
+\[
+z_{h,k}\,r_{\tau,k}^2 = z_{h,k}, \qquad\text{that is}\qquad
+z_{h,k}\,(r_{\tau,k}^2 - 1) = 0 \quad\text{for every } k .
+\]
+For the coordinate $k$ of the statement, $z_{h,k} \neq 0$, and
+$r_{\tau,k}^2 = e^{2i\theta_{\tau,k}} \neq 1$ because $2\theta_{\tau,k}$ is not a
+multiple of $2\pi$. The product is not $0$, a contradiction. Hence $(t, \tau, h)$
+does not fit.
 
 \emph{3.} The hypothesis says $r_{\tau_2,k} = \bar r_{\tau_1,k} =
 1/r_{\tau_1,k}$, since $\abs{r_{\tau_1,k}} = 1$. Hence
@@ -2419,15 +2955,29 @@ In item~2 the condition $z_{h,k} \neq 0$ cannot be dropped: a coordinate
 in which the head is $0$ is unchanged by any rotation, so it never
 prevents the reversed triple from fitting.
 
+\begin{example}[A symmetric and an antisymmetric rotation]
+Let $d = 1$ and $z_h = 1 + 2i$.
+
+\emph{Angle $\pi$}, $r_\tau = -1$. The triple $(h, \tau, t)$ fits for
+$z_t = -z_h = -1 - 2i$. A second rotation by $\pi$ comes back to the head,
+$z_t\,r_\tau = 1 + 2i = z_h$: the reversed triple fits too.
+
+\emph{Angle $\pi/2$}, $r_\tau = i$. The triple $(h, \tau, t)$ fits for
+$z_t = i(1 + 2i) = -2 + i$. A second rotation by $\pi/2$ gives
+$z_t\,r_\tau = i(-2 + i) = -1 - 2i \neq z_h$: the reversed triple does not fit. Its
+score is $-\abs{-1 - 2i - (1 + 2i)} = -\abs{-2 - 4i} = -\sqrt{20} \approx -4.47$.
+\end{example}
+
 \subsection{Comparison of multi-relational decoders}
 
 \begin{table}[htbp]
 \centering
 \caption{Multi-relational decoders and the relation patterns of
 \cref{shallow-embeddings:def:patterns} that they can represent
-(\checkmark) or not ($\times$), in the sense defined after that definition; for
-the three bilinear decoders (RESCAL, DistMult, ComplEx) the last column is about
-the composition of the maps. All entries are proved in the text. The published
+(\checkmark) or not ($\times$), in the sense of
+\cref{shallow-embeddings:def:represent-distance} for TransE, TransH and RotatE and of
+\cref{shallow-embeddings:def:represent-bilinear} for RESCAL, DistMult and ComplEx.
+All entries are proved in the text. The published
 tables have four more crosses, discussed below.}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
@@ -2445,115 +2995,212 @@ RotatE & $-\|\vect{z}_h \odot \vect{r}_\tau - \vect{z}_t\|$ & $O(d)$ &
 \label{shallow-embeddings:tab:kg_comparison}
 \end{table}
 
-Several entries of \cref{shallow-embeddings:tab:kg_comparison} have been
-proved above: the symmetry of DistMult, the symmetry and asymmetry of
-ComplEx (see also \cref{shallow-embeddings:exr:4}), the composition of
-TransE (\cref{shallow-embeddings:prop:transe-composition}) and the four
-patterns of RotatE (\cref{shallow-embeddings:prop:rotate-patterns});
-\cref{shallow-embeddings:exr:3} shows that TransE cannot fit a symmetric
-relation between entities with different embeddings, and
-\cref{shallow-embeddings:exr:5} treats the composition of RESCAL. The others are
-short checks.
+We prove the entries of \cref{shallow-embeddings:tab:kg_comparison} row by row,
+with references to what has been proved above. In each case we choose the parameters
+of the relations and verify the condition.
+
+\paragraph{RESCAL.} A number equals its transpose, so exchanging the head and the
+tail transposes the matrix:
+\begin{equation}
+f(t, \tau, h) = \vect z_t^\top\vect R_\tau\vect z_h
+= (\vect z_t^\top\vect R_\tau\vect z_h)^\top
+= \vect z_h^\top\vect R_\tau^\top\vect z_t .
+\label{shallow-embeddings:eq:rescal_transpose}
+\end{equation}
 \begin{itemize}
-    \item \emph{TransE, inversion}: with $\vect r_{\tau_2} =
-    -\vect r_{\tau_1}$, the equation $\vect z_h + \vect r_{\tau_1} =
-    \vect z_t$ is equivalent to $\vect z_t + \vect r_{\tau_2} = \vect z_h$:
-    $(h, \tau_1, t)$ fits exactly when $(t, \tau_2, h)$ does.
-    \item \emph{TransE, antisymmetry}: let $\vect r_\tau \neq 0$. If
-    $(h, \tau, t)$ and $(t, \tau, h)$ both fitted, the sum of the two equations
+    \item \emph{Symmetry}: take $\vect R_\tau^\top = \vect R_\tau$. Then
+    $f(t, \tau, h) = f(h, \tau, t)$.
+    \item \emph{Antisymmetry}: take $\vect R_\tau^\top = -\vect R_\tau \neq 0$ (for
+    $d \geq 2$). Then $f(t, \tau, h) = -f(h, \tau, t)$.
+    \item \emph{Inversion}: take $\vect R_{\tau_2} = \vect R_{\tau_1}^\top$. Then
+    \eqref{shallow-embeddings:eq:rescal_transpose} with $\tau = \tau_2$ gives
+    $f(t, \tau_2, h) = \vect z_h^\top\vect R_{\tau_1}\vect z_t = f(h, \tau_1, t)$.
+    \item \emph{Composition}: take $\vect R_{\tau_3} =
+    \vect R_{\tau_1}\vect R_{\tau_2}$. Then $\vect R_{\tau_3}^\top\vect z_h =
+    \vect R_{\tau_2}^\top(\vect R_{\tau_1}^\top\vect z_h)$, the map of $\tau_1$
+    followed by the map of $\tau_2$ (see also \cref{shallow-embeddings:exr:5}).
+\end{itemize}
+
+\paragraph{DistMult.} We have proved that $f(t, \tau, h) = f(h, \tau, t)$ whatever
+$\vect r_\tau$: every relation is symmetric.
+\begin{itemize}
+    \item \emph{Antisymmetry} is impossible. If also $f(t, \tau, h) =
+    -f(h, \tau, t)$, then $f(h, \tau, t) = -f(h, \tau, t)$ and all the scores are
+    $0$, which the definition excludes.
+    \item \emph{Inversion} is impossible: there is no relation $\tau_1$ that is not
+    symmetric.
+    \item \emph{Composition}: take $\vect r_{\tau_3} =
+    \vect r_{\tau_1}\odot\vect r_{\tau_2}$. Then $\vect z_h \odot \vect r_{\tau_3} =
+    (\vect z_h \odot \vect r_{\tau_1}) \odot \vect r_{\tau_2}$, the map of $\tau_1$
+    followed by the map of $\tau_2$.
+\end{itemize}
+
+\paragraph{ComplEx.} The symmetric relations are those with a real $\vect r_\tau$
+(\cref{shallow-embeddings:prop:complex}), and a purely imaginary $\vect r_\tau \neq 0$
+gives an antisymmetric score (\cref{shallow-embeddings:exr:4}).
+\begin{itemize}
+    \item \emph{Inversion}: take $\vect r_{\tau_2} = \bar{\vect r}_{\tau_1}$. Two
+    conjugate numbers have the same real part, so
+    \[
+    f(t, \tau_2, h)
+    = \operatorname{Re}\sum_{k=1}^d z_{t,k}\,\bar r_{\tau_1,k}\,\bar z_{h,k}
+    = \operatorname{Re}\,\overline{\sum_{k=1}^d z_{h,k}\,r_{\tau_1,k}\,\bar z_{t,k}}
+    = f(h, \tau_1, t) .
+    \]
+    \item \emph{Composition}: with $\vect a = \vect z_h \odot \vect r_\tau$ the score
+    is $\operatorname{Re}\sum_k a_k\,\bar z_{t,k}$. This is the inner product of
+    $\vect a$ and $\vect z_t$ when $\C^d$ is seen as $\R^{2d}$, since
+    $\operatorname{Re}(a\bar z) = \operatorname{Re}(a)\operatorname{Re}(z) +
+    \operatorname{Im}(a)\operatorname{Im}(z)$ for two complex numbers. So the map of
+    the relation is again $\vect z_h \mapsto \vect z_h \odot \vect r_\tau$, and
+    $\vect r_{\tau_3} = \vect r_{\tau_1}\odot\vect r_{\tau_2}$ works as for DistMult.
+\end{itemize}
+
+\paragraph{TransE.} The triple $(h, \tau, t)$ fits when $\vect z_h + \vect r_\tau =
+\vect z_t$.
+\begin{itemize}
+    \item \emph{Symmetry} is impossible between entities with different embeddings:
+    \cref{shallow-embeddings:exr:3}.
+    \item \emph{Antisymmetry}: take $\vect r_\tau \neq 0$. If $(h, \tau, t)$ and
+    $(t, \tau, h)$ both fitted, the sum of the two equations
+    $\vect z_h + \vect r_\tau = \vect z_t$ and $\vect z_t + \vect r_\tau = \vect z_h$
     would give $2\vect r_\tau = 0$, which is false.
-    \item \emph{RESCAL, inversion, symmetry and antisymmetry}: a scalar
-    equals its transpose, so $f(t, \tau, h) = \vect z_t^\top\vect R_\tau
-    \vect z_h = \vect z_h^\top\vect R_\tau^\top\vect z_t$. Hence
-    $\vect R_{\tau_2} = \vect R_{\tau_1}^\top$ gives $f(t, \tau_2, h) =
-    f(h, \tau_1, t)$; a symmetric $\vect R_\tau$ gives $f(t, \tau, h) =
-    f(h, \tau, t)$; and a skew-symmetric one
-    ($\vect R_\tau^\top = -\vect R_\tau$) gives
-    $f(t, \tau, h) = -f(h, \tau, t)$.
-    \item \emph{ComplEx, inversion}: with $\vect r_{\tau_2} =
-    \bar{\vect r}_{\tau_1}$, the sum $\sum_k z_{t,k}\,\bar r_{\tau_1,k}\,
-    \bar z_{h,k}$ is the complex conjugate of $\sum_k z_{h,k}\,
-    r_{\tau_1,k}\,\bar z_{t,k}$ and has the same real part:
-    $f(t, \tau_2, h) = f(h, \tau_1, t)$.
-    \item \emph{DistMult, antisymmetry and inversion}: impossible, since
-    $f(h, \tau, t) = f(t, \tau, h)$ whatever $\vect r_\tau$. A relation with
-    $f(h, \tau, t) = -f(t, \tau, h)$ would have all its scores equal to $0$, which
-    we excluded, and DistMult has no non-symmetric relation $\tau_1$ to invert.
-    \item \emph{DistMult and ComplEx, composition}: the vector that the score
-    compares with the tail is $\vect z_h \odot \vect r_\tau$. (For ComplEx,
-    $\operatorname{Re}\sum_k a_k\bar z_{t,k}$ is the inner product of
-    $\vect a = \vect z_h \odot \vect r_\tau$ and $\vect z_t$ in
-    $\C^d = \R^{2d}$.) With
-    $\vect r_{\tau_3} = \vect r_{\tau_1}\odot\vect r_{\tau_2}$ we have
-    $\vect z_h \odot \vect r_{\tau_3} = (\vect z_h \odot \vect r_{\tau_1})
-    \odot \vect r_{\tau_2}$: the map of $\tau_3$ is the composite of the other
-    two.
-    \item \emph{TransH}: write $p(\vect z) = \vect z - (\vect w^\top\vect z)
-    \vect w$ and give the same normal $\vect w$ to all the relations involved.
-    The triple $(h, \tau, t)$ fits when $p(\vect z_h) + \vect r_\tau =
-    p(\vect z_t)$. This is the equation of TransE for the projections, so the
-    choices $\vect r_{\tau_2} = -\vect r_{\tau_1}$ (inversion),
-    $\vect r_{\tau_3} = \vect r_{\tau_1} + \vect r_{\tau_2}$ (composition) and
-    $\vect r_\tau \neq 0$ (antisymmetry) work as for TransE. For symmetry take
-    $\vect r_\tau = 0$: $(h, \tau, t)$ fits when $p(\vect z_h) =
-    p(\vect z_t)$, a symmetric condition, which two different vectors satisfy
-    when they differ by a multiple of $\vect w$.
-    \item \emph{RotatE, symmetry and antisymmetry}: for symmetry take
-    $\theta_{\tau,k} = \pi$ for every $k$; then $\vect z_t = -\vect z_h$ fits,
-    and differs from $\vect z_h \neq 0$. For antisymmetry take every
-    $\theta_{\tau,k}$ outside $\{0, \pi\}$ modulo $2\pi$: a head
-    $\vect z_h \neq 0$ has a coordinate $z_{h,k} \neq 0$, and item~2 of
-    \cref{shallow-embeddings:prop:rotate-patterns} applies to it.
+    \item \emph{Inversion}: take $\vect r_{\tau_2} = -\vect r_{\tau_1}$. Then
+    $\vect z_h + \vect r_{\tau_1} = \vect z_t$ is equivalent to
+    $\vect z_t + \vect r_{\tau_2} = \vect z_h$: the triple $(h, \tau_1, t)$ fits
+    exactly when $(t, \tau_2, h)$ does.
+    \item \emph{Composition}: take $\vect r_{\tau_3} = \vect r_{\tau_1} +
+    \vect r_{\tau_2}$ (\cref{shallow-embeddings:prop:transe-composition}).
+\end{itemize}
+
+\paragraph{TransH.} Give the same normal vector $\vect w$, hence the same projection
+$\Pi$, to all the relations involved. The triple $(h, \tau, t)$ fits when
+$\Pi(\vect z_h) + \vect r_\tau = \Pi(\vect z_t)$. This is the equation of TransE for
+the projections.
+\begin{itemize}
+    \item \emph{Antisymmetry, inversion, composition}: the choices
+    $\vect r_\tau \neq 0$, $\vect r_{\tau_2} = -\vect r_{\tau_1}$ and
+    $\vect r_{\tau_3} = \vect r_{\tau_1} + \vect r_{\tau_2}$ work, with the proofs
+    given for TransE applied to $\Pi(\vect z_h)$, $\Pi(\vect z_u)$ and
+    $\Pi(\vect z_t)$. These translations lie in the hyperplane, as they must.
+    \item \emph{Symmetry}: take $\vect r_\tau = 0$. Then $(h, \tau, t)$ fits when
+    $\Pi(\vect z_h) = \Pi(\vect z_t)$, a condition that does not change when $h$ and
+    $t$ are exchanged. Two different embeddings satisfy this condition when they
+    differ by a multiple of $\vect w$. TransE has no such pairs, because its score
+    compares the embeddings themselves.
+\end{itemize}
+
+\paragraph{RotatE.} The four patterns are the four items of
+\cref{shallow-embeddings:prop:rotate-patterns}. It remains to choose the angles so
+that \cref{shallow-embeddings:def:represent-distance} is satisfied, for entity
+embeddings different from $0$.
+\begin{itemize}
+    \item \emph{Symmetry}: take $\theta_{\tau,k} = \pi$ for every $k$. The pattern
+    holds by item~1. The tail that fits is $\vect z_t = -\vect z_h$, different from
+    $\vect z_h$ because $\vect z_h \neq 0$: condition~2 of the definition holds.
+    \item \emph{Antisymmetry}: take every $\theta_{\tau,k}$ outside $\{0, \pi\}$
+    modulo $2\pi$, for instance $\frac\pi2$. A head $\vect z_h \neq 0$ has at least
+    one coordinate $z_{h,k} \neq 0$. Item~2 applies to this coordinate: the reversed
+    triple does not fit.
+    \item \emph{Inversion and composition}: take the opposite angles, or the sums of
+    the angles, as in items~3 and~4.
 \end{itemize}
 
 \medskip
 \begin{remark}[Differences with the published tables]
-Hamilton (2020, Table~4.2), after Sun et al.\ (2019, Table~2), marks with a
-cross the composition of DistMult and ComplEx, and the inversion and the
-composition of the TransE extensions, to which TransH belongs. With the
-definitions used here these four entries are \checkmark, as we have just proved.
-Two facts limit what these marks promise.
+Hamilton (2020, Table~4.2), after Sun et al.\ (2019, Table~2), marks four of our
+\checkmark{} with a cross: the composition of DistMult and of ComplEx, and the
+inversion and the composition of the TransE extensions, to which TransH belongs. With
+the definitions used here these four entries are \checkmark, as we have just proved.
+The next two paragraphs show what these marks do not promise.
+\end{remark}
 
-\smallskip
-First, for a bilinear decoder the composition of the maps says nothing about the
-\emph{signs} of the scores. Take the score $\vect z_h^\top\vect z_t$ in $\R^2$
-for $\tau_1$ and $\tau_2$: this is RESCAL with $\vect R = \vect I$, DistMult
-with $\vect r = (1, 1)$, and ComplEx with $d = 1$, $r = 1$. For the tail
-$\vect z_t = (0, 1)$, the head $(1, 0)$ with the intermediate entity $(1, 1)$
-has the two scores $1$ and $1$, and so has the head $(-1, 0)$ with the
-intermediate entity $(-1, 1)$. But a bilinear score $f(h, \tau_3, t)$ takes
-opposite values for these two heads: it cannot be positive for both.
+\paragraph{Composition of bilinear decoders: the signs of the scores are not
+composed.} One could hope for more than a composition of the maps: if the scores
+of $(h, \tau_1, u)$ and $(u, \tau_2, t)$ are positive, then the score of
+$(h, \tau_3, t)$ is positive. As soon as $d \geq 2$, no bilinear decoder can
+guarantee this for all relations $\tau_1$ and $\tau_2$.
 
-\smallskip
-Second, the choices made for TransH use one hyperplane for several relations.
-Suppose that the normals $\vect w_1$ and $\vect w_2$ of $\tau_1$ and $\tau_2$ are
-linearly independent, and write $p_1$ and $p_2$ for the two projections. For a
-given head, the entities that fit the first hop are the
-$\vect z_u = p_1(\vect z_h) + \vect r_{\tau_1} + \alpha\vect w_1$ with
-$\alpha \in \R$, and the tails that then fit the second hop are the
-\[
-p_2(\vect z_u) + \vect r_{\tau_2} + \beta\vect w_2
-= p_2\bigl(p_1(\vect z_h) + \vect r_{\tau_1}\bigr) + \vect r_{\tau_2}
-+ \alpha\,p_2(\vect w_1) + \beta\vect w_2 , \qquad \alpha, \beta \in \R .
-\]
-The vector $p_2(\vect w_1)$ is not $0$ and is orthogonal to $\vect w_2$, so these
-tails fill a plane.
+Take $d = 2$ and, for $\tau_1$ and $\tau_2$, the plain inner product
+$f(h, \tau, t) = \vect z_h^\top\vect z_t$ (RESCAL with $\vect R_\tau = \vect I$,
+DistMult with $\vect r_\tau = (1, 1)$). Let $\vect z_t = (0, 1)$ be the tail, and
+consider two heads, $h$ and $h'$, each with its own intermediate entity:
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Head & Intermediate entity & First hop & Second hop \\
+\midrule
+$\vect z_h = (1, 0)$ & $\vect z_u = (1, 1)$ & $\vect z_h^\top\vect z_u = 1$ &
+$\vect z_u^\top\vect z_t = 1$ \\
+$\vect z_{h'} = (-1, 0)$ & $\vect z_{u'} = (-1, 1)$ &
+$\vect z_{h'}^\top\vect z_{u'} = 1$ & $\vect z_{u'}^\top\vect z_t = 1$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+All four scores are positive. But $\vect z_{h'} = -\vect z_h$ and a bilinear score is
+linear in the head, so $f(h', \tau_3, t) = -f(h, \tau_3, t)$ for every relation
+$\tau_3$: the scores of the two composed triples cannot both be positive.
 
-\smallskip
-But the tails that fit one relation $\tau_3$ of TransH with this head fill only a
-line, of direction $\vect w_3$. So no $\tau_3$ is the composition of $\tau_1$
+(ComplEx is concerned too. The same numbers appear for $d = 1$ and $r = 1$, because
+$\operatorname{Re}(z_h\bar z_t)$ is the inner product of two vectors of
+$\C = \R^2$.)
+
+\paragraph{Composition in TransH: one hyperplane for all the relations.} The choices
+made above for TransH give the same normal vector to all the relations. If two
+relations have different hyperplanes, their composition may be out of reach.
+
+Take $\R^2$, the unit normals $\vect w_1 = (1, 0)$ of $\tau_1$ and
+$\vect w_2 = (0, 1)$ of $\tau_2$, the translations $\vect r_{\tau_1} =
+\vect r_{\tau_2} = 0$ and the head $\vect z_h = (0, 0)$.
+\begin{itemize}
+    \item \emph{First hop.} The projection $\Pi_{\tau_1}$ keeps the second
+    coordinate only. So $u$ fits when its second coordinate is $0$, that is
+    $\vect z_u = (\alpha, 0)$ with any $\alpha \in \R$.
+    \item \emph{Second hop.} The projection $\Pi_{\tau_2}$ keeps the first
+    coordinate only. So $t$ fits when its first coordinate is $\alpha$, that is
+    $\vect z_t = (\alpha, \beta)$ with any $\beta \in \R$.
+\end{itemize}
+Every point of the plane is therefore reached by two hops, with a suitable
+$\alpha$. But for one relation $\tau_3$ of TransH, the tails that fit this head are
+the $\Pi_{\tau_3}(\vect z_h) + \vect r_{\tau_3} + \beta\vect w_{\tau_3}$ with
+$\beta \in \R$: they form a line. So no $\tau_3$ is the composition of $\tau_1$
 followed by $\tau_2$.
-\end{remark}
 
-\medskip
-\begin{remark}[The order of two relations]
-In TransE, DistMult, ComplEx and RotatE the composite does not depend on the
-order: $\vect r_{\tau_1} + \vect r_{\tau_2} = \vect r_{\tau_2} +
-\vect r_{\tau_1}$, and the product $\odot$ is commutative. These decoders give
-the same parameters to ``father of the mother'' and ``mother of the father''. In
-RESCAL the composites have the matrices $\vect R_{\tau_1}\vect R_{\tau_2}$ and
-$\vect R_{\tau_2}\vect R_{\tau_1}$, which differ in general.
-\end{remark}
+The same happens in $\R^d$ whenever $\vect w_1$ and $\vect w_2$ are linearly
+independent. The entities that fit the first hop are $\vect z_u =
+\Pi_{\tau_1}(\vect z_h) + \vect r_{\tau_1} + \alpha\vect w_1$. The projection
+$\Pi_{\tau_2}$ is linear, so the tails that fit the second hop are
+\[
+\Pi_{\tau_2}(\vect z_u) + \vect r_{\tau_2} + \beta\vect w_2
+= \Pi_{\tau_2}\bigl(\Pi_{\tau_1}(\vect z_h) + \vect r_{\tau_1}\bigr)
++ \vect r_{\tau_2} + \alpha\,\Pi_{\tau_2}(\vect w_1) + \beta\vect w_2 ,
+\qquad \alpha, \beta \in \R .
+\]
+The vector $\Pi_{\tau_2}(\vect w_1)$ is not $0$, because $\vect w_1$ is not a multiple
+of $\vect w_2$, and it is orthogonal to $\vect w_2$. These tails therefore fill a
+plane, whereas the tails that fit one relation fill a line.
+
+\paragraph{The order of two relations.} (Bob, \textsc{FatherOf}, Ann) followed by
+(Ann, \textsc{MotherOf}, Tom) makes Bob a grandfather of Tom. In the other order,
+(Eve, \textsc{MotherOf}, Dan) followed by (Dan, \textsc{FatherOf}, Tom) makes Eve a
+grandmother of Tom. The two compositions are different relations.
+
+TransE, DistMult, ComplEx and RotatE give them the same parameters, because
+$\vect r_{\tau_1} + \vect r_{\tau_2} = \vect r_{\tau_2} +
+\vect r_{\tau_1}$ and $\vect r_{\tau_1} \odot \vect r_{\tau_2} =
+\vect r_{\tau_2} \odot \vect r_{\tau_1}$.
+
+RESCAL can distinguish them, since a product of matrices depends on the order. For
+instance
+\[
+\begin{bmatrix} 0 & 1 \\ 0 & 0 \end{bmatrix}
+\begin{bmatrix} 0 & 0 \\ 1 & 0 \end{bmatrix}
+= \begin{bmatrix} 1 & 0 \\ 0 & 0 \end{bmatrix} ,
+\qquad
+\begin{bmatrix} 0 & 0 \\ 1 & 0 \end{bmatrix}
+\begin{bmatrix} 0 & 1 \\ 0 & 0 \end{bmatrix}
+= \begin{bmatrix} 0 & 0 \\ 0 & 1 \end{bmatrix} .
+\]
 
 \begin{keyidea}
 \emph{Choosing a decoder}:
@@ -2564,7 +3211,9 @@ $\vect R_{\tau_2}\vect R_{\tau_1}$, which differ in general.
     \item \textbf{Mixed symmetric/asymmetric}: ComplEx or RotatE.
     \item \textbf{No prior knowledge}: RotatE is a reasonable first choice: $O(d)$ parameters per relation, and the four patterns of \cref{shallow-embeddings:def:patterns}.
 \end{itemize}
-RotatE does not solve the difficulty of TransE with one-to-many relations: the head and the relation determine the only embedding $\vect z_h\odot\vect r_\tau$ that fits exactly. The final choice is made on validation data.
+RotatE does not solve the difficulty of TransE with one-to-many relations: the head and the relation determine the only embedding $\vect z_h\odot\vect r_\tau$ that fits exactly.
+
+The final choice is made on validation data.
 \end{keyidea}
 
 \subsection{A running example: small knowledge graph}
@@ -2624,7 +3273,17 @@ coefficient $-1$:
 \end{align*}
 
 A gradient step with learning rate $\eta = 0.1$ on $\|\boldsymbol\delta\|_2$
-moves $\vect{z}_A + \vect{r}_{\tau_1}$ closer to $\vect{z}_B$. Decreasing the
+subtracts $0.1$ times each gradient:
+\begin{align*}
+\vect z_A &\leftarrow (1.0, 0.5) - 0.1\,(0.997, -0.083) \approx (0.900, 0.508) , \\
+\vect r_{\tau_1} &\leftarrow (0.5, 0.2) - 0.1\,(0.997, -0.083) \approx (0.400, 0.208) , \\
+\vect z_B &\leftarrow (0.3, 0.8) + 0.1\,(0.997, -0.083) \approx (0.400, 0.792) .
+\end{align*}
+The residual has lost three times $0.1\,\boldsymbol\delta/\norm{\boldsymbol\delta}_2$,
+so its norm has decreased by $0.3$, from $1.204$ to $0.904$: the score of the triple
+has increased.
+
+Decreasing the
 residuals of the true triples is only half of the training objective: on its own
 it is also achieved by setting every vector to $0$, which gives the score $0$ to
 all triples, true or false. The negative samples of the margin loss are there to
@@ -2658,7 +3317,7 @@ which is not in the graph, behind them.
 \leavevmode
 \begin{enumerate}
     \item \textbf{Mini-batch training}: Sample triples, generate negatives, compute loss.
-    \item \textbf{Normalization of the entities}: TransE imposes $\|\vect{z}_v\|_2 = 1$. Otherwise the margin loss can be reduced by making all the vectors longer: for these decoders, multiplying all the vectors by $s > 1$ multiplies the scores, and their differences, by $s$.
+    \item \textbf{Normalization of the entities}: TransE imposes $\|\vect{z}_v\|_2 = 1$. Otherwise the margin loss can be reduced by making all the vectors longer: multiplying the embeddings of the entities and of the relations by $s > 1$ multiplies the scores of TransE, and their differences, by $s$.
     \item \textbf{Self-adversarial negative sampling} (Sun et al., 2019): Weight the negatives by a softmax of their current scores (harder negatives count more).
     \item \textbf{Type constraints}: Use entity types to filter invalid negatives.
 \end{enumerate}
@@ -2667,26 +3326,41 @@ which is not in the graph, behind them.
 \medskip
 \begin{remark}[Evaluation protocols]
 \leavevmode
-For each test triple $(h, \tau, t)$, compute the scores $f(h, \tau, t')$ of all
-the entities $t'$ as tails. The \emph{rank} of the test triple is $1$ plus the
-number of candidates with a larger score. Do the same for the heads. The
-standard metrics summarize the ranks:
-\begin{itemize}
-    \item \textbf{Mean rank (MR)}: average of the ranks; small is good.
-    \item \textbf{Mean reciprocal rank (MRR)}: average of $1/\text{rank}$, in $(0, 1]$.
-    \item \textbf{Hits@$k$}: fraction of the ranks that are at most $k$.
-\end{itemize}
-For the ranks $1, 2, 10$: MR $= 13/3 \approx 4.33$, MRR $= \frac13(1 + 0.5 +
-0.1) \approx 0.53$ and Hits@$3$ $= 2/3$.
+Some known triples are kept out of the training, for the test. For a test triple
+$(h, \tau, t)$ the model must find the tail $t$ among all the entities, given $h$ and
+$\tau$.
 
-In the \emph{filtered} setting, the other candidates that are known to be true
-(in the training, validation or test triples) are removed before the rank is
-computed: a model must not be penalized for ranking another true tail first.
+\emph{The rank.} Compute the scores $f(h, \tau, t')$ of all
+the entities $t'$. The \emph{rank} of the test triple is $1$ plus the
+number of candidates $t'$ with a larger score: rank $1$ is the best. Do the same for
+the heads, with the scores $f(h', \tau, t)$.
+
+\emph{The metrics.} With $N$ ranks $\rho_1, \ldots, \rho_N$:
+\begin{itemize}
+    \item \textbf{Mean rank}: $\mathrm{MR} = \frac1N\sum_{a=1}^N\rho_a$; small is
+    good.
+    \item \textbf{Mean reciprocal rank}: $\mathrm{MRR} = \frac1N\sum_{a=1}^N
+    \frac1{\rho_a}$, in $(0, 1]$; large is good.
+    \item \textbf{Hits@$k$}: the proportion of the ranks that are at most $k$; large
+    is good.
+\end{itemize}
+For the ranks $1, 2, 10$: MR $= \frac{13}3 \approx 4.33$, MRR $= \frac13(1 + 0.5 +
+0.1) \approx 0.53$ and Hits@$3$ $= \frac23$.
+
+\emph{Raw and filtered ranks.} Suppose that the best tails are, in this order,
+$t'$ with the score $-0.2$, $t''$ with $-0.5$ and the tail $t$ of the test triple with
+$-0.7$. The raw rank of $t$ is $3$. Suppose moreover that $(h, \tau, t')$ is known to
+be true, because it is a training triple. The model was right to put $t'$ first, and
+must not be penalized. In the \emph{filtered} setting the other candidates that are
+known to be true (in the training, validation or test triples) are removed before the
+rank is computed: the filtered rank of $t$ is $2$.
+
 Results in the filtered and in the raw setting cannot be compared.
 
-Ties must be counted too: with the rule above, a model that gives the same score
-to all triples would always have rank $1$. Use, for instance, the average rank
-of the tied candidates.
+\emph{Ties.} With the rule above, a model that gives the same score
+to all triples would always have rank $1$. One must take the ties into account, for
+instance with the average rank of the tied candidates. If $t$ and two other entities
+share the best score, they occupy the ranks $1, 2, 3$, and $t$ gets the rank $2$.
 \end{remark}
 
 \medskip
@@ -2730,7 +3404,6 @@ distance between $\vect y_i$ and $\vect y_j$, which is a number.
 
 \begin{example}
 Suppose $\vect{y}_2 = (0.8, 0.3)$ and $\vect{y}_4 = (0.2, 0.7)$ for the bridge edge (2,4):
-
 \begin{align*}
 \text{Average}: & \quad \vect{g}_{24} = (0.5, 0.5) \\
 \text{Hadamard}: & \quad \vect{g}_{24} = (0.16, 0.21) \\
@@ -2843,10 +3516,14 @@ times, which Doc2Vec embeds.}
 \label{shallow-embeddings:fig:graph2vec}
 \end{figure}
 
-Two different graphs can have the same document. In a cycle of six nodes without
-labels, and in the graph made of two disjoint triangles, every node has two
-neighbours with the same label as itself. All twelve nodes therefore have the
-same pattern $h_k$ at every depth $k$, and both graphs give the document that
+Two different graphs can have the same document. Compare a cycle of six nodes without
+labels with the graph made of two disjoint triangles. In both, every node has two
+neighbours. At depth $0$ the twelve nodes have the same pattern $h_0$. If they have
+the same pattern $h_{k-1}$ at depth $k - 1$, each one hashes the same data at depth
+$k$, namely its own pattern $h_{k-1}$ and the multiset $\{h_{k-1}, h_{k-1}\}$ of its
+two neighbours: the twelve patterns of depth $k$ are equal too.
+
+Both graphs therefore give the document that
 contains each $h_k$ six times. Graph2Vec cannot distinguish them, whatever
 the depth: this is the limit of the Weisfeiler--Lehman test itself.
 
@@ -2926,22 +3603,26 @@ For graphs with one type of edge, the questions of
 \item A shallow embedding is a free vector $\vect y_i \in \R^d$ per node, trained so that a decoder of $(\vect y_i, \vect y_j)$ (usually an inner product) reproduces a chosen node similarity: first-order (edges), second-order (shared neighbours) or high-order (paths, walks).
 \item Inner products $\vect y_i^\top\vect y_j$ cannot fit the zero diagonal of
 $\adj$. Graph factorization fits $\vect y_i^\top\vect y_j \approx A_{ij}$ on the
-edges only; as it never sees the
-non-edges, nothing in its loss separates non-adjacent nodes (on the running
-example, training to convergence gives all nodes the same vector); HOPE
+edges only. As it never sees the
+non-edges, nothing in its loss separates non-adjacent nodes: trained to convergence
+on a connected unweighted graph, it gives all nodes the same vector
+(\cref{shallow-embeddings:prop:gf}).
+\item HOPE
 factorizes a high-order similarity such as Katz with a truncated SVD, with
-separate source and target factors for directed graphs; GraRep factorizes, for
+separate source and target factors for directed graphs. GraRep factorizes, for
 each $k$, a clipped log-ratio of $k$-step transition probabilities and
 concatenates the results.
 \item DeepWalk trains skip-gram on random walks (with negative sampling or
 hierarchical softmax); node2vec biases the walks with a return parameter $p$ and
-an in-out parameter $q$. With negatives drawn from the degree distribution,
+an in-out parameter $q$.
+\item With negatives drawn from the degree distribution,
 infinitely long walks and a large enough dimension, DeepWalk implicitly
 factorizes
 $\log\bigl(\frac{\mathrm{vol}(G)}{c}\sum_{r=1}^c\transition^r\degree^{-1}\bigr)
 - \log K$ (\cref{shallow-embeddings:thm:deepwalk}), which unifies the two
 families.
-\item Knowledge-graph embeddings score typed triples. RESCAL ($\vect z_h^\top\vect R_\tau\vect z_t$) is the general bilinear decoder, and the most costly; DistMult (diagonal $\vect R_\tau$) is symmetric; TransE ($-\norm{\vect z_h + \vect r_\tau - \vect z_t}$) models inversion and composition but collapses one-to-many relations; ComplEx breaks symmetry through $\mathrm{Im}(\vect r_\tau)$; RotatE rotates in $\C^d$ and models symmetry, antisymmetry, inversion and composition, but, like TransE, fits only one tail embedding per head.
+\item Knowledge-graph embeddings score typed triples. Among the bilinear decoders, RESCAL ($\vect z_h^\top\vect R_\tau\vect z_t$) is the general one, and the most costly; DistMult (diagonal $\vect R_\tau$) is symmetric; ComplEx breaks symmetry through $\mathrm{Im}(\vect r_\tau)$.
+\item Among the distance-based decoders, TransE ($-\norm{\vect z_h + \vect r_\tau - \vect z_t}$) models inversion and composition but collapses one-to-many relations; TransH removes this collapse by projecting on a hyperplane; RotatE rotates in $\C^d$ and models symmetry, antisymmetry, inversion and composition, but, like TransE, fits only one tail embedding per head.
 \item Shallow embeddings are transductive and ignore node features; the graph neural networks of \cref{ch:dft-to-gnn} and the autoencoders of \cref{ch:graph-autoencoders} replace the lookup table by a function of the neighbourhood.
 \end{itemize}
 \end{chaptersummary}
@@ -2951,20 +3632,28 @@ families.
 Hamilton (\emph{Graph Representation Learning}, 2020) is the main source for
 this chapter: Sections~3.2 and~3.3 for the factorization and random-walk
 methods, Sections~4.2 and~4.3 for the losses and decoders of multi-relational
-graphs. The methods are due to Ahmed et al.\ (graph factorization, 2013), Ou et
+graphs.
+
+The methods are due to Ahmed et al.\ (graph factorization, 2013), Ou et
 al.\ (HOPE, \emph{Asymmetric Transitivity Preserving Graph Embedding}, 2016),
 Cao, Lu and Xu (GraRep, 2015), Perozzi, Al-Rfou and Skiena (DeepWalk, 2014) and
 Grover and Leskovec (node2vec, 2016); the matrix-factorization view of DeepWalk
 is from Qiu et al.\ (\emph{Network Embedding as Matrix Factorization}, 2018),
 and the result on skip-gram with negative sampling that it rests on from Levy
 and Goldberg (\emph{Neural Word Embedding as Implicit Matrix Factorization},
-2014). For knowledge graphs: Nickel, Tresp and Kriegel (RESCAL, 2011), Bordes et
+2014).
+
+For knowledge graphs: Nickel, Tresp and Kriegel (RESCAL, 2011), Bordes et
 al.\ (TransE, 2013), Wang et al.\ (TransH, 2014), Lin et al.\ (TransR, 2015),
 Yang et al.\ (DistMult, 2015), Trouillon et al.\ (ComplEx, 2016) and Sun et al.\
-(RotatE, 2019). The edge operators are from the node2vec paper; Graph2Vec is due
+(RotatE, 2019).
+
+The edge operators are from the node2vec paper; Graph2Vec is due
 to Narayanan et al.\ (2017), struc2vec to Ribeiro, Saverese and Figueiredo
 (2017), and Doc2Vec to Le and Mikolov (\emph{Distributed
-Representations of Sentences and Documents}, 2014). The convergence theorem for
+Representations of Sentences and Documents}, 2014).
+
+The convergence theorem for
 Markov chains used in the proof of \cref{shallow-embeddings:thm:deepwalk} is
 Theorem~5.6.6 of Durrett (\emph{Probability: Theory and Examples}, 5th edition,
 2019).
@@ -2987,17 +3676,23 @@ $\lambda$ of $\adj$, negative when $\lambda < 0$.}
 \end{exercise}
 
 \begin{exercise}\label{shallow-embeddings:exr:2}
-In node2vec, suppose the walk has just moved from node $1$ to node $2$ in the running example. Compute the transition probabilities to the neighbours $1, 3, 4$ of node $2$ for $(p, q) = (1, 1)$, $(4, 1)$ and $(1, 0.25)$, and say which setting keeps the walk inside community A.
+In node2vec, suppose the walk has just moved from node $1$ to node $2$ in the running example. Compute the transition probabilities to the neighbours $1, 3, 4$ of node $2$ for $(p, q) = (1, 1)$, $(4, 1)$ and $(1, 0.25)$, and say which setting keeps the walk inside community A most often.
+\hint{Here $u = 1$ and $v = 2$. Which of the nodes $1$, $3$, $4$ is $u$, which is a
+neighbour of $u$, which is neither?}
 \solutionlink{shallow-embeddings:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{shallow-embeddings:exr:3}
 Show that TransE cannot model exactly a symmetric relation between entities with different embeddings: if $\vect z_h + \vect r = \vect z_t$ and $\vect z_t + \vect r = \vect z_h$, then $\vect r = 0$ and $\vect z_h = \vect z_t$. Show that RotatE can, with $r_k = -1$ in every coordinate $k$.
+\hint{Add the two equations. For RotatE, write the two equations with $\odot$ and
+insert the first one in the second.}
 \solutionlink{shallow-embeddings:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{shallow-embeddings:exr:4}
 Show that DistMult is the special case of ComplEx with real embeddings, and that ComplEx with a purely imaginary relation vector $\vect r_\tau$ gives an antisymmetric score, $f(h,\tau,t) = -f(t,\tau,h)$.
+\hint{Write $r_{\tau,k} = ib_k$ with $b_k$ real, and use $\operatorname{Re}(iw) =
+-\operatorname{Im}(w)$.}
 \solutionlink{shallow-embeddings:exr:4}
 \end{exercise}
 
@@ -3007,13 +3702,18 @@ z_h^\top\vect R_1\vect z_t = (\vect R_1^\top\vect z_h)^\top\vect z_t$; by the
 Cauchy--Schwarz inequality, among the tails $\vect z_t$ of a given norm it is
 largest when $\vect z_t$ is a positive multiple of $\vect R_1^\top\vect z_h$
 (if this vector is not $0$).
+
 Suppose that each of two hops maps the head exactly onto the tail: $\vect
 R_1^\top\vect z_h = \vect z_u$ and $\vect R_2^\top\vect z_u = \vect z_t$. Show
 that with $\vect R_3 = \vect R_1\vect R_2$ the two-hop triple has the same
 property, $\vect R_3^\top\vect z_h = \vect z_t$, and that $f(h, \tau_3, t) =
-\norm{\vect z_t}^2 = f(u, \tau_2, t)$. Count the parameters of RESCAL and
+\norm{\vect z_t}^2 = f(u, \tau_2, t)$.
+
+Count the parameters of RESCAL and
 DistMult for $n = 10^4$ entities, $\abs{\mathcal R} = 100$ relations and $d =
 100$.
+\hint{Transpose the product $\vect R_1\vect R_2$. For the count, add the coordinates
+of the entities and the parameters of the relations.}
 \solutionlink{shallow-embeddings:exr:5}
 \end{exercise}
 
