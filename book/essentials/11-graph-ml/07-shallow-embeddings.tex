@@ -4,7 +4,8 @@ shallow embedding gives every node its own free vector of $\R^d$, trained
 so that a simple decoder (usually an inner product) reproduces a chosen
 similarity between nodes. Factorization methods (GF, HOPE, GraRep) choose
 a similarity matrix and factorize it; random-walk methods (DeepWalk,
-node2vec) train skip-gram on walks, which factorizes a matrix too.
+node2vec) train skip-gram on walks; for DeepWalk with negative sampling
+this implicitly factorizes a matrix too.
 Knowledge-graph embeddings score typed triples $(h,\tau,t)$ and differ in
 the relation patterns (symmetry, antisymmetry, inversion, composition)
 that their decoder can represent.}
@@ -22,7 +23,8 @@ is the transition matrix of the random walk: $(\mathbf P^k)_{ij}$ is the
 probability that a walk started at $i$ is at $j$ after $k$ steps.
 
 A \emph{graph embedding} is a map $\phi:V\to\R^d$, $i\mapsto\mathbf y_i$;
-the vectors are the rows of $\mathbf Y\in\R^{n\times d}$. It is
+row $i$ of $\mathbf Y\in\R^{n\times d}$ contains the coordinates of
+$\mathbf y_i$. It is
 \emph{shallow} when the $\mathbf y_i$ are free parameters, learned
 directly (a lookup table), and not a function of features or of the
 neighbourhood. The aim: similar nodes of the graph become nearby points,
@@ -67,8 +69,8 @@ With the notation of the first box:
   \item \emph{first order}: $s^{(1)}_{ij}=A_{ij}$ (the two nodes are
         joined by an edge);
   \item \emph{second order}: $s^{(2)}_{ij}=\mathbf A_i^\top\mathbf A_j
-        =\sum_uA_{iu}A_{ju}=(\mathbf A^2)_{ij}$, where $\mathbf A_i$ is
-        the $i$-th row of $\mathbf A$; for an unweighted graph it is the
+        =\sum_uA_{iu}A_{ju}=(\mathbf A^2)_{ij}$, where $\mathbf A_i=
+        (A_{i1},\dots,A_{in})$; for an unweighted graph it is the
         number $\abs{\mathcal N(i)\cap\mathcal N(j)}$ of common
         neighbours;
   \item \emph{$k$-th order}: $s^{(k)}_{ij}=(\mathbf A^k)_{ij}$, for an
@@ -92,10 +94,13 @@ $S_{14}\approx0.012$ (two steps), $S_{16}\approx0.001$ (three steps).
 {shallow-embeddings:def:structural-equivalence}
 An \emph{automorphism} of the graph is a permutation $\pi$ of the nodes
 with $A_{\pi(i)\pi(j)}=A_{ij}$ for all $i,j$. Two nodes are
-\emph{structurally equivalent} if some automorphism exchanges them.
-Nothing in the graph distinguishes them. In the running example, nodes
-$1$ and $3$ are structurally equivalent (exchange them, fix the others),
-and so are nodes $5$ and $6$.
+\emph{structurally equivalent} if some automorphism maps one to the
+other. Nothing in the graph, except the names of the nodes,
+distinguishes them. In the running example, nodes $1$ and $3$ are
+structurally equivalent (exchange them, fix the others). The reflection
+that exchanges the two triangles is an automorphism too, so $1,3,5,6$
+are all equivalent, and so are $2$ and $4$: equivalent nodes can be far
+apart.
 \end{essdef}
 
 \esssection{Matrix factorization methods}
@@ -174,7 +179,7 @@ after $20\,000$, and after $50\,000$ epochs the six embeddings coincide
 all $i$ with $\norm{\mathbf u}^2=1-\lambda$ is a fixed point of the
 step: every error is $e_{ij}=\lambda$ and the step is
 $\eta(\lambda\mathbf u-\lambda\mathbf u)=0$. Every inner product is then
-$1-\lambda=0.99$, on edges and non-edges alike: a loss with edge terms
+$1-\lambda=0.99$, on edges and non-edges alike: on an unweighted graph, a loss with edge terms
 only can fit them all with one common vector, so nothing in it separates
 non-adjacent nodes.
 \end{essex}
@@ -200,11 +205,11 @@ Eckart--Young--Mirsky theorem (book, Theorem~\bk{svd:thm:eckart-young})
 the closest matrix of rank at most $d$ is the truncated SVD. The
 minimizer is not unique: $(\mathbf Y_s\mathbf Q,\mathbf Y_t\mathbf
 Q^{-\top})$ gives the same product for every invertible
-$\mathbf Q\in\R^{d\times d}$, and when $\sigma_d=\sigma_{d+1}$ the
-truncation itself depends on the order chosen for the equal singular
-values.
+$\mathbf Q\in\R^{d\times d}$, and when $\sigma_d=\sigma_{d+1}>0$ the
+truncation itself depends on the singular vectors chosen for the equal
+singular values.
 \esswords{two factors, because for a directed graph $S_{ij}\approx
-\mathbf y_{s,i}^\top\mathbf y_{t,j}$ and $S_{ji}$ differ. For a
+\mathbf y_{s,i}^\top\mathbf y_{t,j}$ and $S_{ji}$ can differ. For a
 symmetric $\mathbf S$ one can take $\mathbf Y_s=\mathbf Y_t$ only when
 the $d$ retained singular values come from positive eigenvalues.}
 \end{essthm}
@@ -221,8 +226,9 @@ $\sigma_3=0.148$ is the absolute value of the eigenvalue $-0.148$.
 \end{essex}
 
 \begin{essmethod}[1]{GraRep, one embedding per scale}
-Fix a number of scales $k_{\max}\ge1$ (typically $3$ to $5$; beyond,
-the walks mix and all nodes look alike). For each $k=1,\dots,k_{\max}$:
+Fix a number of scales $k_{\max}\ge1$, small, for instance $4$: on a
+connected non-bipartite graph the walks mix, and for large $k$ all
+starting nodes look alike. For each $k=1,\dots,k_{\max}$:
 \begin{steps}
   \item Compute the $k$-step transition matrix $\mathbf P^k$.
   \item Divide each column by its sum,
@@ -231,12 +237,14 @@ the walks mix and all nodes look alike). For each $k=1,\dots,k_{\max}$:
         take the clipped log-ratio to the uniform value $1/n$:
         $X^{(k)}_{ij}=\max\bigl(\log(n\,\tilde P^{(k)}_{ij}),0\bigr)$,
         with $X^{(k)}_{ij}=0$ when $(\mathbf P^k)_{ij}=0$.
-  \item Factorize $\mathbf X^{(k)}$ by SVD into $d$-dimensional
-        embeddings $\mathbf Y^{(k)}\in\R^{n\times d}$.
+  \item Truncate its SVD, $\mathbf X^{(k)}\approx\mathbf U_d
+        \mathbf\Sigma_d\mathbf V_d^\top$, and keep the left factor
+        $\mathbf Y^{(k)}=\mathbf U_d\mathbf\Sigma_d^{1/2}
+        \in\R^{n\times d}$.
 \end{steps}
-Concatenate: $\mathbf y_i=[\mathbf y_i^{(1)}\mid\dots\mid
-\mathbf y_i^{(k_{\max})}]\in\R^{k_{\max}d}$. Small $k$ captures local
-structure, large $k$ the community. The log-ratio is a PMI-like quantity
+The embedding $\mathbf y_i\in\R^{k_{\max}d}$ is the concatenation of
+$\mathbf y_i^{(1)},\dots,\mathbf y_i^{(k_{\max})}$. Small $k$ captures
+local structure, larger $k$ (before the walk has mixed) the community. The log-ratio is a PMI-like quantity
 (``is $i$ unexpectedly likely to reach $j$?''), clipped like the
 positive PMI: raw probabilities favour popular destinations. Example at
 $k=2$: $(\mathbf P^2)_{14}=(\mathbf P^2)_{13}=\frac16$, but column $4$
@@ -294,7 +302,8 @@ at cost $O(K)$ per pair (typically $K\in\{5,10,20\}$): the first term
 attracts true pairs, the second repels noise pairs. A common noise
 distribution, from word2vec, is $P_n(v)\propto d_v^{3/4}$. The other
 remedy, used by the original DeepWalk, is the hierarchical softmax:
-$O(\log n)$ binary decisions along a tree whose leaves are the nodes.
+binary decisions along a tree whose leaves are the nodes, $O(\log n)$ of
+them if the tree is balanced.
 In practice each node has two vectors, one as a target and one as a
 context. Example: the walk $(3,1,2,4,6)$ with $c=2$ gives for the target
 $2$ the pairs $(2,3),(2,1),(2,4),(2,6)$.
@@ -325,22 +334,27 @@ context $j$) is $\mathbf y_i^\top\mathbf c_j$), and assume that
   \item the walks are infinitely long, so that the training pairs have
         their limiting frequencies;
   \item the dimension is large enough for the scores
-        $\mathbf y_i^\top\mathbf c_j$ to take any prescribed values.
+        $\mathbf y_i^\top\mathbf c_j$ to take any prescribed values
+        ($d\ge n$ is enough).
 \end{tight}
-Then the expected negative-sampling objective is maximized when
+Then the expected negative-sampling objective is maximized exactly when
 $\mathbf Y\mathbf C^\top=\mathbf M$, where, with the logarithm taken
 entrywise,
 \[
   \mathbf M=\log\Bigl(\frac{\mathrm{vol}(G)}c\sum_{r=1}^c
   \mathbf P^r\mathbf D^{-1}\Bigr)-\log K .
 \]
-For nodes at distance greater than $c$ the entry inside the logarithm is
-$0$ and $M_{ij}=-\infty$: that score is not attained, only driven
+If no walk of $1$ to $c$ steps leads from $i$ to $j$ (distance greater
+than $c$, or $i=j$ when $c=1$), the entry inside the logarithm is $0$ and
+$M_{ij}=-\infty$: the maximum is not attained, and that score is driven
 towards $-\infty$.
 \esswords{DeepWalk factorizes the pointwise mutual information of
 (target, context) pairs, shifted by $\log K$: a matrix much like the one
 GraRep builds explicitly. The window $c$ sets the range; $K$ only shifts
-all entries. With the noise $P_n(j)=d_j^{3/4}/Z$,
+all entries. $\mathbf M$ is symmetric but in general not positive
+semi-definite, so the two factors differ. With a small $d$ the training
+is not a truncated SVD of $\mathbf M$: another loss, weighted by the
+frequency of the pairs. With the noise $P_n(j)=d_j^{3/4}/Z$,
 $Z=\sum_ud_u^{3/4}$, the optimum becomes
 $\log\bigl(\frac Zc\sum_{r=1}^c\mathbf P^r\mathbf D^{-3/4}\bigr)_{ij}
 -\log K$, no longer a shifted PMI.}
@@ -360,7 +374,7 @@ $d_i(\mathbf P^r)_{ij}=d_j(\mathbf P^r)_{ji}$. Hence
 $P(i,j)=\frac1c\sum_{r=1}^c\pi_i(\mathbf P^r)_{ij}$, with marginals
 $\pi_i$, $\pi_j$ and $P_d(j\mid i)=\frac1c\sum_r(\mathbf P^r)_{ij}$.
 \emph{(3)} With free scores, negative sampling is optimal at the score
-$\log\frac{P_d(j\mid i)}{K\,P_n(j)}$ (book,
+$\log\frac{P_d(j\mid i)}{K\,P_n(j)}$ ($-\infty$ when $P_d(j\mid i)=0$) (book,
 Proposition~\bk{nce-negative-sampling:prop:ns}); insert
 $P_n(j)=d_j/\mathrm{vol}(G)$, and note that right multiplication by
 $\mathbf D^{-1}$ divides column $j$ by $d_j$.
@@ -409,10 +423,12 @@ $x\in\mathcal N(v)$ is drawn with probability proportional to
 \]
 that is $P(v\to x\mid u\to v)=\alpha_{pq}(u,x)/\sum_{x'\in\mathcal N(v)}
 \alpha_{pq}(u,x')$. The walks then feed skip-gram as in DeepWalk, which
-is the case $p=q=1$. Low $p$ encourages returning (very local); high $p$
-keeps the walk moving. Low $q$ sends it to new areas (DFS-like:
-homophily, communities); high $q$ keeps it near its start (BFS-like:
-structural roles such as hubs and bridges).
+is the case $p=q=1$. In general the next node depends on the last two:
+the nodes of the walk do not form a Markov chain, its oriented edges do.
+Low $p$ encourages returning (very local), high $p$ discourages it. Low
+$q$ moves away from $u$ (DFS-like; the authors use it for communities);
+high $q$ stays near $u$ (BFS-like; the authors use it for structural
+roles such as hubs and bridges).
 \end{essdef}
 
 \begin{essex}[2]{node2vec across the bridge}%
@@ -439,10 +455,12 @@ $E\subseteq V\times\mathcal R\times V$, the \emph{triples} or
 adjacency tensor $\mathcal A\in\{0,1\}^{n\times\abs{\mathcal R}\times n}$.
 A \emph{knowledge graph} is one whose nodes are real-world entities,
 for instance (Einstein, \textsc{BornIn}, Germany). Knowledge graphs are
-incomplete; \emph{completion} (link prediction) learns a scoring
+incomplete: a missing triple is unknown, not false (open-world
+assumption). \emph{Completion} (link prediction) learns a scoring
 function $f:V\times\mathcal R\times V\to\R$, higher for the triples more
 likely to be true. In the encoder--decoder view the encoder is a lookup,
-$v\mapsto\mathbf z_v\in\R^d$ (row $v$ of $\mathbf Z\in\R^{n\times d}$),
+$v\mapsto\mathbf z_v\in\R^d$ (coordinates in row $v$ of
+$\mathbf Z\in\R^{n\times d}$),
 each relation has its own parameters, and the decoder gives
 $f(h,\tau,t)=\mathrm{dec}(\mathbf z_h,\tau,\mathbf z_t)$. The plain
 inner product $\mathbf z_h^\top\mathbf z_t$ will not do: it ignores the
@@ -467,7 +485,10 @@ distribution $P_n$ on $V$:
           -\frac1K\sum_{k=1}^K\log\sigma\bigl(-f(h,\tau,t'_k)\bigr)
           \Bigr],
         \]
-        that is $(2K+1)\abs E$ decoder evaluations per epoch;
+        that is $(2K+1)\abs E$ decoder evaluations per epoch; for a
+        decoder with scores $\le0$ (TransE, RotatE) $f$ is replaced by
+        $\gamma+f$ with a constant $\gamma>0$, since
+        $\sigma(f)\le\frac12$;
   \item \emph{max-margin (hinge) loss}, with a margin $\Delta>0$ and a
         set $\mathcal N_{h,\tau,t}$ of negative samples for each true
         triple:
@@ -479,11 +500,14 @@ distribution $P_n$ on $V$:
         zero when the true triple beats every negative by at least
         $\Delta$.
 \end{tight}
-Cross-entropy works with probabilities and has smoother gradients; the
-margin loss works with raw scores and cares about ranking only.
-Evaluation ranks the true triple among candidates: mean
-rank, mean reciprocal rank, Hits@$k$, always in the \emph{filtered}
-setting (other true triples removed from the candidates).
+A sampled negative can be a true triple: remove it if it is in $E$; an
+unrecorded fact cannot be recognized.
+
+Evaluation: the \emph{rank} of a test triple is $1$ plus the number of
+corrupted triples with a larger score, in the \emph{filtered} setting
+after removing the other known true triples. Metrics: mean rank, mean
+reciprocal rank, Hits@$k$ (fraction of the ranks $\le k$). Ranks
+$1,2,10$: $4.33$, $0.53$, Hits@$3$ $=2/3$.
 \end{essdef}
 
 \begin{essdef}[3]{Relation patterns}{shallow-embeddings:def:patterns}
@@ -500,12 +524,19 @@ Let $E$ be a set of triples.
         $(h,\tau_3,t)\in E$.
 \end{tight}
 A decoder \emph{can represent} a pattern if its relation parameters can
-be chosen so that the pattern holds whatever the entity embeddings. For
-a bilinear decoder one compares scores (symmetry:
-$f(h,\tau,t)=f(t,\tau,h)$ for all entities). For a distance-based
-decoder (TransE, RotatE), whose scores are $\le0$, a triple \emph{fits}
-when its score is $0$, and the definitions are read with ``fits'' in
-place of ``$\in E$''.
+be chosen so that the pattern holds whatever the entity embeddings. For a
+distance-based decoder (TransE, TransH, RotatE), whose scores are
+$\le0$, a triple \emph{fits} when its score is $0$; the definitions are
+read with ``fits'' in place of ``$\in E$'', and two entities with
+different embeddings must be able to fit.
+
+For a bilinear decoder one compares scores for all entities: symmetry
+$f(t,\tau,h)=f(h,\tau,t)$, antisymmetry $f(t,\tau,h)=-f(h,\tau,t)$,
+inversion $f(t,\tau_2,h)=f(h,\tau_1,t)$ for a $\tau_1$ that is not
+symmetric. Composition is about the maps: the score is an inner product
+of $\mathbf z_t$ with a vector that depends on $(h,\tau)$ only
+($\mathbf R_\tau^\top\mathbf z_h$ for RESCAL), and the map of $\tau_3$
+must be the composite of those of $\tau_1$ and $\tau_2$.
 \end{essdef}
 
 \begin{essdef}[2]{Bilinear decoders: RESCAL and DistMult}%
@@ -588,7 +619,8 @@ translation $\mathbf r_\tau$ in the hyperplane
   -(\mathbf z_t-(\mathbf w_\tau^\top\mathbf z_t)\mathbf w_\tau)\bigr\|.
 \]
 Two tails that differ by a multiple of $\mathbf w_\tau$ get the same
-score, so one head can have several distinct tails that all fit.
+score, so one head can have several tails with distinct embeddings that
+all fit.
 \emph{TransR} maps the entities to a relation space of dimension $d_r$
 by a matrix $\mathbf M_\tau\in\R^{d_r\times d}$:
 $f_{\text{TransR}}(h,\tau,t)=-\norm{\mathbf M_\tau\mathbf z_h
@@ -662,22 +694,23 @@ and~\bk{shallow-embeddings:fig:rotate}).}
 
 \begin{essthm}[2]{ComplEx: asymmetry from the conjugate}%
 {shallow-embeddings:tab:kg_comparison}
-Entities and relations are embedded in $\C^d$ and
+Entities and relations are embedded in $\C^d$; $i$ is the imaginary
+unit, $k$ numbers the coordinates, and
 \[
   f_{\text{ComplEx}}(h,\tau,t)
-  =\operatorname{Re}\Bigl(\sum_{i=1}^dz_{h,i}\,r_{\tau,i}\,
-  \bar z_{t,i}\Bigr),
+  =\operatorname{Re}\Bigl(\sum_{k=1}^dz_{h,k}\,r_{\tau,k}\,
+  \bar z_{t,k}\Bigr),
 \]
 with $\bar z$ the complex conjugate. Then, for all embeddings,
 \[
   f_{\text{ComplEx}}(h,\tau,t)-f_{\text{ComplEx}}(t,\tau,h)
-  =-2\sum_{i=1}^d\operatorname{Im}(r_{\tau,i})\,
-  \operatorname{Im}\bigl(z_{h,i}\bar z_{t,i}\bigr).
+  =-2\sum_{k=1}^d\operatorname{Im}(r_{\tau,k})\,
+  \operatorname{Im}\bigl(z_{h,k}\bar z_{t,k}\bigr).
 \]
 The difference is generally non-zero (asymmetric relations, with $O(d)$
-parameters per relation); it vanishes for every pair when
-$\mathbf r_\tau$ is real (symmetric relation). DistMult is the case of
-real embeddings, and a purely imaginary $\mathbf r_\tau$ gives
+parameters per relation); it vanishes for all $\mathbf z_h,\mathbf z_t$
+exactly when $\mathbf r_\tau$ is real (symmetric relation). DistMult is
+the case of real embeddings, and a purely imaginary $\mathbf r_\tau$ gives
 $f(h,\tau,t)=-f(t,\tau,h)$ (\exr{shallow-embeddings:exr:4}). Proof idea:
 $z_t\bar z_h=\overline{z_h\bar z_t}$, so $z_h\bar z_t-z_t\bar z_h
 =2i\operatorname{Im}(z_h\bar z_t)$, and
@@ -691,38 +724,38 @@ $-2\operatorname{Im}(r_\tau)\operatorname{Im}(z_h\bar z_t)
 \begin{essthm}[3]{RotatE and the four patterns}%
 {shallow-embeddings:prop:rotate-patterns}
 In RotatE, $\mathbf z_h,\mathbf z_t\in\C^d$, each relation coordinate
-has modulus one, $r_{\tau,i}=e^{i\theta_{\tau,i}}$, and
+has modulus one, $r_{\tau,k}=e^{i\theta_{\tau,k}}$, and
 \[
   f_{\text{RotatE}}(h,\tau,t)
   =-\norm{\mathbf z_h\odot\mathbf r_\tau-\mathbf z_t}:
 \]
-each coordinate of the head is rotated by the angle $\theta_{\tau,i}$. A
+each coordinate of the head is rotated by the angle $\theta_{\tau,k}$. A
 triple \emph{fits} when $\mathbf z_h\odot\mathbf r_\tau=\mathbf z_t$
 (score $0$).
 \begin{tight}
-  \item \emph{Symmetry.} If $\theta_{\tau,i}\in\{0,\pi\}$ for every $i$
-        ($r_{\tau,i}=\pm1$), then $(t,\tau,h)$ fits whenever
+  \item \emph{Symmetry.} If $\theta_{\tau,k}\in\{0,\pi\}$ for every $k$
+        ($r_{\tau,k}=\pm1$), then $(t,\tau,h)$ fits whenever
         $(h,\tau,t)$ fits.
   \item \emph{Antisymmetry.} If $(h,\tau,t)$ fits and some coordinate
-        $i$ has $z_{h,i}\neq0$ and $\theta_{\tau,i}\notin\{0,\pi\}$
+        $k$ has $z_{h,k}\neq0$ and $\theta_{\tau,k}\notin\{0,\pi\}$
         modulo $2\pi$, then $(t,\tau,h)$ does not fit.
-  \item \emph{Inversion.} If $\theta_{\tau_2,i}=-\theta_{\tau_1,i}$ for
-        every $i$, then $(h,\tau_1,t)$ fits exactly when $(t,\tau_2,h)$
+  \item \emph{Inversion.} If $\theta_{\tau_2,k}=-\theta_{\tau_1,k}$ for
+        every $k$, then $(h,\tau_1,t)$ fits exactly when $(t,\tau_2,h)$
         fits.
-  \item \emph{Composition.} If $\theta_{\tau_3,i}=\theta_{\tau_1,i}
-        +\theta_{\tau_2,i}$ for every $i$, then $(h,\tau_3,t)$ fits
+  \item \emph{Composition.} If $\theta_{\tau_3,k}=\theta_{\tau_1,k}
+        +\theta_{\tau_2,k}$ for every $k$, then $(h,\tau_3,t)$ fits
         whenever $(h,\tau_1,u)$ and $(u,\tau_2,t)$ fit.
 \end{tight}
 \esswords{rotations of the plane compose by adding angles, are undone by
 the opposite angle, and are their own inverse exactly for the angles $0$
-and $\pi$. In the antisymmetry item $z_{h,i}\ne0$ cannot be dropped: a
+and $\pi$. In the antisymmetry item $z_{h,k}\ne0$ cannot be dropped: a
 zero coordinate is unchanged by any rotation.}
 \end{essthm}
 
 \begin{essthm}[2]{Which decoder represents which pattern}%
 {shallow-embeddings:tab:kg_comparison}
-After Hamilton (2020, Table~4.2), who adapts it from Sun et al.\ (2019);
-\checkmark: the decoder can represent the pattern, $\times$: it cannot.
+\checkmark: the decoder can represent the pattern, in the sense of the box
+``Relation patterns'', $\times$: it cannot.
 \begin{center}\small
 \begin{tabular}{@{}lccccc@{}}
 \toprule
@@ -731,42 +764,51 @@ Model & Params/rel. & Symm. & Antisymm. & Inverse & Compos.\\
 RESCAL, $\mathbf z_h^\top\mathbf R_\tau\mathbf z_t$ & $O(d^2)$
   & \checkmark & \checkmark & \checkmark & \checkmark\\
 DistMult, $\sum_iz_{h,i}r_{\tau,i}z_{t,i}$ & $O(d)$
-  & \checkmark & $\times$ & $\times$ & $\times$\\
+  & \checkmark & $\times$ & $\times$ & \checkmark\\
 TransE, $-\norm{\mathbf z_h+\mathbf r_\tau-\mathbf z_t}$ & $O(d)$
   & $\times$ & \checkmark & \checkmark & \checkmark\\
 TransH, projection then translation & $O(d)$
-  & \checkmark & \checkmark & $\times$ & $\times$\\
-ComplEx, $\operatorname{Re}\sum_iz_{h,i}r_{\tau,i}\bar z_{t,i}$ & $O(d)$
-  & \checkmark & \checkmark & \checkmark & $\times$\\
+  & \checkmark & \checkmark & \checkmark & \checkmark\\
+ComplEx, $\operatorname{Re}\sum_kz_{h,k}r_{\tau,k}\bar z_{t,k}$ & $O(d)$
+  & \checkmark & \checkmark & \checkmark & \checkmark\\
 RotatE, $-\norm{\mathbf z_h\odot\mathbf r_\tau-\mathbf z_t}$ & $O(d)$
   & \checkmark & \checkmark & \checkmark & \checkmark\\
 \bottomrule
 \end{tabular}
 \end{center}
-Proved in the book: the RotatE row; the symmetry of DistMult and its
-impossible antisymmetry; for ComplEx, symmetry (real
-$\mathbf r_\tau$), antisymmetry (purely imaginary $\mathbf r_\tau$)
-and inversion ($\mathbf r_{\tau_2}=\bar{\mathbf r}_{\tau_1}$); the
-composition and inversion ($\mathbf r_{\tau_2}=-\mathbf r_{\tau_1}$) of
-TransE, and its failure on symmetry
-(\exr{shallow-embeddings:exr:3}); for RESCAL, inversion
-($\mathbf R_{\tau_2}=\mathbf R_{\tau_1}^\top$), symmetry (symmetric
-$\mathbf R_\tau$), antisymmetry (skew-symmetric $\mathbf R_\tau$, so
-that a triple and its reverse cannot both have a positive score) and
-composition ($\mathbf R_3=\mathbf R_1\mathbf R_2$,
-\exr{shallow-embeddings:exr:5}). The TransH row and the crosses for
-inversion and composition of DistMult and ComplEx are quoted, not
-proved in the book.
+All entries are proved in the book. Symmetry: $\mathbf R_\tau$ symmetric,
+$\mathbf r_\tau$ real (ComplEx), $\mathbf r_\tau=0$ (TransH: two entities
+that differ by a multiple of $\mathbf w$ fit); TransE fits only equal
+embeddings (\exr{shallow-embeddings:exr:3}). Antisymmetry:
+$\mathbf R_\tau$ skew-symmetric, $\mathbf r_\tau$ purely imaginary
+(ComplEx), $\mathbf r_\tau\ne0$ (TransE, TransH). Inversion:
+$\mathbf R_{\tau_1}^\top$, $\bar{\mathbf r}_{\tau_1}$ (ComplEx),
+$-\mathbf r_{\tau_1}$ (TransE; TransH with the same hyperplane).
+Composition: $\mathbf R_{\tau_1}\mathbf R_{\tau_2}$
+(\exr{shallow-embeddings:exr:5}),
+$\mathbf r_{\tau_1}\odot\mathbf r_{\tau_2}$ (DistMult, ComplEx),
+$\mathbf r_{\tau_1}+\mathbf r_{\tau_2}$ (TransE, TransH). DistMult has
+only symmetric relations, hence its two crosses.
+
+The published tables (Hamilton, 2020, Table~4.2, after Sun et al., 2019)
+have four more crosses: the composition of DistMult and ComplEx, the
+inversion and the composition of TransH. Indeed, for the bilinear decoders
+two positive scores $f(h,\tau_1,u)$ and $f(u,\tau_2,t)$ do not make
+$f(h,\tau_3,t)$ positive, and TransH needs one hyperplane for the
+relations involved. In TransE, DistMult, ComplEx and RotatE the composite does
+not depend on the order of the two relations; in RESCAL it does.
 \end{essthm}
 
 \begin{essmethod}[2]{choose a decoder}
 \begin{steps}
-  \item Few relations and lots of data: RESCAL (most expressive).
+  \item Few relations and lots of data: RESCAL (the general bilinear
+        form).
   \item Mostly symmetric relations: DistMult (simplest).
   \item Strong compositional patterns: TransE or RotatE.
   \item Mixed symmetric and asymmetric relations: ComplEx or RotatE.
-  \item No prior knowledge: RotatE is often a good default, with $O(d)$
-        parameters per relation and all four patterns.
+  \item No prior knowledge: RotatE is a reasonable first choice, with
+        $O(d)$ parameters per relation and all four patterns. Like
+        TransE, it fits exactly only one tail embedding per head.
 \end{steps}
 \end{essmethod}
 
@@ -787,7 +829,8 @@ $(0.5,0.5)$, $(0.16,0.21)$, $(0.6,0.4)$, $(0.36,0.16)$.
 Weisfeiler--Lehman hashing (the pattern of depth $0$ of a node is its
 label; its pattern of depth $k$ is a hash of its own pattern of depth
 $k-1$ and of the multiset of those of its neighbours); Doc2Vec then
-learns one vector per document.
+learns one vector per document. Two different graphs can have the same
+document: a cycle of six nodes and two disjoint triangles (no labels).
 \end{essdef}
 
 \begin{esspitfall}
@@ -804,6 +847,9 @@ learns one vector per document.
         $\mathbf S$: $\mathbf Y\mathbf Y^\top$ has no negative
         eigenvalue, and the Katz matrix has some on every graph with an
         edge (\exr{shallow-embeddings:exr:1}).
+  \item Expecting node2vec to bring together two distant nodes with the
+        same role: nodes farther apart than $2c$ steps share no context,
+        whatever $p$ and $q$.
   \item Factorizing $\mathbf P^k$ itself in GraRep: raw transition
         probabilities favour popular nodes; the clipped log-ratio is
         what is factorized. Also $\tilde{\mathbf P}^{(k)}$ is not a
@@ -811,7 +857,7 @@ learns one vector per document.
   \item Quoting the DeepWalk matrix $\mathbf M$ for the $3/4$ noise
         distribution: the theorem assumes degree-proportional negatives.
   \item Confusing the two ``structural equivalences'': node2vec's
-        structural roles are a looser notion than exchange by an
+        structural roles are a looser notion than equivalence by an
         automorphism.
   \item Expecting TransE to model one-to-many, many-to-one or symmetric
         relations: $\mathbf z_{\text{USA}}+\mathbf r\approx\mathbf z_t$
