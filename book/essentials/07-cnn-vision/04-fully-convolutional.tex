@@ -1,6 +1,6 @@
 % Essentials of the chapter "Fully Convolutional Networks and Upsampling"
 \esschapter{ch:fully-convolutional}{Fully Convolutional Networks and
-Upsampling}{Only fully connected layers fix the input size: a network
+Upsampling}{In a CNN, the fully connected layers fix the input size: a network
 of convolutions, with $1\times1$ convolutions and global pooling in
 place of the classifier, accepts inputs of any size. Dilations enlarge
 the receptive field exponentially without losing resolution. The
@@ -40,8 +40,9 @@ become $1\times1$ convolutions. VGG's first fully connected layer, on a
 $512\times7\times7$ map, is a $7\times7$ convolution with $4096$ output
 channels: it produces a $1\times1$ map on a $224\times224$ input and a
 larger map on a larger input. The converted network evaluates the
-classifier at all positions of a sliding window in one pass, sharing
-the computation of overlapping windows.
+classifier on windows placed $32$ pixels apart (the product of the
+strides) in one pass, sharing the computation of overlapping windows;
+only the zero padding at the borders of the windows is not reproduced.
 \end{essthm}
 
 \esssection{Large receptive fields without downsampling: dilation}
@@ -133,8 +134,8 @@ $w=(w_0,w_1,w_2)$, stride $2$ and no padding, from $\R^5$ to $\R^2$:
 \]
 \esswords{it is the transpose, values included, not the inverse:
 $C^\top C\ne I$ in general. It is exactly the backward pass of the
-convolution with respect to its input, and frameworks implement both
-with the same routine.}
+convolution with respect to its input, and frameworks use the same kind
+of routine for both.}
 \end{essdef}
 
 \begin{essthm}[3]{Three views and the output size}%
@@ -149,13 +150,13 @@ padding $p$ on an input of size $n$:
         a window into one value, its transpose \emph{scatters} one
         value into a window.
   \item \emph{Zero insertion}: insert $s-1$ zeros between neighbouring
-        input values, pad with $k-1-p$ zeros on each side, and apply an
+        input values, pad with $k-1-p$ zeros on each side ($p\le k-1$), and apply an
         ordinary stride-$1$ cross-correlation with the kernel rotated
         by $180^\circ$ (hence \emph{fractionally strided convolution}).
   \item \emph{Output size}:
         $n_{\mathrm{out}}=(n-1)s-2p+k$ (plus \texttt{output\_padding}),
-        the inverse of the convolution's size formula; since the
-        convolution rounds down, several input sizes map to the same
+        which inverts the convolution's size formula; since the
+        convolution rounds down, $s$ input sizes map to the same
         output size and \texttt{output\_padding} selects one.
 \end{tight}
 \end{essthm}
@@ -212,7 +213,8 @@ output alternates between $1$, $2$ and $4$ contributions per pixel: a
 checkerboard pattern that training has to cancel and often does not.
 Kernel sizes divisible by the stride ($k=s=2$, or $k=4$, $s=2$, where
 every interior output receives $2$ contributions per dimension) avoid
-the uneven overlap; the alternative is \emph{resize-convolution},
+the uneven overlap (unequal weights can still create the pattern); the
+alternative is \emph{resize-convolution},
 nearest or bilinear upsampling followed by an ordinary convolution.
 \end{essthm}
 
@@ -228,8 +230,8 @@ $-\sum_{i,j}\log\softmax(Z[:,i,j])_{y_{ij}}$, with $y_{ij}$ the class
 of pixel $(i,j)$. \emph{FCN} convolutionalizes a classifier, upsamples
 its coarse score map (stride $32$) with transposed convolutions, and
 adds the score maps predicted from earlier, finer layers (strides $16$
-and $8$): \emph{skip connections} that recover the detail lost by
-pooling. \emph{U-Net} makes the idea symmetric: a contracting encoder,
+and $8$): \emph{skip connections} that recover part of the detail lost
+by pooling. \emph{U-Net} makes the idea symmetric: a contracting encoder,
 an expanding decoder with transposed convolutions, and at each
 resolution the encoder's feature map \emph{concatenated} to the
 decoder's. Encoder features say \emph{where}, decoder features say
@@ -288,14 +290,16 @@ maps match the encoder maps they are concatenated with.}
         $w=(1,2,3)$ and stride $2$, $C^\top C\ne I$ and $C$ has a
         $3$-dimensional null space: the information lost by $C$ cannot
         be recovered (\exr{fully-convolutional:exr:3}).
-  \item A stack of \emph{equal} dilations samples only a sparse grid of
-        the input (``gridding''); use increasing dilations or mix in
-        undilated layers.
+  \item A stack of \emph{equal} dilations $d\ge2$ samples only a sparse
+        grid of the input (``gridding''), and so do the dilations
+        $2,4,8$ (all offsets are even); $1,2,4,\dots$ reach every pixel
+        of the receptive field.
   \item A network is size-agnostic only if its heads read a fixed
         number of features (gathered at chosen positions or pooled
-        globally). On lawns wider than the receptive field ($75$
-        cells), a cell's features no longer see the whole lawn; only
-        the pooled features still do.
+        globally). The receptive field of $75$ cells extends $37$ cells
+        on each side: on lawns wider than $38$ cells, a cell near one
+        border does not see the opposite one; only the pooled features
+        still depend on all the cells.
   \item A U-Net with $P$ poolings constrains the input height and
         width to multiples of $2^P$.
 \end{tight}

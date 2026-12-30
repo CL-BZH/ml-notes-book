@@ -4,14 +4,15 @@
 
 \begin{chapterintro}
 A convolutional layer does not care about the size of its input: the same kernels slide over
-a small or a large image. Only fully connected layers fix the input size. A network made of
-convolutions alone, a \emph{fully convolutional network}, accepts inputs of any size and can
+a small or a large image. Of the layers seen so far, only the fully connected ones fix the input size. A network made of
+convolutions (and poolings) alone, a \emph{fully convolutional network}, accepts inputs of any size and can
 produce outputs of matching size: a prediction per pixel, or per cell of a grid. This
 chapter shows how to build such networks, how to enlarge the receptive field without
 losing resolution, and how to upsample with transposed convolutions. You will learn
 \begin{itemize}[nosep]
   \item how global pooling and $1\times1$ convolutions make a classifier size-agnostic, in code;
-  \item dilated convolutions, whose receptive field grows exponentially with depth;
+  \item dilated convolutions, whose receptive field grows exponentially with depth when the
+        dilation doubles at each layer;
   \item a complete example: the actor--critic network of a lawnmower coverage agent, which
         runs on lawns of any size;
   \item the transposed convolution as the transpose of a convolution's matrix, as a scatter
@@ -68,10 +69,13 @@ the classifier applied to one receptive field ($10\times10$ pixels,
 
 \paragraph{Convolutionalization.} A trained classifier with fully connected layers can be
 converted. VGG's first fully connected layer acts on a $512\times7\times7$ map; it is exactly a $7\times7$
-convolution with $4096$ output channels and no padding, which produces $1\times1$ on a $224\times224$ input
-and a larger map on a larger input. The next fully connected layers become $1\times1$ convolutions.
-The converted network evaluates the classifier at all positions of a sliding window in
-one pass, sharing the computation of overlapping windows (Long, Shelhamer and Darrell,
+convolution with $4096$ output channels and no padding, which produces a $1\times1$ map on a $224\times224$ input
+and a larger map on a larger input (for instance $3\times3$ on $288\times288$, whose last feature map is $9\times9$). The next fully connected layers become $1\times1$ convolutions.
+On a larger image, the converted network evaluates the classifier on $224\times224$ windows placed $32$ pixels
+apart ($32$ is the product of the strides of its five poolings) in
+one pass, sharing the computation of overlapping windows. (The scores differ a little from
+those of the classifier applied to each window cut out separately, because the zero
+padding is then at the borders of the image and no longer at those of each window.) This is the construction of the FCN (Long, Shelhamer and Darrell,
 \emph{Fully Convolutional Networks for Semantic Segmentation}, CVPR, 2015).
 
 \section{Large receptive fields without downsampling: dilation}\label{fully-convolutional:sec:dilation}
@@ -88,13 +92,15 @@ field. With dilations $1, 2, 4,\dots,2^{L-1}$,
 the receptive field grows exponentially with depth, at full resolution and with a linear
 number of parameters (Yu and Koltun, \emph{Multi-Scale Context Aggregation by Dilated
 Convolutions}, ICLR, 2016). With padding $p = d$ the spatial size is unchanged. A stack of
-equal dilations only samples a sparse grid of the input (``gridding''); increasing dilations,
-or mixing in undilated layers, avoids it.
+equal dilations $d\geq2$ only samples a sparse grid of the input (``gridding''): every offset that it reaches is a
+multiple of $d$. The dilations $1,2,4,\dots$ avoid it: every integer between $-(2^L - 1)$ and $2^L - 1$ is a sum
+$\sum_{l<L}\epsilon_l2^l$ with $\epsilon_l\in\{-1,0,1\}$ (write its absolute value in base $2$), so every pixel of the receptive field
+is read. The dilations $2,4,8$ do not: all the offsets are even.
 
 \section{Case study: a coverage agent for lawns of any size}\label{fully-convolutional:sec:lawnmower}
 
 The \texttt{Lawnmower} project (\url{https://github.com/CL-BZH/lawnmower}) trains an
-actor--critic agent (trained by PPO) to steer a mower over a grid lawn until every cell is
+actor--critic agent (by imitation of a simple planner, then by PPO, a reinforcement-learning algorithm) to steer a mower over a grid lawn until every cell is
 mowed. Lawns differ in size and shape, and a policy trained on small lawns should run on
 large ones. The network is therefore fully convolutional. Its observation has $4$ channels
 on an $H\times W$ grid (cells the mower cannot reach, mowed cells, the mower's position, and the cell
@@ -171,9 +177,10 @@ Three ideas make it size-agnostic:
         and the maximum of the features over the lawn cells (masked pooling, ignoring
         obstacles), and the number of cells left: $3\times32 + 1 = 97$ numbers, whatever the lawn.
 \end{itemize}
-The same $144\,361$ parameters run on a $10\times12$ and on a $40\times40$ lawn. On lawns wider than $75$ cells, a
-cell's features no longer see the whole lawn, but the pooled features of the value head
-still do.
+The same $144\,361$ parameters run on a $10\times12$ and on a $40\times40$ lawn. The receptive field extends $37$ cells on
+each side of a cell. So on lawns wider or higher than $38$ cells, the features of a cell near one border do not
+see the opposite border, and beyond $75$ cells no cell sees the whole lawn; the pooled
+features of the value head still depend on all the cells.
 
 \section{Upsampling}\label{fully-convolutional:sec:upsampling}
 
@@ -192,13 +199,13 @@ and no padding, from $\R^5$ to $\R^2$:
 \begin{definition}[Transposed convolution]\label{fully-convolutional:def:transposed}
 The transposed convolution with kernel $w$, stride $s$ and padding $p$ is the linear map $C^\top$, where $C$ is
 the matrix of the convolution with the same kernel, stride and padding. It maps the output
-space of $C$ back to its input space.
+space of $C$ back to its input space. (If $C$ maps several input sizes to the same output size, the
+input size has to be chosen; see the output size below.)
 \end{definition}
 
-So it is the transpose of the convolution, \emph{values included}, not its inverse: $C^\top C\neq I$ in
+So the transposed convolution is the transpose of the matrix, \emph{values included}, not its inverse: $C^\top C\neq I$ in
 general. It is also exactly the backward pass of the convolution with respect to its input
-(\cref{convolutional-layers:prop:backward}): frameworks implement both with the same
-routine. With $w = (1,2,3)$ and $y = (1,-1)$, $C^\top y = (1, 2, 2, -2, -3)$, which \texttt{conv\_transpose1d} returns.
+(\cref{convolutional-layers:prop:backward}), and frameworks use the same kind of routine for both. With $w = (1,2,3)$ and $y = (1,-1)$, $C^\top y = (1, 2, 2, -2, -3)$, which \texttt{conv\_transpose1d} returns.
 
 \paragraph{Scatter view.} Reading $C^\top y$ column by column: each input value $y_i$ is multiplied by the
 whole kernel, and the result is added into the output at position $si$; overlapping
@@ -208,8 +215,9 @@ values are cropped from each end of the scattered result. Hence the output size
 \[
   n_{\mathrm{out}} = (n - 1)s - 2p + k\ (+\ \text{output\_padding}),
 \]
-the inverse of the convolution's size formula; since the convolution rounds down, several
-input sizes map to the same output size, and \texttt{output\_padding} selects one.
+which inverts the convolution's size formula: a convolution with the same $k$, $s$, $p$ maps the size
+$n_{\mathrm{out}}$ to $\lfloor(n - 1)s/s\rfloor + 1 = n$. Since the convolution rounds down, the $s$ sizes $n_{\mathrm{out}},\dots,n_{\mathrm{out}} + s - 1$ are all mapped to $n$,
+and \texttt{output\_padding} $\in\{0,\dots,s - 1\}$ selects one of them.
 
 \begin{example}[A $2\times2$ map upsampled to $3\times3$]\label{fully-convolutional:ex:transposed}
 Input $\begin{bmatrix}a&b\\c&d\end{bmatrix}$, kernel $W = (w_{uv})_{u,v=1}^3$, stride $2$, padding $1$
@@ -237,7 +245,7 @@ $\begin{bmatrix}10&24&15\\26&61&38\\25&58&35\end{bmatrix}$, as PyTorch computes.
 \end{example}
 
 \paragraph{Zero insertion.} Equivalently: insert $s - 1$ zeros between neighbouring input values,
-pad with $k - 1 - p$ zeros on each side, and apply an ordinary stride-$1$ cross-correlation with the
+pad with $k - 1 - p$ zeros on each side (for $p\leq k - 1$), and apply an ordinary stride-$1$ cross-correlation with the
 kernel rotated by $180^\circ$. The inserted zeros explain the name \emph{fractionally strided convolution}
 (Dumoulin and Visin, \emph{A Guide to Convolution Arithmetic for Deep Learning}, 2016).
 ``Deconvolution'', also used, is a misnomer: nothing is inverted.
@@ -247,7 +255,9 @@ output positions receive different numbers of contributions. With $k = 3$, $s = 
 input and a constant kernel, the interior output alternates between $1$, $2$ and $4$ contributions per
 pixel, a checkerboard pattern that training has to cancel and often does not (Odena,
 Dumoulin and Olah, \emph{Deconvolution and Checkerboard Artifacts}, Distill, 2016). Kernel
-sizes divisible by the stride ($k = s = 2$, as below) avoid the uneven overlap; the alternative is
+sizes divisible by the stride ($k = s = 2$, as below) avoid the uneven overlap, but the learned
+weights can still create such a pattern: with $k = 4$, $s = 2$ in one dimension, a constant input $1$ gives
+$w_0 + w_2$ at the interior positions of one parity and $w_1 + w_3$ at the others. The alternative is
 \emph{resize-convolution}: nearest or bilinear upsampling followed by an ordinary convolution.
 
 \section{Semantic segmentation}\label{fully-convolutional:sec:segmentation}
@@ -258,15 +268,16 @@ $-\sum_{i,j}\log\softmax(Z[:,i,j])_{y_{ij}}$ (\cref{ch:sigmoid-softmax}).
 
 \paragraph{FCN.} Long et al.\ (2015) convolutionalized a classifier, upsampled its coarse
 score map (stride $32$) with transposed convolutions, and added the score maps predicted from
-earlier, finer layers (strides $16$ and $8$): \emph{skip connections} that recover the detail lost by
+earlier, finer layers (strides $16$ and $8$): \emph{skip connections} that recover part of the detail lost by
 pooling.
 
 \paragraph{U-Net} (Ronneberger, Fischer and Brox, \emph{U-Net: Convolutional Networks for
 Biomedical Image Segmentation}, MICCAI, 2015) makes the idea symmetric: a contracting
 encoder, an expanding decoder with transposed convolutions, and at each resolution the
-encoder's feature map \emph{concatenated} to the decoder's (\cref{fully-convolutional:fig:unet}). Encoder
-features say \emph{where}, decoder features say \emph{what}. U-Nets are the standard for
-segmentation with little data, and the backbone of diffusion models.
+encoder's feature map \emph{concatenated} to the decoder's (\cref{fully-convolutional:fig:unet}; in the
+original, the convolutions have no padding, and the encoder's maps are cropped first). Roughly, encoder
+features say \emph{where}, decoder features say \emph{what}. U-Nets are widely used for
+segmentation with little data, and as the network of many diffusion models for images.
 
 \begin{figure}[ht]
 \centering
@@ -333,14 +344,14 @@ encoder maps they are concatenated with.
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
-  \item Only fully connected layers fix the input size. A $1\times1$ convolution and global pooling make a
+  \item In a CNN, the fully connected layers fix the input size. A $1\times1$ convolution and global pooling make a
         classifier size-agnostic; fully connected layers can be rewritten as convolutions.
   \item Dilations $1,2,\dots,2^{L-1}$ give a receptive field $2^{L+1} - 1$ at full resolution.
   \item A fully convolutional trunk plus heads that gather features at chosen positions or pool
         them globally works on grids of any size, as in the lawnmower agent.
   \item The transposed convolution is $C^\top$, the transpose of the convolution's matrix: a scatter of
         scaled kernels, or zero insertion plus a convolution with the rotated kernel; it is the
-        convolution's input gradient. Uneven overlaps cause checkerboards.
+        convolution's backward pass with respect to the input. Uneven overlaps cause checkerboards.
   \item FCN and U-Net combine coarse semantic features with fine encoder features through skip
         connections to predict a class per pixel.
 \end{itemize}
