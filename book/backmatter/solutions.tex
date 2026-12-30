@@ -2879,28 +2879,50 @@ observed word has the probability $1$.
 \section{\nameref*{ch:bigram-neural}}
 
 \solution{bigram-neural:exr:1}
-$\nabla_{W_2}\ell = h\bar z^\top$ is $D\times V = 2\times3$ like $W_2$; $\nabla_{b_2}\ell$ has $V = 3$ entries like $b_2$; $\nabla_{W_1}\ell = x\bar a^\top$ is $V\times D = 3\times2$ like $W_1$; $\nabla_{b_1}\ell$
-has $D = 2$ entries. Entry $(2, 3)$ of $\nabla_{W_2}\ell$ is $h_2\bar z_3 = 0.3799\times0.3871 = 0.1471$.
+Here $V = 3$ and $D = 2$, so $x, \bar z\in\R^3$ and $h, \bar a\in\R^2$.
+\begin{itemize}[nosep]
+  \item $\nabla_{W_2}\ell = h\bar z^\top$ is the product of a $2\times1$ and a $1\times3$ matrix: $2\times3$, like $W_2$.
+  \item $\nabla_{b_2}\ell = \bar z$ has $3$ entries, like $b_2$.
+  \item $\nabla_{W_1}\ell = x\bar a^\top$ is the product of a $3\times1$ and a $1\times2$ matrix: $3\times2$, like $W_1$.
+  \item $\nabla_{b_1}\ell = \bar a$ has $2$ entries, like $b_1$.
+\end{itemize}
+The entry $(2, 3)$ of $h\bar z^\top$ is $h_2\bar z_3 = 0.3799\times0.3871 = 0.1471$: the second hidden unit, the word ``mouse''.
 
 \solution{bigram-neural:exr:2}
-\texttt{dh} is already $\bar a = \bar h\odot(1 - h^2)$, so the code returns $x\,(\bar a\odot(1 - h^2))^\top$: the derivative of $\tanh$ applied twice. Its
-non-zero row has the entries $0.0101\times0.9610 = 0.0097$ and $0.0090\times0.8556 = 0.0077$ instead of $0.0101$ and $0.0090$. A small step against this
-vector still decreases the loss (its dot product with the gradient is positive, since the factors $1 - h^2$ are positive), which is why such
-bugs survive; a gradient check against automatic differentiation exposes them.
+In spite of its name, \texttt{dh} is already $\bar a = \bar h\odot(1 - h\odot h)$, because the first line contains the factor \texttt{(1 - h**2)}. The second line applies this factor once more. So the code returns
+\[
+  x\,\bigl(\bar a\odot(1 - h\odot h)\bigr)^\top\qquad\text{instead of}\qquad\nabla_{W_1}\ell = x\,\bar a^\top .
+\]
+In the example $1 - h\odot h = (0.9610,\ 0.8556)$ and $\bar a = (0.0101,\ 0.0090)$. The non-zero row, that of ``cat'', has the entries $0.0101\times0.9610 = 0.0097$ and $0.0090\times0.8556 = 0.0077$, instead of $0.0101$ and $0.0090$.
+
+Why is such a bug hard to notice? Write $g = \bar a$ and $\tilde g = \bar a\odot(1 - h\odot h)$ for the right and the wrong row. Their dot product is
+$\sum_m\bar a_m^2(1 - h_m^2)$, which is positive when $\bar a\neq0$, since $\abs{h_m} < 1$. Therefore a small step in the direction $-\tilde g$ still decreases the loss, and the training seems to work. A comparison with automatic differentiation shows the error at once.
 
 \solution{bigram-neural:exr:3}
-The rank of a product is at most that of each factor, and $H$ has $D$ columns, so $\rank(HW_2)\leq D$; $\mathbf 1b_2^\top$ has rank at most $1$, and the
-rank of a sum is at most the sum of the ranks. With $D = 1$ and no biases, $Z = hw^\top$ with $h\in(-1, 1)^V$, $w\in\R^V$: the
-logits of the row of word $i$ are the entries of $h_iw$. A uniform row for word $3$ needs $h_3w$ constant, so $h_3 = 0$ (a constant $w$ would make every row
-uniform). Word $1$ followed by $2$ needs $h_1w$ maximal at coordinate $2$, word $2$ followed by $1$ needs $h_2w$ maximal at
-coordinate $1$: take $h_1 > 0$, $h_2 < 0$, and $w$ with $w_2$ largest and $w_1$ smallest. Probabilities exactly $1$ are not reachable, but
-scaling $w$ up makes $p(2\mid1)$ and $p(1\mid2)$ as close to $1$ as desired: the table is a limit of representable
-ones.
+\emph{The rank.} The rank of a product is at most that of each factor, and $H$ has $D$ columns, so $\rank(HW_2)\leq D$. The matrix $\mathbf 1b_2^\top$ has rank at most $1$. The
+rank of a sum is at most the sum of the ranks; hence $\rank(HW_2 + \mathbf 1b_2^\top)\leq D + 1$.
+
+\smallskip
+\emph{The model with $D = 1$.} Without biases, $Z = hw^\top$, where $h = (h_1, h_2, h_3)$ contains the values of the hidden unit for the three words, all in $(-1, 1)$, and $w\in\R^3$. The
+logits after the word $i$ are the coordinates of $h_iw$.
+\begin{itemize}[nosep]
+  \item The word $3$ is followed by each word with the probability $\frac13$: the three coordinates of $h_3w$ are equal. If the coordinates of $w$ were equal, every row of the table would be uniform; so they are not, and $h_3 = 0$.
+  \item After the word $1$, the word $2$ must be the most probable: the largest coordinate of $h_1w$ is the second one. After the word $2$, the largest coordinate of $h_2w$ must be the first one. Take $h_1 > 0 > h_2$ and $w_1 < w_3 < w_2$: multiplication by $h_2 < 0$ reverses the order.
+\end{itemize}
+For example, $h = (0.9, -0.9, 0)$ and $w = (-\alpha, \alpha, 0)$ with $\alpha > 0$ give the logits $(-0.9\alpha, 0.9\alpha, 0)$ after the word $1$, so
+\[
+  p(2\mid1) = \frac{e^{0.9\alpha}}{e^{-0.9\alpha} + e^{0.9\alpha} + 1} = \frac1{e^{-1.8\alpha} + 1 + e^{-0.9\alpha}} ,
+\]
+and $p(1\mid2)$ has the same value, by the exchange of the first two coordinates. This number is $0.933$ for $\alpha = 3$ (\cref{bigram-neural:ex:line}) and tends to $1$ as $\alpha\to\infty$.
+
+\smallskip
+\emph{Conclusion.} The model does not represent the table exactly, because a softmax never gives the probabilities $1$ and $0$. But it approaches the table as closely as desired.
 
 \solution{bigram-neural:exr:4}
-$2VD + D + V = 30\,000\,000 + 300 + 50\,000 = 30\,050\,300$ parameters. The lookup copies $300$ numbers (no multiplication),
-then $300$ evaluations of $\tanh$; the output layer costs $DV = 15\,000\,000$ multiply-adds, plus $50\,000$ exponentials for the
-softmax.
+\emph{Parameters.} The matrices $W_1$ and $W_2$ have $VD = 50\,000\times300 = 15\,000\,000$ entries each, $b_1$ has $300$ and $b_2$ has $50\,000$. The total is $30\,000\,000 + 300 + 50\,000 = 30\,050\,300$.
+
+\smallskip
+\emph{Operations.} The lookup copies $300$ numbers, without any multiplication. The addition of $b_1$ costs $300$ additions, and $\tanh$ is evaluated $300$ times. The output layer computes $50\,000$ dot products of vectors of $\R^{300}$, that is $DV = 15\,000\,000$ multiply-adds; the softmax needs $50\,000$ exponentials in addition. Nearly all the cost of an example is in the output layer.
 
 \section{\nameref*{ch:word-embeddings}}
 
