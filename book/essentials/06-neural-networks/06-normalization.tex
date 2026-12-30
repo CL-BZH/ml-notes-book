@@ -4,7 +4,7 @@ standardizes each unit over the mini-batch and then applies a learned
 scale and shift; at test time it uses running statistics and is an
 affine map that folds into the preceding layer. Up to a factor, the
 Jacobian of the standardization is a projection: the gradient ignores shifts and rescalings of the batch.
-The weights feeding a normalized unit are scale invariant, which gives
+The weights $w$ that feed a normalized unit are scale invariant, which gives
 an effective learning rate $\eta/\norm w^2$. Layer, instance, group and
 RMS normalization use the statistics of a single example.}
 
@@ -22,35 +22,44 @@ two learned parameters $\gamma,\beta$ (one pair per unit),
   {\sqrt{\sigma_{\mathcal B}^2+\epsilon}},\qquad
   y_i=\gamma\hat z_i+\beta.
 \]
-The output $y_i$ is then passed to the activation. For a layer of $n$
-units this is done for each coordinate; for a convolutional layer the
+The output $y_i$ is then passed to the activation.
+
+For a layer of $n$
+units this is done for each unit; for a convolutional layer the
 statistics are taken over the batch and all spatial positions of each
-channel. A bias in the preceding layer is useless (the mean subtraction
-removes it); $\beta$ plays its role.
-\esswords{$\gamma$ and $\beta$ restore the capacity to represent any
-mean and scale ($\gamma=\sqrt{\sigma_{\mathcal B}^2+\epsilon}$,
-$\beta=\mu_{\mathcal B}$ reproduce the input of the batch), so
-normalization does not reduce what the network can represent: it
-changes the parametrization, hence the optimization.}
+channel. A bias in the preceding layer is useless, since the subtraction of the mean
+removes it; $\beta$ plays its role.
 \end{essdef}
 
+\begin{essthm}[2]{Why a learned scale and shift}{normalization:sec:bn}
+Batch normalization replaces the pre-activations $z_i$ of a unit by $\hat z_i=(z_i-\mu_{\mathcal B})/\sqrt{\sigma_{\mathcal B}^2+\epsilon}$, with the mean $\mu_{\mathcal B}$ and the variance $\sigma_{\mathcal B}^2$ of the batch, then by $y_i=\gamma\hat z_i+\beta$. For a given batch,
+$\gamma=\sqrt{\sigma_{\mathcal B}^2+\epsilon}$ and
+$\beta=\mu_{\mathcal B}$ give $y_i=z_i$.
+\esswords{$\gamma$ and $\beta$ restore the capacity to represent any
+mean and scale. So
+normalization does not reduce what the network can represent: it
+changes the parametrization, hence the optimization.}
+
+The scale and shift add no nonlinearity: for fixed statistics, $y_i$ is an affine function of $z_i$.
+\end{essthm}
+
 \begin{essex}[2]{Four values}{normalization:ex:bn}
-$z=(1,2,3,6)$, $\gamma=2$, $\beta=1$, $\epsilon=0$. Then
-$\mu_{\mathcal B}=3$, $\sigma_{\mathcal B}^2=\frac14(4+1+0+9)=3.5$,
-$\sigma_{\mathcal B}=1.8708$,
+Batch normalization of the batch $z=(1,2,3,6)$ with $\gamma=2$, $\beta=1$, $\epsilon=0$: the mean is
+$\mu_{\mathcal B}=3$, the variance $\sigma_{\mathcal B}^2=\frac14(4+1+0+9)=3.5$, the standard deviation
+$\sigma_{\mathcal B}=1.8708$, and
 \[
-  \hat z=(-1.0690,\ -0.5345,\ 0,\ 1.6036),\qquad
+  \hat z=\frac{z-3}{1.8708}=(-1.0690,\ -0.5345,\ 0,\ 1.6036),\qquad
   y=2\hat z+1=(-1.1381,\ -0.0690,\ 1,\ 4.2071).
 \]
-$\hat z$ has mean $0$ and $\frac14\sum_i\hat z_i^2=1$.
+The numbers $\hat z_i$ have the mean $0$ and $\frac14\sum_i\hat z_i^2=1$.
 \end{essex}
 
 \begin{essdef}[3]{Test mode and running statistics}%
 {normalization:sec:bn}
 At inference a prediction must not depend on the other examples of the
-batch. During training, running estimates are kept (with
-$\mu_{\mathcal B}$, $\sigma_{\mathcal B}^2$ the statistics of the
-current batch of size $B$):
+batch. During training, running estimates of the mean and of the variance of each unit are kept: with the mean
+$\mu_{\mathcal B}$ and the variance $\sigma_{\mathcal B}^2$ of the
+current batch of size $B$,
 \[
   \mu_{\mathrm{run}}\gets(1-\alpha)\mu_{\mathrm{run}}
   +\alpha\mu_{\mathcal B},\qquad
@@ -58,86 +67,105 @@ current batch of size $B$):
   +\alpha\tfrac B{B-1}\sigma^2_{\mathcal B},
 \]
 with $\alpha=0.1$ in PyTorch (its argument \texttt{momentum}; $\alpha$
-is the weight of the \emph{new} value) and the unbiased variance,
-although $\hat z_i$ is computed with the biased one. At test time the layer computes
+is the weight of the \emph{new} value) and the unbiased variance.
+
+At test time the layer computes
 $y=\gamma(z-\mu_{\mathrm{run}})/\sqrt{\sigma^2_{\mathrm{run}}+\epsilon}
 +\beta$: an affine function of $z$, the same for every example.
+
+\emph{Example.} From $\mu_{\mathrm{run}}=0$, $\sigma^2_{\mathrm{run}}=1$ and the batch $(1,2,3,6)$: $\mu_{\mathrm{run}}=0.1\cdot3=0.3$ and $\sigma^2_{\mathrm{run}}=0.9+0.1\cdot\frac43\cdot3.5=1.367$.
 \end{essdef}
 
 \begin{essmethod}[2]{fold batch normalization into the preceding layer}
+Input: a layer $z=Wa+b$ followed by batch
+normalization in inference mode, with the scale $\gamma$, the shift $\beta$ and the running
+statistics $\mu_{\mathrm{run}},\sigma^2_{\mathrm{run}}$ of each unit. Output: one affine layer $W'a+b'$ that computes the same function.
 \begin{steps}
-  \item Start from $z=Wa+b$ followed by inference-mode batch
-        normalization with parameters $\gamma,\beta$ and running
-        statistics $\mu_{\mathrm{run}},\sigma^2_{\mathrm{run}}$ (one
-        value per unit).
-  \item Replace the pair by the single affine layer $W'a+b'$, with,
-        coordinatewise,
-        \[
-          W'=\diag\Bigl(\frac\gamma
-          {\sqrt{\sigma^2_{\mathrm{run}}+\epsilon}}\Bigr)W,\qquad
-          b'=\frac{\gamma(b-\mu_{\mathrm{run}})}
-          {\sqrt{\sigma^2_{\mathrm{run}}+\epsilon}}+\beta.
-        \]
+  \item Compute for each unit the factor $f=\gamma/\sqrt{\sigma^2_{\mathrm{run}}+\epsilon}$.
+  \item Multiply the row of $W$ of this unit by $f$: this gives $W'$.
+  \item Replace the bias $b$ of the unit by $b'=f\,(b-\mu_{\mathrm{run}})+\beta$.
 \end{steps}
-Example (\exr{normalization:exr:2}): one unit with $w=(1,-1)$, $b=0.5$,
+\emph{Example.} One unit with the weights $(1,-1)$, $b=0.5$,
 $\mu_{\mathrm{run}}=2$, $\sigma^2_{\mathrm{run}}=4$, $\gamma=3$,
-$\beta=-1$, $\epsilon=0$ gives $w'=(1.5,-1.5)$ and $b'=-3.25$.
+$\beta=-1$, $\epsilon=0$: $f=1.5$, the new weights are $(1.5,-1.5)$ and $b'=1.5\cdot(-1.5)-1=-3.25$.
 \end{essmethod}
 
 \esssection{The backward pass}
 
-\begin{essthm}[3]{Backward pass of batch normalization}%
+\begin{essthm}[2]{Backward pass of batch normalization}%
 {normalization:prop:backward}
-In training mode, for one unit with pre-activations $z_1,\dots,z_B$,
-normalized values $\hat z_i$, outputs $y_i=\gamma\hat z_i+\beta$ and
-$s=\sqrt{\sigma_{\mathcal B}^2+\epsilon}$, let
+Let one unit have in training mode the pre-activations $z=(z_1,\dots,z_B)$, with the batch variance $\sigma_{\mathcal B}^2$, let $s=\sqrt{\sigma_{\mathcal B}^2+\epsilon}$, and let $\hat z$ be the
+normalized values, $y_i=\gamma\hat z_i+\beta$ the outputs and
 $g_i=\partial\ell/\partial y_i$. Then
 $\partial\ell/\partial\beta=\sum_ig_i$,
 $\partial\ell/\partial\gamma=\sum_ig_i\hat z_i$, and
 \[
   \frac{\partial\ell}{\partial z_j}=\frac\gamma{Bs}\Bigl(Bg_j
   -\sum_ig_i-\hat z_j\sum_ig_i\hat z_i\Bigr),
-  \qquad\text{that is}\qquad\nabla_z\ell=\frac\gamma s\,P\,g,\quad
-  P=I-\tfrac1B\mathbf 1\mathbf 1^\top-\tfrac1B\hat z\hat z^\top.
+  \quad\text{that is}\quad\nabla_z\ell=\frac\gamma s\,P\,g,\quad
+  P=I-\tfrac1B\mathbf 1\mathbf 1^\top-\tfrac1B\hat z\hat z^\top,
 \]
-Always $\sum_j\partial\ell/\partial z_j=0$. For $\epsilon=0$ and
+where $g=(g_1,\dots,g_B)$ and $\mathbf 1=(1,\dots,1)\in\R^B$. Always $\sum_j\partial\ell/\partial z_j=0$.
+
+For $\epsilon=0$ and
 $\sigma_{\mathcal B}>0$, $P$ is the orthogonal projection onto the
 orthogonal complement of $\operatorname{span}(\mathbf 1,\hat z)$, so also
 $\sum_j\hat z_j\,\partial\ell/\partial z_j=0$.
 \esswords{shifting all the $z_i$ by a constant, or multiplying their
 deviations from the mean by a positive factor, leaves $\hat z$
-unchanged; the loss does not change in the directions $\mathbf 1$ and
-$z-\mu_{\mathcal B}\mathbf 1$, so the gradient has no component along
-them. For $B=2$ nothing is left: $P=0$.}
+unchanged; so the gradient has no component along the directions $\mathbf 1$ and
+$z-\mu_{\mathcal B}\mathbf 1$, with $\mu_{\mathcal B}$ the mean. For $B=2$ nothing is left: $P=0$.}
 \end{essthm}
 
-\begin{essproof}[2]{The Jacobian of the normalization}%
+\esstikz{\begin{tikzpicture}[>=Stealth, x=1.0cm, y=0.85cm, font=\small]
+  \fill[bookaccent!8] (-2.2,0) rectangle (8.4,4.4);
+  \draw[->, gray] (-2.4,0) -- (8.7,0) node[right, black] {direction of $\mathbf 1$};
+  \draw[->, gray] (0,-0.4) -- (0,4.7) node[above, black] {direction of $z-\mu_{\mathcal B}\mathbf 1$};
+  \draw[->, thick] (0,0) -- (6,3.742);
+  \draw[->, thick, bookexample] (0,0) -- (6,0);
+  \draw[->, thick, bookdef] (6,0) -- (6,3.742);
+  \draw[->, very thick, bookpitfall] (0,0) -- (0,2);
+  \node at (3.0,2.45) {$z$};
+  \node[bookexample, below] at (3.6,0) {$\mu_{\mathcal B}\mathbf 1$, length $6$};
+  \node[bookdef, anchor=west, align=left] at (6.1,1.9) {$z-\mu_{\mathcal B}\mathbf 1$,\\length $3.74$};
+  \node[bookpitfall, anchor=east, align=right] at (-0.1,1.1) {$\hat z$, length $2$};
+\end{tikzpicture}}{Batch normalization of the batch $z=(1,2,3,6)$, with the mean $\mu_{\mathcal B}=3$, in the plane of $\R^4$ spanned by $\mathbf 1$ and $z$. The component $\mu_{\mathcal B}\mathbf 1$
+(orange) is removed; the rest (green, length $\sqrt{14}\approx3.74$) is rescaled to the length $\sqrt4=2$ (red). All the batches of the shaded half-plane have the same $\hat z$, so
+the gradient of the loss is orthogonal to this plane (book, Figure~\bk{normalization:fig:geometry}).}
+
+\begin{essproof}[1]{The Jacobian of the normalization}%
 {normalization:prop:backward}
-Every $\hat z_i$ depends on every $z_j$ through $\mu_{\mathcal B}$ and
+Let $\hat z_i=(z_i-\mu_{\mathcal B})/s$ with the mean $\mu_{\mathcal B}$ and $s=\sqrt{\sigma_{\mathcal B}^2+\epsilon}$. Every $\hat z_i$ depends on every $z_j$ through $\mu_{\mathcal B}$ and
 $s$: $\partial\mu_{\mathcal B}/\partial z_j=1/B$ and
 $\partial s/\partial z_j=\hat z_j/B$, so
-$\partial\hat z_i/\partial z_j=\frac1s\bigl(\bbone[i=j]-\frac1B
--\frac{\hat z_i\hat z_j}B\bigr)$: the Jacobian is $P/s$, symmetric.
-Then $\partial\ell/\partial z_j=\sum_i\gamma g_i\,
-\partial\hat z_i/\partial z_j$. For $\epsilon=0$, $\sum_i\hat z_i=0$
-and $\sum_i\hat z_i^2=B$, so $\mathbf 1/\sqrt B$ and $\hat z/\sqrt B$
-are orthonormal and $P$ is $I$ minus the projection onto their span.
+\[
+  \frac{\partial\hat z_i}{\partial z_j}=\frac1s\Bigl(\bbone[i=j]-\frac1B
+  -\frac{\hat z_i\hat z_j}B\Bigr):
+\]
+the Jacobian is $P/s$, a symmetric matrix. With $y_i=\gamma\hat z_i+\beta$ and $g_i=\partial\ell/\partial y_i$, the chain rule gives
+$\partial\ell/\partial z_j=\sum_i\gamma g_i\,
+\partial\hat z_i/\partial z_j$, that is $\nabla_z\ell=\frac\gamma sPg$.
+
+For $\epsilon=0$, $\sum_i\hat z_i=0$
+and $\sum_i\hat z_i^2=B$, so the vectors $\mathbf 1/\sqrt B$ and $\hat z/\sqrt B$
+are orthonormal, and $P=I-\frac1B\mathbf 1\mathbf 1^\top-\frac1B\hat z\hat z^\top$ is $I$ minus the projection onto their span.
 \end{essproof}
 
 \begin{essex}[2]{Backward on four values}{normalization:ex:backward}
-With $z=(1,2,3,6)$, $\gamma=2$, $\epsilon=0$ and the loss
-$\ell=y_1-y_4$: $g=(1,0,0,-1)$, $\sum_ig_i=0$,
+Take the batch $z=(1,2,3,6)$ of one unit, with the standard deviation $1.8708$ and $\hat z=(-1.0690,-0.5345,0,1.6036)$, the scale $\gamma=2$, $\epsilon=0$ and the loss
+$\ell=y_1-y_4$. The gradient for the outputs is $g=(1,0,0,-1)$, so $\sum_ig_i=0$,
 $\partial\ell/\partial\gamma=\sum_ig_i\hat z_i=-2.6726$, and
 \[
-  \frac{\partial\ell}{\partial z}=\frac2{4\cdot1.8708}
+  \nabla_z\ell=\frac2{4\cdot1.8708}
   \bigl(4g+2.6726\,\hat z\bigr)=(0.3054,\ -0.3818,\ 0,\ 0.0764),
 \]
-which sums to $0$ and is orthogonal to $\hat z$. Treating
-$\mu_{\mathcal B}$ and $\sigma_{\mathcal B}$ as constants would give
-$\gamma g/s=(1.069,0,0,-1.069)$, which is wrong: for $z_4$ the direct
+which sums to $0$ and is orthogonal to $\hat z$.
+
+Treating the mean and the standard deviation as constants would give
+$2g/1.8708=(1.069,0,0,-1.069)$, which is wrong. For $z_4$ the direct
 effect $-1.069$ is more than cancelled by the effect $+1.145$ through
-$\sigma_{\mathcal B}$ (increasing $z_4=6$ widens the batch and shrinks
-every $\hat z_i$ towards $0$).
+the standard deviation: increasing $z_4=6$ widens the batch and shrinks
+every $\hat z_i$ towards $0$.
 \end{essex}
 
 \esstikz{\begin{tikzpicture}
@@ -155,8 +183,8 @@ every $\hat z_i$ towards $0$).
     {(1,1.069) (2,0) (3,0) (4,-1.069)};
   \addlegendentry{statistics treated as constants, $\frac\gamma sg$}
 \end{axis}
-\end{tikzpicture}}{The example above: the gradient of
-$\ell=y_1-y_4$ with respect to the four pre-activations $(1,2,3,6)$.
+\end{tikzpicture}}{The gradient of
+$\ell=y_1-y_4$ with respect to the four pre-activations $(1,2,3,6)$ of a batch-normalized unit with the scale $\gamma=2$.
 Blue: the correct values $(0.3054,-0.3818,0,0.0764)$, which sum to
 zero. Red: the wrong values $(1.069,0,0,-1.069)$ obtained by ignoring
 that the batch mean and standard deviation depend on $z$.}
@@ -165,45 +193,78 @@ that the batch mean and standard deviation depend on $z$.}
 
 \begin{essthm}[2]{What is established and what is not}%
 {normalization:sec:why}
-Observed: batch normalization allows much larger learning rates, reduces
+\emph{Observed.} Batch normalization allows much larger learning rates, reduces
 the sensitivity to the initialization and makes it possible to train with
-saturating activations. The original explanation, the reduction of
-\emph{internal covariate shift} (the distribution of the inputs of each
-layer changes as earlier layers are updated), is contested: networks
+saturating activations.
+
+\emph{Contested.} The original explanation is the reduction of
+\emph{internal covariate shift}: the distribution of the inputs of each
+layer changes as earlier layers are updated. But networks
 with noise of changing mean and variance injected \emph{after} each
-normalization layer train almost as well, and batch normalization makes
-the loss and its gradient vary less along the training trajectory
-(Santurkar, Tsipras, Ilyas and Madry, quoted in the book). The smoother
+normalization layer train almost as well
+(Santurkar, Tsipras, Ilyas and Madry, 2018, quoted in the book).
+
+\emph{Alternative.} The same authors measured that batch normalization makes
+the loss and its gradient vary less along the training trajectory. A smoother
 loss landscape is the main alternative mechanism; the question is not
 fully settled.
 \end{essthm}
 
-\begin{essthm}[3]{Consequences of scale invariance}%
+\begin{essthm}[2]{Consequences of scale invariance}%
 {normalization:prop:scale}
-Let $\ell$ be a function of a weight vector $w$, differentiable at every
-$w\ne0$, with $\ell(cw)=\ell(w)$ for all $c>0$; this is the case of the weights $w$
-of a unit $z=w^\top a$ followed by batch normalization (with $\epsilon$
-negligible). Then
+Let a unit $z=w^\top a$ be followed by batch normalization, with $\epsilon$
+negligible. Multiplying $w$ by $c>0$ multiplies the pre-activations of the batch, their mean and their standard deviation by $c$, so the loss, as a function of $w$, satisfies $\ell(cw)=\ell(w)$ for all $c>0$.
+
+If such a function is differentiable at every $w\ne0$, then
 \[
   \nabla\ell(cw)=\tfrac1c\nabla\ell(w),\qquad w^\top\nabla\ell(w)=0,
 \]
-and gradient descent with learning rate $\eta$ increases $\norm w$:
-$\norm{w_{k+1}}^2=\norm{w_k}^2+\eta^2\norm{\nabla\ell(w_k)}^2$.
-\esswords{only the direction $u=w/\norm w$ matters, and a step $\eta$
-on $w$ changes it by about $\eta\norm{\nabla\ell(u)}/\norm w^2$: the
-\emph{effective learning rate} is $\eta/\norm w^2$. It decreases as
-$\norm w$ grows, a built-in schedule; weight decay, which shrinks
-$\norm w$, then acts through an increase of the effective learning
-rate.}
+and gradient descent with the learning rate $\eta$ increases $\norm w$, as long as the gradient is not $0$:
+\[
+  \norm{w_{k+1}}^2=\norm{w_k}^2+\eta^2\norm{\nabla\ell(w_k)}^2 .
+\]
+\emph{Example.} $\ell(w)=w_1/\norm w$ on $\R^2$ is the cosine of the angle between $w$ and the first axis. At $w=(3,4)$ its gradient is $(0.128,-0.096)$, orthogonal to $w$; at $(6,8)$ it is $(0.064,-0.048)$.
 \end{essthm}
 
 \begin{essproof}[2]{Differentiate the invariance}%
 {normalization:prop:scale}
-Differentiating $\ell(cw)=\ell(w)$ with respect to $w$ gives
-$c\nabla\ell(cw)=\nabla\ell(w)$; with respect to $c$ at $c=1$,
-$w^\top\nabla\ell(w)=0$. Expand
-$\norm{w-\eta\nabla\ell(w)}^2$: the cross term vanishes.
+Let $\ell(cw)=\ell(w)$ for all $c>0$ and $w\ne0$. Differentiating with respect to $w$ gives
+$c\nabla\ell(cw)=\nabla\ell(w)$. Differentiating with respect to $c$ gives $w^\top\nabla\ell(cw)=0$, which at $c=1$ is
+$w^\top\nabla\ell(w)=0$.
+
+For a step $w_{k+1}=w_k-\eta\nabla\ell(w_k)$, expand
+$\norm{w_k-\eta\nabla\ell(w_k)}^2$: the cross term $-2\eta\,w_k^\top\nabla\ell(w_k)$ is $0$.
 \end{essproof}
+
+\begin{essdef}[3]{Effective learning rate}{normalization:sec:why}
+Let the loss be scale invariant in a weight vector $w$, $\ell(cw)=\ell(w)$ for $c>0$, as it is for the weights of a batch-normalized unit. Only the direction $u=w/\norm w$ matters. A step of gradient descent with the rate $\eta$ is
+\[
+  w-\eta\nabla\ell(w)=\norm w\Bigl(u-\frac\eta{\norm w^2}\,\nabla\ell(u)\Bigr),
+\]
+because $\nabla\ell(w)=\nabla\ell(u)/\norm w$. Up to the factor $\norm w$ it is a gradient step on the unit vector $u$ with the \emph{effective learning rate} $\eta/\norm w^2$.
+\esswords{the effective rate decreases as $\norm w$ grows, a built-in schedule. Weight decay, which shrinks
+$\norm w$, acts through an increase of the effective learning
+rate.}
+\end{essdef}
+
+\esstikz{\begin{tikzpicture}[>=Stealth, scale=1.05, font=\small]
+  \draw[gray] (0:1.5) arc (0:100:1.5);
+  \draw[gray] (0:3) arc (0:100:3);
+  \fill (0,0) circle (1pt) node[below left] {$0$};
+  \draw[->, thick, bookaccent] (0,0) -- (30:1.5);
+  \draw[->, thick, bookpitfall] (30:1.5) -- ++(120:0.9);
+  \draw[->, thick, bookaccent, dashed] (0,0) -- ($(30:1.5)+(120:0.9)$);
+  \draw[->, thick, bookaccent] (30:1.5) -- (30:3);
+  \draw[->, thick, bookpitfall] (30:3) -- ++(120:0.45);
+  \draw[->, thick, bookaccent, dashed] (0,0) -- ($(30:3)+(120:0.45)$);
+  \node[bookaccent, anchor=north west] at (30:1.5) {$w$};
+  \node[bookaccent, anchor=west] at (30:3.02) {$2w$};
+  \node[bookpitfall, anchor=west, align=left] at (3.6,2.6) {step of length\\$\eta\norm{\nabla\ell(w)}/2$};
+  \draw[bookpitfall, thin] (3.6,2.5) -- (2.58,1.75);
+  \node[bookpitfall, anchor=east, align=right] at (-0.55,1.25) {step of length\\$\eta\norm{\nabla\ell(w)}$};
+  \draw[bookpitfall, thin] (-0.55,1.25) -- (1.0,1.18);
+\end{tikzpicture}}{One step of gradient descent on a scale-invariant loss, from $w$ and from $2w$ (blue). The step (red) is orthogonal to the weight vector, so the new vector (dashed) is longer. From $2w$
+the step is half as long and the vector twice as long: the direction turns about four times less (book, Figure~\bk{normalization:fig:scale}).}
 
 \esssection{Other normalizations}
 
@@ -227,26 +288,12 @@ group norm ($G$ groups) & $p,q$ and the $C/G$ channels of a group
 \bottomrule
 \end{tabular}
 \end{center}
-\begin{tight}
-  \item \emph{Layer normalization}: for one example with features
-        $(a_1,\dots,a_n)$ of mean $\mu$ and variance $\sigma^2$,
-        $\hat a_j=(a_j-\mu)/\sqrt{\sigma^2+\epsilon}$ and
-        $y_j=\gamma_j\hat a_j+\beta_j$. It does not depend on the
-        batch, behaves identically at training and test time, and
-        applies to sequences token by token: with RMS normalization, the
-        usual normalization of transformers.
-  \item \emph{Instance normalization} removes the contrast and colour
-        statistics of each image (style transfer, image generation).
-  \item \emph{Group normalization}: $G=1$ is layer normalization, $G=C$
-        instance normalization; it works with batches too small for
-        batch normalization (detection, segmentation).
-  \item \emph{RMS normalization} drops the mean subtraction:
-        $y_j=\gamma_ja_j/\sqrt{\frac1n\sum_ka_k^2+\epsilon}$.
-\end{tight}
-Applied directly to the output of an affine layer (and for
-$\epsilon=0$), all are invariant to multiplying by one $c>0$ all the
-weights (and biases) that feed one set of statistics, so the consequences of
-scale invariance apply to them too.
+\emph{Example}, with $2$ examples (rows), $2$ features (columns), $\epsilon=0$, scale $1$ and shift $0$:
+\[
+  \begin{bmatrix}1&3\\5&9\end{bmatrix}\ \xrightarrow{\text{batch norm (columns)}}\ \begin{bmatrix}-1&-1\\1&1\end{bmatrix},\qquad
+  \begin{bmatrix}1&3\\5&9\end{bmatrix}\ \xrightarrow{\text{layer norm (rows)}}\ \begin{bmatrix}-1&1\\-1&1\end{bmatrix} .
+\]
+Batch normalization keeps the comparison of the examples, layer normalization the comparison of the features.
 \end{essdef}
 
 \esstikz{\begin{tikzpicture}[x=0.42cm, y=0.42cm]
@@ -271,28 +318,48 @@ channel across the batch (batch norm), one example across channels
 (layer norm), one example and one channel (instance norm), one example
 and a group of channels (group norm, here $G=2$).}
 
+\begin{essdef}[2]{Layer, instance, group and RMS normalization}{normalization:sec:others}
+All these layers use the values of one example only, so they do not depend on the batch and behave identically at training and test time. The scale $\gamma$ and the shift $\beta$ are learned.
+\begin{tight}
+  \item \emph{Layer normalization}: for the features
+        $a_1,\dots,a_n$ of an example, with mean $\mu$ and variance $\sigma^2$,
+        $\hat a_j=(a_j-\mu)/\sqrt{\sigma^2+\epsilon}$ and
+        $y_j=\gamma_j\hat a_j+\beta_j$. It
+        applies to sequences token by token and is, with RMS normalization, the
+        usual normalization of transformers.
+  \item \emph{RMS normalization} drops the subtraction of the mean:
+        $y_j=\gamma_ja_j/\sqrt{\frac1n\sum_ka_k^2+\epsilon}$.
+  \item \emph{Instance normalization} treats each channel of each image alone. It removes the contrast and colour
+        statistics of the image (style transfer, image generation).
+  \item \emph{Group normalization} treats each group of channels of each example alone. One group is layer normalization, one group per channel is
+        instance normalization; it works with batches too small for
+        batch normalization (detection, segmentation).
+\end{tight}
+Applied directly to the output of an affine layer (and for
+$\epsilon=0$), they are invariant to the multiplication by one $c>0$ of all the
+weights (and biases) that feed one set of statistics, so the effective learning rate $\eta/\norm w^2$ applies to them too.
+\end{essdef}
+
 \begin{essex}[1]{Layer and RMS normalization of one example}%
 {normalization:sec:others}
-Features $a=(2,4,4,6)$, $\gamma=1$, $\beta=0$, $\epsilon=0$
-(\exr{normalization:exr:4}). Mean $4$, variance $2$: layer
-normalization gives $(-1.414,0,0,1.414)$. The mean square is $18$, its
-root $4.243$: RMS normalization gives $(0.471,0.943,0.943,1.414)$.
+Take the features $a=(2,4,4,6)$, the scale $1$, the shift $0$ and $\epsilon=0$. The mean is $4$ and the variance $2$: layer
+normalization gives $(a-4)/\sqrt2=(-1.414,0,0,1.414)$.
+
+The mean square is $\frac14(4+16+16+36)=18$, its
+root $4.243$: RMS normalization gives $a/4.243=(0.471,0.943,0.943,1.414)$.
 \end{essex}
 
 \begin{esspitfall}
 \begin{tight}
-  \item During training the output for one example depends on which
+  \item During training the output of batch normalization for one example depends on which
         other examples share its batch. This noise can regularize, and
-        makes batch normalization fail for very small batches (with
-        $B=1$, $\hat z=0$ and the output is $\beta$ whatever the
-        input).
-  \item Training uses batch statistics, test uses running statistics:
+        makes batch normalization fail for very small batches: with
+        $B=1$ the output is $\beta$ whatever the
+        input, with $B=2$ and $\epsilon=0$ only the order of the two values is left.
+  \item Training uses the statistics of the batch, test uses running statistics:
         forgetting \texttt{model.eval()}, or running statistics
         corrupted by unusual batches, are classical bugs.
-  \item The backward pass must differentiate through
-        $\mu_{\mathcal B}$ and $\sigma_{\mathcal B}$.
-  \item The scale and shift add no nonlinearity: for fixed statistics,
-        $y_i$ is affine in $z_i$.
+  \item The backward pass must differentiate through the mean and the variance of the batch.
   \item Dropout placed before batch normalization changes the variance
         of the activations between training and test, while the running
         statistics were collected with dropout: put dropout after the
@@ -302,16 +369,14 @@ root $4.243$: RMS normalization gives $(0.471,0.943,0.943,1.414)$.
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{normalization:exr:1}: invariance of the training-mode
-        output under $z_i\mapsto az_i+b$, $a>0$ (sign flip for $a<0$).
-  \item \exr{normalization:exr:2}: deriving and applying the folding
-        formulas.
-  \item \exr{normalization:exr:3}: the gradient sums to zero and,
-        for $\epsilon=0$, vanishes when $g$ is affine in $\hat z$ (a loss that only sees
-        the mean and spread of the batch cannot be changed).
-  \item \exr{normalization:exr:4}: layer and RMS normalization by hand.
-  \item \exr{normalization:exr:5}: with a gradient of norm
-        $1/\norm{w_k}$, $\norm{w_k}^2\approx\sqrt{1+2\eta^2k}$ and the
-        effective learning rate decays like $1/\sqrt k$.
+  \item \exr{normalization:exr:1}: with $\epsilon=0$ the training-mode
+        output is the same for $z_i$ and for $az_i+b$, $a>0$; for $a<0$ the normalized values change their sign.
+  \item \exr{normalization:exr:2}: the formulas that fold batch normalization into the preceding layer, and the example $(1.5,-1.5)$, $-3.25$.
+  \item \exr{normalization:exr:3}: the gradient for the inputs sums to $0$; for $\epsilon=0$ it is $0$ when the gradient $g$ for the outputs is affine in $\hat z$, as for a loss that depends only on
+        the mean and the variance of the outputs.
+  \item \exr{normalization:exr:4}: layer and RMS normalization of $(2,4,4,6)$ by hand.
+  \item \exr{normalization:exr:5}: for a scale-invariant loss with a gradient of norm
+        $1/\norm{w_k}$ and $\norm{w_0}=1$, $\norm{w_k}^2\approx\sqrt{1+2\eta^2k}$ and the
+        effective learning rate decreases like $1/\sqrt k$.
 \end{tight}
 \end{essexercises}
