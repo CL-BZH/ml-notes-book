@@ -11,24 +11,30 @@ and two gates; its two written forms are different functions.}
 \esssection{The idea: an additive memory}
 
 \begin{essdef}[2]{Constant error carousel, gates}{gated-rnn:sec:idea}
-If a state is updated by addition, $c_t=c_{t-1}+u_t$ with $u_t$ not
-depending on $c_{t-1}$, then $\partial c_t/\partial c_{t-1}=I$: a
+Let a state be updated by addition, $c_t=c_{t-1}+u_t$, where no $u_r$ depends
+on the earlier states. Then $c_s=c_t+u_{t+1}+\dots+u_s$ and $\partial c_s/\partial c_t=I$: a
 gradient arriving at $c_s$ reaches $c_t$ unchanged, however large $s-t$
-is. This identity path is the \emph{constant error carousel}. A pure
-accumulator never forgets and stores every input, so the LSTM surrounds
+is. This identity path is the \emph{constant error carousel}.
+
+A pure
+accumulator never forgets and stores every input. The LSTM surrounds
 it with three multiplicative \emph{gates}, vectors of numbers in $(0,1)$
-computed from the current input and the previous output: the
-\emph{input gate} (how much new content is written), the \emph{forget
-gate} (how much of the old cell is kept) and the \emph{output gate} (how
-much of the cell is shown to the rest of the network).
+computed from the current input and the previous output:
+\begin{tight}
+  \item the \emph{input gate}: how much of the new content is written;
+  \item the \emph{forget
+gate}: how much of the old cell is kept;
+  \item the \emph{output gate}: how
+much of the cell is shown to the rest of the network.
+\end{tight}
 \end{essdef}
 
 \esssection{The LSTM equations}
 
 \begin{essdef}[3]{LSTM cell}{gated-rnn:def:lstm}
 Let $x_t\in\R^n$ be the input, and $h_{t-1}\in\R^m$, $c_{t-1}\in\R^m$
-the previous output and cell (both $0$ at $t=0$ by default). With
-$\sigma$ the logistic sigmoid and $\tanh$ applied coordinatewise, and
+the previous output and cell (both $0$ at $t=0$ by default). With the logistic sigmoid
+$\sigma$ and $\tanh$ applied to each coordinate, and
 $\odot$ the coordinatewise product,
 \begin{align*}
   i_t &= \sigma(W_{ii}x_t+W_{hi}h_{t-1}+b_i) &&\text{(input gate)}\\
@@ -40,14 +46,11 @@ $\odot$ the coordinatewise product,
   h_t &= o_t\odot\tanh(c_t) &&\text{(output, or hidden state)}
 \end{align*}
 with $W_{i\bullet}\in\R^{m\times n}$, $W_{h\bullet}\in\R^{m\times m}$
-and $b_\bullet\in\R^m$.
-\esswords{each coordinate of the cell is a leaky accumulator,
-$c_{t,j}=f_{t,j}c_{t-1,j}+i_{t,j}g_{t,j}$: kept exactly when
-$f_{t,j}=1$, $i_{t,j}=0$; overwritten by $g_{t,j}\in(-1,1)$ when
-$f_{t,j}=0$, $i_{t,j}=1$. The output $h_t$ is a gated, squashed view of
-the cell: it is what the gates of the next step and the output layer
-see. The cell itself is seen by no other part of the network. The
-values $0$ and $1$ are limit cases, which a sigmoid only approaches.}
+and $b_\bullet\in\R^m$, where $\bullet$ is one of the letters $i,f,g,o$. The first index says what the matrix multiplies ($i$ for the input, $h$ for the previous output), the second
+one what it computes.
+\esswords{the output $h_t$ is a view of
+the cell, brought into $(-1,1)$ and multiplied by the output gate; it is what the gates of the next step and the output layer
+see. The cell itself is seen by no other part of the network.}
 \end{essdef}
 
 \esstikz{\begin{tikzpicture}[scale=0.82, transform shape,
@@ -95,33 +98,76 @@ values $0$ and $1$ are limit cases, which a sigmoid only approaches.}
 \end{tikzpicture}}{The LSTM cell (book,
 Figure~\bk{gated-rnn:fig:lstm}). The thick red line is the cell path:
 one coordinatewise multiplication by $f_t$ and one addition per step,
-with no weight matrix and no squashing function. The gates (blue
+with no weight matrix and no squashing function. The gates $f_t$, $i_t$, $o_t$ (blue
 $\sigma$ boxes) and the candidate $g_t$ (orange $\tanh$ box of the
 bottom row) are computed from $(x_t,h_{t-1})$; the orange $\tanh$ box
 on the right squashes $c_t$ before the output gate.}
 
-\begin{essthm}[2]{Storage and parameter counts}{gated-rnn:sec:lstm}
+\begin{essex}[2]{One coordinate of the cell}{gated-rnn:sec:lstm}
+Each coordinate $j$ of the cell of an LSTM has its own memory, $c_{t,j}=f_{t,j}\,c_{t-1,j}+i_{t,j}\,g_{t,j}$, with the forget gate $f$, the input gate $i$ and the candidate $g$. For the old content $c_{t-1,j}=2$ and the candidate $g_{t,j}=0.5$:
+\begin{center}\small
+\begin{tabular}{cccl}
+\toprule
+$f_{t,j}$ & $i_{t,j}$ & $c_{t,j}$ & effect\\
+\midrule
+$1$ & $0$ & $2$ & the old content is kept\\
+$0$ & $1$ & $0.5$ & it is replaced by the candidate\\
+$1$ & $1$ & $2.5$ & the candidate is added to it\\
+$0.9$ & $0.2$ & $1.8+0.1=1.9$ & it fades a little, and a little is written\\
+\bottomrule
+\end{tabular}
+\end{center}
+A sigmoid only approaches the values $0$ and $1$: the first three rows are limit cases.
+\end{essex}
+
+\begin{essthm}[1]{Storage and parameter counts of an LSTM}{gated-rnn:sec:lstm}
 The four pre-activations of an LSTM with $n$ inputs and $m$ units are
 affine maps of the same vector $(x_t,h_{t-1})$, computed by one product
 with a stacked matrix of $\R^{4m\times(n+m)}$. The cell has
-$4m(n+m+1)$ parameters. PyTorch keeps two bias vectors,
+$4m(n+m+1)$ parameters.
+
+PyTorch keeps two bias vectors,
 \texttt{bias\_ih} and \texttt{bias\_hh}, which are simply added, so
 \texttt{nn.LSTM} reports $4m(n+m+2)$: one of the two is redundant. Its
-stacking order is $(i,f,g,o)$.
+stacking order is $(i,f,g,o)$: input gate, forget gate, candidate, output gate.
+
+For $n=100$ and $m=256$: $365\,568$ parameters, and $366\,592$ as counted by PyTorch.
 \end{essthm}
 
 \esssection{The gradient along the cell}
 
 \begin{essthm}[3]{Local Jacobian of the cell update}%
 {gated-rnn:prop:cell}
-In the LSTM cell, hold $h_{t-1}$ and $x_t$ fixed, so that $f_t$, $i_t$,
+In an LSTM cell $c_t=f_t\odot c_{t-1}+i_t\odot g_t$, hold the previous output $h_{t-1}$ and the input $x_t$ fixed, so that the gates $f_t$, $i_t$ and the candidate
 $g_t$ are fixed. Then
 \[
   \frac{\partial c_t}{\partial c_{t-1}}=\diag(f_t).
 \]
-The \emph{total} derivative of $c_t$ with respect to $c_{t-1}$, with
-$x_t$ and $o_{t-1}$ given, adds the paths through $h_{t-1}=o_{t-1}\odot\tanh(c_{t-1})$, which feeds the
-gates of step $t$:
+\esswords{along the cell path alone, the loss at time $s$ reaches $c_t$
+through $\diag(f_s\odot f_{s-1}\odot\dots\odot f_{t+1})$, a product of
+numbers, coordinate by coordinate, with no weight matrix and no
+derivative of a squashing function. Where the network keeps the forget gate very close to $1$, this
+product stays close to $1$ over long distances.}
+\end{essthm}
+
+\begin{essthm}[2]{How close to $1$ must the forget gate be?}{gated-rnn:sec:gradient}
+Along the cell of an LSTM, a forget gate with the constant value $f$ multiplies the gradient by $f^d$ over $d$ steps. At least half of the gradient arrives if and only if $f\ge2^{-1/d}$:
+\begin{center}\small
+\begin{tabular}{lccc}
+\toprule
+distance $d$ & $10$ & $100$ & $1000$\\
+\midrule
+value of $f$ needed & $0.933$ & $0.9931$ & $0.99931$\\
+\bottomrule
+\end{tabular}
+\end{center}
+So $1-f$ must be at most about $0.7/d$. A value that looks close to $1$ may be too small: $0.99^{100}\approx0.37$ and $0.99^{500}\approx0.007$.
+
+For gates $f_r\in[0,1]$ that change with time, $\prod_rf_r\ge1-\sum_r(1-f_r)$: what counts is the \emph{sum} of the losses $1-f_r$ over the distance.
+\end{essthm}
+
+\begin{essthm}[1]{Total derivative of the cell}{gated-rnn:prop:cell}
+In an LSTM with $c_t=f_t\odot c_{t-1}+i_t\odot g_t$ and $h_{t-1}=o_{t-1}\odot\tanh(c_{t-1})$, the gates $f_t$, $i_t$ and the candidate $g_t$ depend on $c_{t-1}$ through $h_{t-1}$. With $x_t$ and $o_{t-1}$ given, the total derivative is
 \begin{multline*}
   \frac{dc_t}{dc_{t-1}}=\diag(f_t)+\Bigl(\diag(c_{t-1})
   \frac{\partial f_t}{\partial h_{t-1}}
@@ -130,39 +176,38 @@ gates of step $t$:
   \cdot\diag(o_{t-1})\diag\bigl(1-\tanh^2(c_{t-1})\bigr),
 \end{multline*}
 where, for instance,
-$\partial f_t/\partial h_{t-1}=\diag\bigl(f_t\odot(1-f_t)\bigr)W_{hf}$.
-\esswords{along the cell path alone, the loss at time $s$ reaches $c_t$
-through $\diag(f_s\odot f_{s-1}\odot\dots\odot f_{t+1})$, a product of
-numbers, coordinate by coordinate, with no matrix $W_{hh}$ and no
-factor $\phi'$. Where the network keeps $f$ very close to $1$, this
-product stays close to $1$ over long distances (but
-$0.99^{500}=0.007$: only $f=1$ gives a true carousel).}
+$\partial f_t/\partial h_{t-1}=\diag\bigl(f_t\odot(1-f_t)\bigr)W_{hf}$, with $W_{hf}$ the matrix from the previous output to the forget gate.
+\esswords{next to the cell path, $\diag(f_t)$, there are paths through the gates; they contain weight matrices and derivatives of squashing functions, like those of a simple RNN.}
 \end{essthm}
 
-\begin{essproof}[2]{Linear in the cell, then the chain rule}%
+\begin{essproof}[1]{Linear in the cell, then the chain rule}%
 {gated-rnn:prop:cell}
-With the gates fixed, $c_t=f_t\odot c_{t-1}+i_t\odot g_t$ is linear in
-$c_{t-1}$ with diagonal coefficient $f_t$. For the total derivative,
+Let $c_t=f_t\odot c_{t-1}+i_t\odot g_t$ in an LSTM. With $f_t$, $i_t$, $g_t$ fixed, the coordinate $c_{t,j}=f_{t,j}c_{t-1,j}+i_{t,j}g_{t,j}$ depends only on $c_{t-1,j}$, with the derivative $f_{t,j}$: the Jacobian is $\diag(f_t)$.
+
+For the total derivative,
 $f_t$, $i_t$, $g_t$ depend on $c_{t-1}$ only through
 $h_{t-1}=o_{t-1}\odot\tanh(c_{t-1})$, in which $o_{t-1}$ does not
-depend on $c_{t-1}$: the product rule on each term of $c_t$ and the
-chain rule through $h_{t-1}$ give the bracket.
+depend on $c_{t-1}$. The product rule on each term, with $u\odot v=\diag(u)v=\diag(v)u$, gives the three terms of the bracket, and the chain rule through $h_{t-1}$ gives the common factor $\diag(o_{t-1})\diag(1-\tanh^2(c_{t-1}))$.
 \end{essproof}
 
 \esssection{A worked example: memory time}
 
-\begin{essex}[3]{A scalar LSTM remembers a pulse}{gated-rnn:ex:memory}
-Take $m=n=1$, all recurrent weights $W_{h\bullet}=0$ (the gates depend
-only on $x_t$), input weights $W_{ii}=W_{ig}=W_{io}=1$, $W_{if}=0$,
-biases $b_i=b_g=b_o=0$, a forget bias $b_f$, and the input
-$x=(1,0,0,\dots)$, a pulse followed by silence. Step $1$:
+\begin{essex}[2]{A scalar LSTM remembers a pulse}{gated-rnn:ex:memory}
+An LSTM with one input and one unit has the recurrent weights $0$, the input weights $1$ for the input gate, the candidate and the output gate and $0$ for the forget gate, the biases $0$ except the forget bias $b_f$. The input is
+$x=(1,0,0,\dots)$, a pulse followed by zeros.
+
+\emph{Step $1$}, from $c_0=0$:
 $i_1=\sigma(1)=0.7311$, $g_1=\tanh(1)=0.7616$, $o_1=0.7311$, so
-$c_1=i_1g_1=0.5568$ and $h_1=o_1\tanh(c_1)=0.3696$. For $t\ge2$,
-$g_t=\tanh(0)=0$: nothing is written, $f_t=\sigma(b_f)$ is constant and
-the cell decays geometrically, $c_t=\sigma(b_f)^{t-1}c_1$. With
-$b_f=2$: $f=0.8808$, $c_2=0.4904$, $h_2=0.5\tanh(c_2)=0.2273$,
-$c_7=0.2600$. The \emph{half-life} of the cell, the number of steps
-after which half of the pulse is left, is
+$c_1=i_1g_1=0.5568$ and $h_1=o_1\tanh(c_1)=0.3696$.
+
+\emph{Steps $t\ge2$}:
+$g_t=\tanh(0)=0$, nothing is written, and $f_t=\sigma(b_f)$ is constant. The cell decays geometrically, $c_t=\sigma(b_f)^{t-1}c_1$, and $h_t=0.5\tanh(c_t)$. For
+$b_f=2$: $f=0.8808$, $c_2=0.4904$, $h_2=0.2273$,
+$c_7=0.2600$.
+\end{essex}
+
+\begin{essthm}[2]{Half-life of the cell}{gated-rnn:ex:memory}
+If the forget gate of an LSTM has the constant value $f=\sigma(b_f)$, with the forget bias $b_f$, and nothing is written, the number of steps after which half of the content of the cell is left is
 \[
   \tau_{1/2}=\frac{\log2}{-\log\sigma(b_f)}:\qquad
   \begin{array}{c|cccc}
@@ -172,56 +217,40 @@ after which half of the pulse is left, is
   \end{array}
 \]
 The same factor $f^{s-t}$ multiplies the gradient along the cell from
-step $s$ back to step $t$. A half-life of $50$ steps needs $f=0.98623$,
-that is $b_f=4.272$; over $50$ steps the gradient factor is then $0.5$,
-against $0.5^{50}\approx8.9\times10^{-16}$ with $b_f=0$
-(\exr{gated-rnn:exr:3}).
-\end{essex}
+step $s$ back to step $t$.
+\end{essthm}
 
 \esstikz{\begin{tikzpicture}
-\begin{axis}[width=0.62\textwidth, height=4.8cm, xmin=1, xmax=20,
-  ymin=0, ymax=0.6, xlabel={step $t$}, ylabel={cell $c_t$},
-  legend style={font=\scriptsize, at={(1.03,0.5)}, anchor=west},
-  samples at={1,...,20}, mark size=1.2pt, grid=major,
-  grid style={gray!20}]
-  \addplot[bookpitfall, mark=*] {0.5568*0.5^(x-1)};
-  \addlegendentry{$b_f=0$}
-  \addplot[bookexample, mark=*] {0.5568*0.7311^(x-1)};
-  \addlegendentry{$b_f=1$}
-  \addplot[bookaccent, mark=*] {0.5568*0.8808^(x-1)};
-  \addlegendentry{$b_f=2$}
-  \addplot[bookdef, mark=*] {0.5568*0.9526^(x-1)};
-  \addlegendentry{$b_f=3$}
-  \addplot[dashed, gray, domain=1:20, samples=2] {0.2784};
+\begin{axis}[width=10cm, height=4.6cm, xmin=1, xmax=20.3, ymin=0, ymax=0.62, xlabel={step $t$}, ylabel={cell $c_t$},
+  xtick={1,5,10,15,20}, tick label style={font=\small}, label style={font=\small}, axis lines=left, clip=false]
+  \addplot[bookaccent, thick, mark=*, mark size=1.4pt, domain=1:20, samples=20] {0.5568*0.9526^(x-1)};
+  \addplot[bookexample, thick, mark=*, mark size=1.4pt, domain=1:20, samples=20] {0.5568*0.8808^(x-1)};
+  \addplot[bookpitfall, thick, mark=*, mark size=1.4pt, domain=1:20, samples=20] {0.5568*0.5^(x-1)};
+  \draw[dashed, gray] (axis cs:1,0.2784) -- (axis cs:20.3,0.2784) node[right, font=\small, black] {$c_1/2$};
+  \node[font=\small, bookaccent, anchor=west] at (axis cs:10.4,0.41) {$b_f = 3$};
+  \node[font=\small, bookexample, anchor=west] at (axis cs:10.6,0.225) {$b_f = 2$};
+  \node[font=\small, bookpitfall, anchor=west] at (axis cs:4.4,0.085) {$b_f = 0$};
 \end{axis}
-\end{tikzpicture}}{The cell of the scalar LSTM of
-Example~\bk{gated-rnn:ex:memory} after the pulse,
-$c_t=\sigma(b_f)^{t-1}\times0.5568$, for the four forget biases of the
-table. The dashed line is half of $c_1$: each curve crosses it
-$\tau_{1/2}$ steps after $t=1$.}
+\end{tikzpicture}}{A cell that contains $c_1=0.5568$ after a pulse at $t=1$ and then only forgets, for three forget biases. Each curve crosses the dashed line, half of the initial content, after its half-life: $1$ step for $b_f=0$ (red), $5.46$
+steps for $b_f=2$ (orange), $14.27$ steps for $b_f=3$ (blue) (book, Figure~\bk{gated-rnn:fig:decay}).}
 
 \begin{essmethod}[2]{initialize the forget bias}
+Input: an LSTM with $m$ units before training, whose biases are near $0$. Output: an LSTM whose forget gates start open.
 \begin{steps}
-  \item With the usual initialization all biases are near $0$, so every
-        forget gate starts near $\sigma(0)=0.5$: at the start of
-        training the old content and the gradient along the cell are
-        halved at every step.
-  \item Initialize the forget bias to $1$ (Gers et al., 2000;
-        recommended for every LSTM by Jozefowicz, Zaremba and Sutskever,
-        2015, who found that it closes most of the gap with the GRU on their
-        benchmarks).
+  \item Set the forget bias to $1$. The gates then start near $\sigma(1)=0.73$ instead of $\sigma(0)=0.5$: over $20$ steps the gradient along the cell is multiplied by $0.73^{20}\approx0.002$ instead of $2^{-20}\approx10^{-6}$.
   \item PyTorch does not do it by default. With its stacking order
-        $(i,f,g,o)$ the forget slice of a bias vector is its second
-        quarter, \texttt{b[m:2*m]}; as \texttt{bias\_ih} and
+        (input gate, forget gate, candidate, output gate) the forget slice of a bias vector is its second
+        quarter, \texttt{b[m:2*m]}. As \texttt{bias\_ih} and
         \texttt{bias\_hh} are added, set the slice to $1$ in one and to
         $0$ in the other.
 \end{steps}
+The rule is recommended for every LSTM by Jozefowicz, Zaremba and Sutskever (2015); the idea is already in Gers et al.\ (2000).
 \end{essmethod}
 
 \esssection{The gated recurrent unit}
 
 \begin{essdef}[3]{GRU, PyTorch convention}{gated-rnn:def:gru}
-The GRU has a single state $h_t\in\R^m$ and, for an input $x_t\in\R^n$,
+The GRU has a single state $h_t\in\R^m$. For an input $x_t\in\R^n$, with weight matrices $W_{i\bullet}\in\R^{m\times n}$, $W_{h\bullet}\in\R^{m\times m}$ and biases in $\R^m$,
 \begin{align*}
   r_t &= \sigma(W_{ir}x_t+b_{ir}+W_{hr}h_{t-1}+b_{hr})
       &&\text{(reset gate)}\\
@@ -232,39 +261,77 @@ The GRU has a single state $h_t\in\R^m$ and, for an input $x_t\in\R^n$,
   h_t &= (1-z_t)\odot n_t+z_t\odot h_{t-1}.
 \end{align*}
 \esswords{the last line is a convex combination, coordinate by
-coordinate, of the old state and the candidate. With $h_{t-1}$ held
-fixed in the gates, $\partial h_t/\partial h_{t-1}$ contains the
-diagonal term $\diag(z_t)$: $z_t$ plays the role of the LSTM forget
-gate and $1-z_t$ that of its input gate, which are thus tied. The reset
-gate decides how much of the old state enters the candidate.}
+coordinate, of the old state and the candidate. With the old state $0.8$, the candidate $-0.5$ and $z=0.9$ the new state is $0.1\cdot(-0.5)+0.9\cdot0.8=0.67$.}
+
+When the gates and the candidate are held fixed, $\partial h_t/\partial h_{t-1}=\diag(z_t)$. So $z_t$ plays the role of the forget
+gate of an LSTM and $1-z_t$ that of its input gate: the two are tied. With $r_t=0$ the candidate ignores the old state.
 \end{essdef}
 
+\esstikz{\resizebox{0.72\linewidth}{!}{\begin{tikzpicture}[
+  op/.style={draw, circle, inner sep=0pt, minimum size=5.5mm, fill=white, font=\small},
+  gate/.style={draw, rounded corners=2pt, minimum width=8mm, minimum height=6mm, font=\scriptsize, fill=bookaccent!15},
+  tn/.style={draw, rounded corners=2pt, minimum width=8mm, minimum height=6mm, font=\scriptsize, fill=bookexample!20},
+  ar/.style={-{Stealth[length=1.8mm]}, thick},
+  lab/.style={font=\scriptsize, inner sep=1.5pt}]
+  \fill[gray!6, rounded corners=6pt] (-0.4,-0.6) rectangle (7.4,3.9);
+  \node (hin) at (-1.4,3.2) {$h_{t-1}$};
+  \node[op] (mz) at (1.7,3.2) {$\times$};
+  \node[op] (pl) at (5.9,3.2) {$+$};
+  \node (hout) at (8.4,3.2) {$h_t$};
+  \draw[ar, line width=1.4pt, bookpitfall!80!black] (hin) -- (mz);
+  \draw[ar, line width=1.4pt, bookpitfall!80!black] (mz) -- (pl);
+  \draw[ar, line width=1.4pt, bookpitfall!80!black] (pl) -- (hout);
+  \node[gate] (z) at (1.7,0.6) {$\sigma$};
+  \node[gate] (r) at (3.8,0.6) {$\sigma$};
+  \node[tn] (nn) at (5.9,0.6) {$\tanh$};
+  \node[op, font=\scriptsize] (om) at (3.8,1.9) {$1-$};
+  \node[op] (mn) at (5.9,1.9) {$\times$};
+  \draw[ar] (z) -- node[lab, left, pos=0.2] {$z_t$} (mz);
+  \draw[ar] (1.7,1.9) -- (om);
+  \draw[ar] (om) -- node[lab, above] {$1 - z_t$} (mn);
+  \draw[ar] (r) -- node[lab, above] {$r_t$} (nn);
+  \draw[ar] (nn) -- node[lab, right] {$n_t$} (mn);
+  \draw[ar] (mn) -- (pl);
+  \fill (1.7,1.9) circle (1.2pt) (0.2,3.2) circle (1.2pt) (0.2,-0.2) circle (1.2pt);
+  \draw[thick] (0.2,3.2) -- (0.2,-0.2) -- (5.9,-0.2);
+  \node (xin) at (0.2,-1.3) {$x_t$};
+  \draw[thick] (xin) -- (0.2,-0.2);
+  \foreach \n in {z,r,nn} \draw[ar] (\n|- 0,-0.2) -- (\n);
+\end{tikzpicture}}}{The GRU cell. The thick red line is the path of the state: a coordinatewise multiplication by $z_t$ and an addition. The two gates (blue $\sigma$ boxes) and the candidate $n_t$ (orange $\tanh$ box) are computed
+from $(x_t,h_{t-1})$; the reset gate $r_t$ acts inside the candidate (book, Figure~\bk{gated-rnn:fig:gru}).}
+
 \begin{essthm}[1]{Parameters of a GRU}{gated-rnn:sec:gru}
-With one bias vector per gate, a GRU with $n$ inputs and $m$ units has
+With one bias vector for each of its two gates and its candidate, a GRU with $n$ inputs and $m$ units has
 $3m(n+m+1)$ parameters, three quarters of an LSTM of the same width.
-PyTorch stores six bias vectors and reports $3m(n+m+2)$. Only part of
-the extra $3m$ is redundant: $b_{ir}$ and $b_{hr}$ enter only through
-their sum, and so do $b_{iz}$ and $b_{hz}$, but $b_{hn}$ is multiplied
-by $r_t$ and $b_{in}$ is not, so these two cannot be merged. The family
-of functions of the PyTorch GRU has $3m(n+m)+4m$ free parameters. For
-$n=100$, $m=256$: LSTM $365\,568$ ($366\,592$ in PyTorch); GRU
-$274\,176$ ($274\,944$ in PyTorch, of which $274\,432$ are free).
+PyTorch stores six bias vectors and reports $3m(n+m+2)$.
+
+Only part of
+the extra $3m$ is redundant. The two biases of the reset gate enter only through
+their sum, and so do those of the update gate. In the candidate $\tanh(W_{in}x_t+b_{in}+r_t\odot(W_{hn}h_{t-1}+b_{hn}))$ the bias $b_{hn}$ is multiplied
+by $r_t$ and $b_{in}$ is not: these two cannot be merged. So $3m(n+m)+4m$ parameters are free.
+
+For
+$n=100$, $m=256$: $274\,176$ with one bias each, $274\,944$ in PyTorch, of which $274\,432$ are free.
 \end{essthm}
 
 \begin{essex}[1]{LSTM or GRU?}{gated-rnn:sec:gru}
-Neither dominates. Chung et al.\ (2014) found the two gated units
-clearly better than the simple RNN on speech signals; on polyphonic
-music the three units were close, and the comparison of LSTM and GRU
-was not conclusive. In the architecture search of Jozefowicz et
-al.\ (2015), the GRU outperformed the LSTM with default initialization
-on all tasks except language modelling, a forget bias of $1$ closed
+There is no theorem, and in the experiments neither unit is always the better one.
+\begin{tight}
+  \item Chung et al.\ (2014) found the two gated units
+clearly better than the simple RNN on speech signals. On polyphonic
+music the three units were close, and there was no clear winner between LSTM and GRU.
+  \item In the architecture search of Jozefowicz et
+al.\ (2015) the GRU outperformed the LSTM with default initialization
+on all tasks except language modelling. A forget bias of $1$ closed
 most of this gap, and no architecture beat both on all the tasks.
+\end{tight}
 \end{essex}
 
 \esssection{Checking a cell against the library}
 
-\begin{essmethod}[2]{check a hand-written cell against
+\begin{essmethod}[1]{check a hand-written cell against
 \texttt{nn.LSTM}}
+Input: a cell written by hand for $n$ inputs and $m$ units. Output: the certainty that it uses the conventions of the library.
 \begin{steps}
   \item Work in double precision with a fixed seed; create the module
         and a random input of shape $(T,\text{batch},n)$ (time first by
@@ -272,41 +339,34 @@ most of this gap, and no architecture beat both on all the tasks.
   \item Read \texttt{weight\_ih\_l0} (shape $(4m,n)$),
         \texttt{weight\_hh\_l0} (shape $(4m,m)$) and the sum of the two
         bias vectors.
-  \item Loop over $t$: one matrix product, split in four chunks in the
-        order $(i,f,g,o)$, apply $\sigma,\sigma,\tanh,\sigma$, then
-        update $c$ and $h$ as in the definition.
-  \item Compare with the module's output by \texttt{torch.allclose}.
+  \item Loop over the time: one matrix product, split into four chunks in the
+        order input gate, forget gate, candidate, output gate; apply $\sigma,\sigma,\tanh,\sigma$; then
+        update the cell and the output.
+  \item Compare with the output of the module by \texttt{torch.allclose}.
         The module returns the outputs $h_1,\dots,h_T$ of the last
-        layer and the final pair $(h_T,c_T)$; with two layers, the
-        outputs of the first are the inputs of the second.
+        layer and the final pair $(h_T,c_T)$.
 \end{steps}
 \end{essmethod}
 
 \begin{esspitfall}
 \begin{tight}
   \item ``LSTMs have no vanishing gradient'' is too strong. Along the
-        cell path the factor is $\prod f$, close to $1$ only on the
+        cell path the factor is the product of the forget values, close to $1$ only on the
         coordinates and time spans where the network has \emph{learned}
         to keep its forget gates open; elsewhere the contributions
-        vanish by design, since forgetting is the purpose of the gate.
-  \item The total Jacobian also contains the paths through $h_{t-1}$,
-        products of weight matrices and derivatives of squashing
-        functions as in a simple RNN: they can vanish or explode. The
-        cell path does not remove them, it adds next to them a path
-        along which no factor exceeds $1$. The
-        precise statement: the LSTM \emph{can} propagate gradient
+        vanish by design. The paths through the gates can vanish or explode, as in a simple RNN.
+        The precise statement: the LSTM \emph{can} propagate gradient
         information over long distances along the coordinates where
         its forget gates are near $1$.
-  \item Two GRUs. The original paper applies the reset gate to
-        $h_{t-1}$ \emph{before} the matrix,
-        $\tilde h_t=\tanh\bigl(Wx_t+U(r_t\odot h_{t-1})\bigr)$; PyTorch
-        and cuDNN apply it \emph{after},
-        $r_t\odot(W_{hn}h_{t-1}+b_{hn})$. Since
-        $U(r\odot h)\neq r\odot(Uh)$ in general, these are different
-        functions (with $U=\bigl[\begin{smallmatrix}1&1\\0&1
-        \end{smallmatrix}\bigr]$, $h=(1,1)$, $r=(1,0)$: $(1,0)$ against
-        $(2,0)$). Other texts also swap $z_t$ and $1-z_t$. Weights
+  \item Two GRUs. The original paper applies the reset gate $r_t$ to the old state
+        \emph{before} the matrix,
+        $\tanh\bigl(Wx_t+U(r_t\odot h_{t-1})\bigr)$; PyTorch
+        applies it \emph{after},
+        $r_t\odot(W_{hn}h_{t-1}+b_{hn})$. These are different
+        functions: for $U=\begin{bsmallmatrix}1&1\\0&1
+        \end{bsmallmatrix}$, $h=(1,1)$, $r=(1,0)$, $U(r\odot h)=(1,0)$ and $r\odot(Uh)=(2,0)$. Weights
         trained in one convention cannot be loaded into the other.
+  \item In the PyTorch convention an update gate $z_t$ close to $1$ \emph{keeps} the old state; other texts swap $z_t$ and $1-z_t$.
   \item The original LSTM of 1997 had no forget gate and truncated the
         gradient through the gates; the version used today has the
         forget gate and computes the full gradient.
@@ -315,17 +375,16 @@ most of this gap, and no architecture beat both on all the tasks.
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{gated-rnn:exr:1}: parameter counts of an LSTM and a GRU
-        layer, per gate and as PyTorch counts them, and the free
-        parameters of the PyTorch GRU.
-  \item \exr{gated-rnn:exr:2}: with $f_t=1$, $i_t=0$ the cell is kept
+  \item \exr{gated-rnn:exr:1}: for $n=100$ and $m=256$ an LSTM has $365\,568$ parameters, a GRU $274\,176$; how
+        PyTorch counts them, and which are free.
+  \item \exr{gated-rnn:exr:2}: with $f_t=1$, $i_t=0$ the cell of an LSTM is kept
         exactly and the Jacobian along the cell is the identity; the
-        output gate decides when the content is revealed.
-  \item \exr{gated-rnn:exr:3}: the forget bias for a half-life of $50$
-        steps (inverting $\tau_{1/2}$).
-  \item \exr{gated-rnn:exr:4}: in the limit, a GRU with $z_t=0$, $r_t=1$ is a simple
-        RNN with $\tanh$ activation.
-  \item \exr{gated-rnn:exr:gru}: a $2\times2$ computation showing that
-        the original and the PyTorch GRU differ.
+        output gate decides when the content is shown.
+  \item \exr{gated-rnn:exr:3}: a half-life of $50$
+        steps needs the forget value $2^{-1/50}=0.98623$, that is the forget bias $4.272$.
+  \item \exr{gated-rnn:exr:4}: in the limit case $z_t=0$, $r_t=1$ a GRU is a simple
+        RNN with the activation $\tanh$.
+  \item \exr{gated-rnn:exr:gru}: a $2\times2$ computation that shows that
+        the original and the PyTorch GRU differ, $(1,0)$ against $(2,0)$.
 \end{tight}
 \end{essexercises}

@@ -5,64 +5,60 @@ feature extractor or as an initialization for fine-tuning. Inputs must
 be prepared exactly as the pretrained network expects, and every
 fitted preprocessing step must be fitted on training data only.
 Fine-tuning uses small, often layer-dependent, learning rates. Transfer
-helps most with little data and a similar domain.}
+helps most with little data and a similar task.}
 
 \esssection{Preprocessing images}
 
 \begin{essdef}[3]{Per-channel standardization}%
 {transfer-learning:sec:preprocessing}
-Pixel values are stored as integers in $[0,255]$. Three scalings are
-common: to $[0,1]$, $x/255$; to $[-1,1]$, $(x-127.5)/127.5$ (generative
-models); and \emph{per-channel standardization},
-$x^{(c)}\mapsto(x^{(c)}-\mu_c)/\sigma_c$ for each channel $c$, where
-$\mu_c$ and $\sigma_c$ are the mean and the standard deviation of
-channel $c$ over all pixels of all training images. The ImageNet
-values on $[0,1]$-scaled images, used by the \texttt{torchvision}
-models, are $\mu=(0.485,0.456,0.406)$ and $\sigma=(0.229,0.224,0.225)$
-for (R, G, B).
-\esswords{gradient descent on the first layer usually converges faster
-with centred inputs of unit scale: a large common mean makes the first
-layer badly conditioned, and multiplying the inputs by $c$ multiplies
-the effective learning rate of its weights by $c^2$. Standardizing does not change the set of
-models (it can be undone by changing $w$ and $b$,
-\exr{transfer-learning:exr:2}), only the optimization.}
+Pixel values are stored as integers between $0$ and $255$. Common scalings are
+$x/255$, to $[0,1]$; $(x-127.5)/127.5$, to $[-1,1]$ (generative
+models); and \emph{per-channel standardization}: every value $x$ of the channel $c$ becomes $(x-\mu_c)/\sigma_c$, where
+$\mu_c$ and $\sigma_c$ are the mean and the standard deviation of the
+channel $c$ over all pixels of all training images.
+
+The values used with ImageNet, for images scaled to $[0,1]$, and by the \texttt{torchvision}
+models are $\mu=(0.485,0.456,0.406)$ and $\sigma=(0.229,0.224,0.225)$
+for (R, G, B). A red value of $200$ becomes $200/255=0.784$, then $(0.784-0.485)/0.229=1.31$.
 \end{essdef}
 
-\begin{essthm}[3]{The dataset variance is not the mean image variance}%
-{transfer-learning:sec:preprocessing}
-For $N$ images of the same size, the variance of a channel over all
-pixels is the average within-image variance \emph{plus} the variance of
-the image means (law of total variance). With $s_i$ the standard
-deviation of image $i$, Jensen's inequality gives
-$\bigl(\frac1N\sum_is_i\bigr)^2\le\frac1N\sum_is_i^2$, which is at most
-the variance over all pixels: the average of the per-image standard
-deviations \emph{underestimates} the standard deviation of the dataset
-(equality only if all the images have the same mean and the same
-standard deviation).
+\begin{essthm}[2]{Why standardize the inputs}{transfer-learning:sec:preprocessing}
+Standardizing does not change the set of functions that the first layer can compute, because it can be undone by changing its weights and biases. It changes the training by gradient descent, for two reasons.
+\begin{tight}
+  \item Inputs with a large common mean make the first layer badly conditioned.
+  \item If the input $x$ of a unit $w^\top x$ is multiplied by $c>0$, a step on $w$ with the learning rate $\eta$ is a step with the rate $c^2\eta$ for the unscaled input. If the division by $255$ is
+        forgotten, the rate is multiplied by $255^2=65\,025$: $\eta=0.01$ acts like $650$.
+\end{tight}
 \end{essthm}
 
-\begin{essmethod}[3]{compute the channel statistics of a dataset}
-\begin{steps}
-  \item Use the training set only.
-  \item For each channel, accumulate over all batches the number $n$ of
-        pixels, the sum $s$ of the values and the sum $s_2$ of their
-        squares.
-  \item Return the mean $s/n$ and the standard deviation
-        $\sqrt{s_2/n-(s/n)^2}$ (for very large datasets, accumulate in
-        double precision).
-  \item Apply the same two values to the training, validation and test
-        data.
-\end{steps}
-\end{essmethod}
+\begin{essthm}[3]{Pooled variance}%
+{transfer-learning:prop:pooled}
+Consider one channel of $N$ images with the same number of pixels. Let $m_i$ and $s_i$ be the mean and the standard deviation of the image $i$, and $\mu$ and $\sigma$ those of all the
+pixels together. Then
+\[
+  \sigma^2=\frac1N\sum_{i=1}^Ns_i^2+\frac1N\sum_{i=1}^N(m_i-\mu)^2\qquad\text{and}\qquad\frac1N\sum_{i=1}^Ns_i\le\sigma,
+\]
+with equality in the second formula only if all the images have the same mean and the same
+standard deviation.
+\esswords{the variance over all pixels is the mean of the variances inside the images \emph{plus} the variance of the image means. The average of the standard
+deviations of the images \emph{underestimates} the standard deviation of the dataset: it forgets that some images are dark and others bright.}
+\end{essthm}
 
-\begin{essex}[2]{Two images of two pixels}%
-{transfer-learning:sec:preprocessing}
-Grey-level images $(0.1,0.3)$ and $(0.6,0.8)$
-(\exr{transfer-learning:exr:1}). The four pixels have mean $0.45$ and
-variance $0.0725$: standard deviation $0.269$. Each image has standard
-deviation $0.1$, so the average of the per-image values is $0.1$. Total
-variance: the mean within-image variance $0.01$ plus the variance
-$0.0625$ of the image means $0.2$ and $0.7$ is $0.0725$.
+\begin{essproof}[1]{Expand around the mean of each image}{transfer-learning:prop:pooled}
+Let the image $i$ have the pixels $x_{i1},\dots,x_{iP}$, the mean $m_i$ and the standard deviation $s_i$, and let $\mu$ be the mean over all the images. Write $x_{ij}-\mu=(x_{ij}-m_i)+(m_i-\mu)$ and expand the square. Since $\sum_j(x_{ij}-m_i)=0$,
+\[
+  \sum_{j=1}^P(x_{ij}-\mu)^2=P\,s_i^2+P\,(m_i-\mu)^2 .
+\]
+Summing over the $N$ images and dividing by $NP$ gives the variance $\sigma^2$ of all the pixels as a sum of two terms. The inequality is Jensen's:
+$\bigl(\frac1N\sum_is_i\bigr)^2\le\frac1N\sum_is_i^2\le\sigma^2$.
+\end{essproof}
+
+\begin{essex}[2]{A dark and a bright image}%
+{transfer-learning:ex:pooled}
+Two grey-level images have two pixels each, $(0.1,0.3)$ and $(0.6,0.8)$. Each has the standard deviation $0.1$, so the average of the standard deviations is $0.1$.
+
+The image means are $0.2$ and $0.7$, and the mean of the four pixels is $0.45$. The variance over the four pixels is
+$0.1^2+\frac12(0.25^2+0.25^2)=0.01+0.0625=0.0725$, the standard deviation $0.269$: much larger than $0.1$.
 \end{essex}
 
 \esstikz{\begin{tikzpicture}[x=11cm, y=1cm, >=Stealth, font=\small]
@@ -79,55 +75,70 @@ $0.0625$ of the image means $0.2$ and $0.7$ is $0.0725$.
     font=\scriptsize] {all pixels: mean $0.45$, std $0.269$}
     (0.719,1.25);
   \draw[bookpitfall, dashed] (0.45,-0.1) -- (0.45,1.25);
-\end{tikzpicture}}{The example: the pixels of image 1 (blue dots) and
-of image 2 (orange dots). Each double arrow spans one standard
+\end{tikzpicture}}{The pixels of a dark image (image 1, blue dots) and
+of a bright one (image 2, orange dots). Each double arrow spans one standard
 deviation on each side of a mean. Inside each image the spread is
 $0.1$; over the four pixels (red, mean $0.45$) it is $0.269$, because
-the two image means are far apart.}
+the two image means are far apart (book, Figure~\bk{transfer-learning:fig:pooled}).}
+
+\begin{essmethod}[2]{compute the channel statistics of a dataset}
+Input: the images of the training set. Output: the mean $\mu_c$ and the standard deviation $\sigma_c$ of each channel over all pixels.
+\begin{steps}
+  \item For each channel, accumulate over all batches the number $n$ of
+        pixels, the sum $s$ of the values and the sum $s_2$ of their
+        squares (for very large datasets, in double precision).
+  \item Return the mean $s/n$ and the standard deviation
+        $\sqrt{s_2/n-(s/n)^2}$.
+  \item Apply the same values to the training, validation and test
+        data.
+\end{steps}
+\end{essmethod}
 
 \begin{essdef}[2]{Data augmentation}%
 {transfer-learning:sec:preprocessing}
 Random crops, flips, small rotations or colour changes create new
-training images with the same label (the transformation must not change
-the label): they encode invariances the model should have and act as a
-regularizer. They are applied to training
+training images with the same label. They encode invariances that the model should have and act as a
+regularizer.
+
+The transformation must not change
+the label: a flip is harmless for cats, not for letters. Augmentation is applied to training
 images only; evaluation uses the deterministic transform.
 \end{essdef}
 
 \esssection{Why features transfer}
 
-\begin{essthm}[3]{From general to specific features}%
+\begin{essthm}[2]{From general to specific features}%
 {transfer-learning:sec:why}
-A CNN trained for classification computes a hierarchy of features:
+A convolutional network trained for classification computes a hierarchy of features:
 oriented edges and colour blobs in the first layer, textures and simple
 patterns next, parts of objects in the middle, class-specific
-configurations near the top. The first layers are \emph{general}
-(similar features are found for different sets of natural images), the
-last ones \emph{specific} to the training task. Empirical findings
-quoted in the book: with the first $n$ layers transferred and frozen,
-the accuracy falls as $n$ grows, more so for more different tasks; initializing with transferred features
-and fine-tuning helps even when the new dataset is large; a linear
-classifier on the penultimate features of an ImageNet network is a hard
+configurations near the top. The first layers are \emph{general}: networks trained on different sets of natural images find similar features. The
+last ones are \emph{specific} to the training task.
+
+\emph{An experiment} (Yosinski, Clune, Bengio and Lipson, 2014, quoted in the book). The first $n$ of $8$ layers are copied from a network trained on half of the classes of ImageNet, and the other layers are trained on the other half.
+\begin{tight}
+  \item Copied layers \emph{frozen}: the first two are transferred almost without loss; for larger $n$ the accuracy falls, more so for more different tasks.
+  \item Copied layers \emph{fine-tuned}: the result is better than training on the new half alone, by $1.6$ points on average, although this half is large.
+\end{tight}
+A linear classifier on the features before the last layer of an ImageNet network is a hard
 baseline for many vision tasks.
 \end{essthm}
 
 \esssection{Feature extraction}
 
 \begin{essmethod}[3]{use a pretrained network as a feature extractor}
+Input: a network pretrained on a large dataset and the labelled images of a new task. Output: a classifier for the new task; the network itself is not trained.
 \begin{steps}
-  \item Preprocess the images exactly as for the pretrained network
-        (its statistics, resizing and cropping).
-  \item Remove the last, task-specific, layer; freeze the rest; put the
-        network in evaluation mode (batch normalization in inference
-        mode).
-  \item Take the output of global average pooling as a fixed feature
+  \item Preprocess the images exactly as for the pretrained network:
+        its statistics, its resizing and cropping.
+  \item Remove the last layer, which is specific to the old task; freeze the rest (the \emph{backbone}) and put it in evaluation mode, so that batch normalization uses its running statistics.
+  \item Take the output of the global average pooling as a fixed feature
         vector ($512$ numbers for ResNet-18, $2048$ for ResNet-50).
-  \item Either train a new linear layer on top (\emph{linear probing}),
-        or extract the features once and train any classifier on them
-        (logistic regression, SVM, random forest), possibly after a
+  \item Train a new linear layer on these vectors (\emph{linear probing}),
+        or any other classifier (logistic regression, SVM, random forest), possibly after a
         PCA when there are only a few hundred examples.
   \item Fit every fitted step (standardization, PCA, classifier) on the
-        training data only, in a pipeline; tune the hyperparameters by
+        training data only, in a pipeline, and tune the hyperparameters by
         cross-validation on the training set.
 \end{steps}
 \end{essmethod}
@@ -135,42 +146,52 @@ baseline for many vision tasks.
 \esssection{Fine-tuning}
 
 \begin{essmethod}[3]{fine-tune a pretrained network}
-\emph{Fine-tuning} continues training the pretrained weights on the new
-task, starting from their pretrained values, together with a new head.
+Input: a pretrained network and the labelled images of a new task. Output: a network whose pretrained weights have been trained further on the new task, with a new last layer, the \emph{head}.
 \begin{steps}
   \item Replace the head by a new layer with the right number of
-        classes.
+        classes and random weights.
   \item Choose which layers to train: the less data, and the closer the
-        new task to the source task, the fewer. Only the head for very
+        new task to the old one, the fewer. Only the head for very
         small datasets; the last stage and the head for small ones;
         everything for large ones.
   \item Use small learning rates for the pretrained layers: about ten
         times smaller than for training from scratch, smaller still for
-        earlier layers (\emph{discriminative} learning rates), with
+        earlier layers (\emph{discriminative} learning rates), with a
         warm-up.
-  \item Preferably train the head first with the backbone frozen, then
-        fine-tune everything (``linear probing then fine-tuning''):
-        this protects the features and (Kumar et al., quoted) improves
-        robustness to distribution shift.
-  \item With very small batches, keep the batch normalization layers in
-        evaluation mode (frozen statistics) or freeze them entirely.
-        In PyTorch \texttt{requires\_grad = False} freezes only the
-        learned scales and shifts; the running statistics are frozen by
-        \texttt{eval()}.
+  \item Preferably train the head first with the other layers frozen, then
+        everything: the first error signals of a random head are meaningless and can destroy the features.
 \end{steps}
-Example: ResNet-18 with a new head for $5$ classes ($512\cdot5+5=2\,565$
-parameters) and its last stage trainable: $8.4$ of the $11.2$ million
+\emph{Example.} ResNet-18 with a new head for $5$ classes has $512\cdot5+5=2\,565$
+parameters in the head; if its last stage is trained too, $8.4$ of the $11.2$ million
 parameters are trained.
 \end{essmethod}
+
+\begin{essthm}[2]{Batch normalization during fine-tuning}{transfer-learning:sec:finetuning}
+A batch normalization layer has two kinds of numbers for each channel: a scale and a shift, learned by gradient descent, and a running mean and variance, which are not. In PyTorch its behaviour depends on two settings:
+\begin{center}\small
+\begin{tabular}{llll}
+\toprule
+mode & \texttt{requires\_grad} & scale and shift & normalizes with, and running values\\
+\midrule
+\texttt{train()} & \texttt{True} & trained & batch statistics; running values change\\
+\texttt{train()} & \texttt{False} & fixed & batch statistics; running values change\\
+\texttt{eval()} & \texttt{True} & trained & running values, which stay fixed\\
+\texttt{eval()} & \texttt{False} & fixed & running values, which stay fixed\\
+\bottomrule
+\end{tabular}
+\end{center}
+Only the last row freezes the layer completely: with \texttt{requires\_grad = False} alone, its output still changes. With very small batches, keep these layers in evaluation mode, because the batch statistics are noisy.
+\end{essthm}
 
 \esssection{When does transfer help?}
 
 \begin{essthm}[2]{What to do, by dataset size and task similarity}%
 {transfer-learning:sec:when}
+Usual rules of thumb for a new task and a pretrained network:
 \begin{center}\small
 \begin{tabular}{lp{5cm}p{5.4cm}}
 \toprule
-& similar task to the source & different task\\
+& new task similar to the old one & different task\\
 \midrule
 small dataset & feature extraction, linear head
   & features of earlier layers; careful fine-tuning\\
@@ -183,43 +204,43 @@ Transfer is most useful with little labelled data. For images very
 different from natural photographs (medical scans, multispectral
 satellite images, spectrograms) the general early features still help,
 the higher ones less, and \emph{negative transfer}, where pretraining
-hurts, is possible. Inputs with a different number of channels need an
-adapted first layer (for grey-level images, the sum of the three RGB
-filters, which amounts to repeating the grey channel three times).
+hurts, is possible.
+\end{essthm}
+
+\begin{essthm}[1]{Grey-level images in a network for colour images}{transfer-learning:sec:when}
+Let the first layer of a pretrained network have the kernels $K[o,c]$ from the colour $c=1,2,3$ to the output channel $o$. Repeating a grey-level image $x$ three times gives, with $\star$ the cross-correlation and $b_o$ the bias,
+\[
+  b_o+\sum_{c=1}^3K[o,c]\star x=b_o+\Bigl(\sum_{c=1}^3K[o,c]\Bigr)\star x :
+\]
+the same output as a layer with one input channel and the \emph{sum} of the three kernels.
+
+With $1\times1$ kernels $0.2$, $0.5$, $0.1$ and the grey value $2$: $0.8\cdot2=1.6$. The mean of the kernels would give $0.53$, three times less than what the next layers were trained on.
 \end{essthm}
 
 \begin{esspitfall}
 \begin{tight}
-  \item Compute $\mu_c$ and $\sigma_c$ on the training set only and
+  \item Compute the channel means and standard deviations on the training set only and
         apply them everywhere: recomputing them on the test data, or on
         all the data, leaks information about the evaluation set.
   \item With a \emph{pretrained} network, use the statistics it was
         trained with, not those of your dataset: its first layer
         expects exactly that input distribution.
-  \item Do not average per-image standard deviations.
-  \item Fitting a PCA (or any fitted step) on all the features before
+  \item Do not average the standard deviations of single images.
+  \item Fitting a PCA (or any other step) on all the features before
         splitting uses the test set to choose the projection; the
-        reported test accuracy can then be optimistic
-        (\exr{transfer-learning:exr:4}).
-  \item A learning rate too large at the start of fine-tuning lets the
-        first updates, driven by a randomly initialized head, distort
-        the pretrained features.
+        reported test accuracy can then be optimistic.
   \item A validation set is split off the training set, never taken
-        from the test set; augmentation is for training images only.
+        from the test set, and it is not augmented.
 \end{tight}
 \end{esspitfall}
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{transfer-learning:exr:1}: pooled standard deviation
-        against the average of per-image ones; the law of total
-        variance on four pixels.
+  \item \exr{transfer-learning:exr:1}: the pixels $0.1,0.3$ and $0.6,0.8$ of two images have together the standard deviation $0.269$, and the variance $0.0725=0.01+0.0625$.
   \item \exr{transfer-learning:exr:2}: standardization can be absorbed
-        in $w$ and $b$, yet matters for training (gradient descent is
-        not invariant to the reparametrization).
-  \item \exr{transfer-learning:exr:3}: counting the trainable
-        parameters of a fine-tuned ResNet-18.
-  \item \exr{transfer-learning:exr:4}: why fitting PCA before the split
-        is data leakage.
+        in the weights and the bias of the first layer, but it changes gradient descent.
+  \item \exr{transfer-learning:exr:3}: a ResNet-18 with a head for $5$ classes has $2\,565$ parameters in the head and $8\,393\,728$ in its last stage; training both trains $75\%$ of the network.
+  \item \exr{transfer-learning:exr:4}: fitting a PCA before the split
+        is data leakage; the cure is to split first and to fit every step on the training part.
 \end{tight}
 \end{essexercises}

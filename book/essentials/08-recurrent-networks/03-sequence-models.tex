@@ -14,7 +14,7 @@ choosing what each conditional may depend on.}
 \begin{essthm}[3]{Forward and backward summaries}%
 {sequence-models:prop:summaries}
 Let $F$ be a recurrent cell (simple, LSTM or GRU; for the LSTM the
-state is the pair $(h_t,c_t)$) and $x_1,\dots,x_T$ a sequence.
+state is the pair $(h_t,c_t)$) and $x_1,\dots,x_T$ a sequence. We write $x_{s:t}$ for $x_s,\dots,x_t$.
 \begin{tight}
   \item The forward state $h_t=F(h_{t-1},x_t)$, with $h_0$ fixed, is a
         function of $x_{1:t}$ only.
@@ -22,41 +22,60 @@ state is the pair $(h_t,c_t)$) and $x_1,\dots,x_T$ a sequence.
         $t=T,\dots,1$ from a fixed $b_{T+1}$, is a function of
         $x_{t:T}$ only.
 \end{tight}
-If the recurrence is started at an index $a$ from a fixed state
-$h_{a-1}$ and run on $x_a,x_{a+1},\dots$, then $h_t$ is a function of
+If the recurrence is started at another index $a$, from a fixed state
+$h_{a-1}$, and run on $x_a,x_{a+1},\dots$, then $h_t$ is a function of
 $x_{a:t}$ only, for every $t\ge a$.
 \esswords{the statement says what each state \emph{can} depend on;
-which information it actually keeps from its prefix or suffix is
+which information it actually keeps is
 learned. At $t=T$ the backward state has seen only $x_T$, at $t=1$ the
 whole sequence; the forward state is the opposite.}
 \end{essthm}
 
-\begin{essproof}[2]{Induction on the time index}%
+\begin{essproof}[1]{Induction on the time index}%
 {sequence-models:prop:summaries}
-$h_0$ is a constant, and if $h_{t-1}$ is a function of $x_{1:t-1}$,
-then $F(h_{t-1},x_t)$ is a function of $x_{1:t}$. The backward case is
-the same induction, downward from $b_{T+1}$. Nothing uses the fact that
-the first index is $1$.
+\emph{Forward}, $h_t=F(h_{t-1},x_t)$: $h_0$ is a constant, and if $h_{t-1}$ is a function of $x_{1:t-1}$,
+then $h_t$ is a function of $x_{1:t-1}$ and $x_t$, that is of $x_{1:t}$.
+
+\emph{Backward}, $b_t=F(b_{t+1},x_t)$: $b_{T+1}$ is a constant, and if $b_{t+1}$ is a function of $x_{t+1:T}$, then $b_t$ is a function of $x_{t:T}$.
+
+Nothing uses the fact that the first index is $1$.
 \end{essproof}
+
+\begin{essex}[2]{A cell for mental arithmetic}{sequence-models:ex:linear}
+Take scalars, the cell $F(h,x)=\tfrac12h+x$, the initial states $h_0=b_4=0$ and the sequence $x=(4,2,8)$.
+\begin{center}\small
+\begin{tabular}{lcccl}
+\toprule
+$t$ & $1$ & $2$ & $3$ & the longest summary\\
+\midrule
+forward $h_t=\frac12h_{t-1}+x_t$ & $4$ & $4$ & $10$ & $h_3=x_3+\frac12x_2+\frac14x_1$\\
+backward $b_t=\frac12b_{t+1}+x_t$ & $7$ & $6$ & $8$ & $b_1=x_1+\frac12x_2+\frac14x_3$\\
+\bottomrule
+\end{tabular}
+\end{center}
+If $x_1$ changes, all the $h_t$ change but only $b_1$; if $x_3$ changes, all the $b_t$ change but only $h_3$.
+
+\emph{By flipping}: the forward recurrence on $(8,2,4)$ gives $(8,6,7)$; flipped back, this is $(b_1,b_2,b_3)=(7,6,8)$.
+\end{essex}
 
 \esssection{The backward RNN by flipping}
 
-\begin{essmethod}[3]{build a backward RNN from a forward one}
+\begin{essmethod}[2]{build a backward RNN from a forward one}
+Input: a sequence $x_1,\dots,x_T$ and a forward recurrent network with the cell $F$. Output: the backward states $b_t=F(b_{t+1},x_t)$, where $b_t$ summarizes $x_t,\dots,x_T$.
 \begin{steps}
   \item Flip the sequence along the time axis:
         $(x_T,x_{T-1},\dots,x_1)$ (\texttt{torch.flip(x, [0])} when
         time is dimension $0$).
-  \item Run a forward RNN on it. Its $k$-th output $h'_k$ has seen the
+  \item Run the forward network on it. Its $k$-th output $h'_k$ has seen the
         first $k$ elements of the flipped sequence,
         $x_T,\dots,x_{T-k+1}$.
-  \item Flip the outputs back. The output stored at position
-        $t=T-k+1$ has seen $x_{t:T}$: it is $b_t=h'_{T-t+1}$, since
+  \item Flip the outputs back. The output $h'_k$ is now at the position
+        $t=T-k+1$ and has seen $x_t,\dots,x_T$: it is $b_t$, since
         $h'_k=F(h'_{k-1},x_{T-k+1})$ reads $b_t=F(b_{t+1},x_t)$.
-  \item Check the bookkeeping. PyTorch's \texttt{nn.LSTM} with
-        \texttt{bidirectional=True} has a reverse direction: copying
-        its reverse weights into the forward LSTM reproduces the
-        second half of its output. And perturbing $x_1$ changes $b_1$
-        and leaves $b_2,\dots,b_T$ unchanged.
+  \item Check the bookkeeping: a change of $x_1$ must change $b_1$
+        and leave $b_2,\dots,b_T$ unchanged. For an LSTM one can also copy the reverse weights of \texttt{nn.LSTM} with
+        \texttt{bidirectional=True} into the forward LSTM: the result must be the
+        second half of the output of that module.
 \end{steps}
 \end{essmethod}
 
@@ -98,33 +117,55 @@ the first index is $1$.
   \node[lab, align=left, anchor=west] at (6.6,-4.3)
     {$b_t=h'_{T-t+1}$ summarizes\\ the suffix $x_{t:T}$};
 \end{tikzpicture}}{A backward RNN implemented with a forward one, for
-$T=4$ (book, Figure~\bk{sequence-models:fig:flip}). The grey arrows are
-the two flips. Below each output: the inputs it has seen. After the
+$T=4$ (book, Figure~\bk{sequence-models:fig:flip}). Each input keeps its colour; the grey vertical arrows are
+the two flips, the blue arrows the recurrence. Below each output: the inputs it has seen. After the
 second flip, position $t$ holds a summary of $x_{t:T}$.}
 
 \esssection{Bidirectional RNNs}
 
 \begin{essdef}[3]{Bidirectional RNN}{sequence-models:sec:bidirectional}
 A \emph{bidirectional} RNN (Schuster and Paliwal, 1997) runs a forward
-and a backward RNN, with their own weights, over the same sequence and
+RNN with the cell $F_\to$ and a backward RNN with the cell $F_\leftarrow$, each with its own weights, over the same sequence $x_1,\dots,x_T$, and
 combines their states at each position:
 \[
   \overrightarrow h_t=F_{\to}(\overrightarrow h_{t-1},x_t),\qquad
   \overleftarrow h_t=F_{\leftarrow}(\overleftarrow h_{t+1},x_t),\qquad
   s_t=\mathrm{combine}(\overrightarrow h_t,\overleftarrow h_t).
 \]
-The state $s_t$ is a function of the whole sequence $x_{1:T}$, in
-practice often with an emphasis on the neighbourhood of $t$. Common combinations: the
+The state $s_t$ is a function of the whole sequence, in
+practice often with an emphasis on the neighbourhood of $t$.
+
+Common combinations, for states in $\R^m$: the
 concatenation $(\overrightarrow h_t,\overleftarrow h_t)\in\R^{2m}$ (the
 PyTorch default), the sum, a weighted sum
-$\alpha\overrightarrow h_t+(1-\alpha)\overleftarrow h_t$, a linear map
+$\alpha\overrightarrow h_t+(1-\alpha)\overleftarrow h_t$ with $\alpha\in[0,1]$, a linear map
 of the concatenation.
-\esswords{it is a natural choice whenever the whole sequence is available
-before any output is needed (tagging the words of a sentence, speech
+\esswords{in ``the bank of the river'' the meaning of ``bank'' is decided by a later word. A bidirectional RNN is a natural choice whenever the whole sequence is available
+before any output is needed: tagging words, speech
 recognition on recorded audio, inferring the hidden states of a
-recorded trajectory). It cannot predict the future, nor give the
+recorded trajectory. It cannot predict the future, nor give the
 factors of a probability distribution over sequences.}
 \end{essdef}
+
+\esstikz{\begin{tikzpicture}[
+  st/.style={draw, circle, minimum size=7mm, inner sep=0pt, font=\scriptsize},
+  io/.style={draw, rectangle, rounded corners=2pt, minimum size=6.5mm, inner sep=1pt, font=\scriptsize},
+  ar/.style={-{Stealth[length=1.8mm]}, thick}]
+  \foreach \t in {1,2,3,4} {
+    \node[io, minimum width=11mm] (x\t) at (2*\t+0.2,0) {$x_{\t}$};
+    \node[st, fill=bookaccent!15] (f\t) at (2*\t,1.3) {$\overrightarrow{h}_{\t}$};
+    \node[st, fill=bookexample!20] (b\t) at (2*\t+0.7,2.5) {$\overleftarrow{h}_{\t}$};
+    \node[io, fill=bookkey!12] (s\t) at (2*\t+0.35,3.8) {$s_{\t}$};
+    \draw[ar] (x\t) -- (f\t);
+    \draw[ar] (2*\t+0.7,0.33) -- (b\t);
+    \draw[ar, gray] (f\t) -- (s\t);
+    \draw[ar, gray] (b\t) -- (s\t);
+  }
+  \foreach \t/\u in {1/2,2/3,3/4} {
+    \draw[ar, bookaccent] (f\t) -- (f\u);
+    \draw[ar, bookexample!80!black] (b\u) -- (b\t);
+  }
+\end{tikzpicture}}{A bidirectional RNN. The forward chain (blue) runs from left to right, the backward chain (orange) from right to left, with separate weights. The combination $s_t$ (green) uses $\overrightarrow h_t$, a summary of $x_1,\dots,x_t$, and $\overleftarrow h_t$, a summary of $x_t,\dots,x_T$ (book, Figure~\bk{sequence-models:fig:birnn}).}
 
 \esssection{Autoregressive sequence models}
 
@@ -132,46 +173,76 @@ factors of a probability distribution over sequences.}
 {sequence-models:sec:autoregressive}
 Any joint distribution of a sequence factorizes by the chain rule,
 $p(x_1,\dots,x_T)=\prod_{t=1}^Tp(x_t\mid x_{<t})$ with
-$x_{<t}=x_{1:t-1}$ ($x_{<1}$ empty). To predict $x_t$ the state must
-have seen $x_{<t}$ and \emph{not} $x_t$, so the RNN is run on the
+$x_{<t}=(x_1,\dots,x_{t-1})$ (empty for $t=1$). To predict $x_t$ the state must
+have seen $x_{<t}$ and \emph{not} $x_t$.
+
+So the RNN, with the cell $F$, is run on the
 sequence shifted by one step, $(x_0,x_1,\dots,x_{T-1})$, with $x_0$ a
 fixed start symbol (a zero vector, a learned vector, a special token):
 \[
   h_t=F(h_{t-1},x_t)\ \ (t=0,\dots,T-1),\quad h_{-1}\text{ fixed},
-  \qquad p_\theta(x_t\mid x_{<t})=\pi\bigl(x_t;\,G(h_{t-1})\bigr),
+  \qquad p_\theta(x_t\mid x_{<t})=\pi\bigl(x_t;\,G(h_{t-1})\bigr).
 \]
-where $G$ is an output layer and $\pi(\cdot;\eta)$ a distribution with
+Here $G$ is an output layer, $\theta$ the vector of all the weights, and $\pi(\cdot;\eta)$ a distribution with
 parameters $\eta$: a softmax over a vocabulary for discrete symbols, a
-Gaussian with mean and log-variance $G(h_{t-1})$ for real vectors. The
-state $h_{t-1}$ is a function of $x_{0:t-1}$, so the conditional of
-$x_t$ depends on the past only.
+Gaussian with mean and log-variance $G(h_{t-1})$ for real vectors.
+
+The state $h_{t-1}$ is a function of $x_0,\dots,x_{t-1}$, so the conditional of
+$x_t$ depends on the past only. The model restricts the general factorization: it uses the past only through a vector of fixed size.
 \end{essdef}
+
+\esstikz{\begin{tikzpicture}[
+  st/.style={draw, circle, minimum size=7mm, inner sep=0pt, font=\scriptsize, fill=bookaccent!15},
+  io/.style={draw, rectangle, rounded corners=2pt, minimum height=6.5mm, minimum width=8mm, inner sep=1pt, font=\scriptsize},
+  ar/.style={-{Stealth[length=1.8mm]}, thick}]
+  \foreach \t/\prev in {1/0,2/1,3/2,4/3} {
+    \node[io] (x\t) at (2.7*\t,0) {$x_{\prev}$};
+    \node[st] (h\t) at (2.7*\t,1.3) {$h_{\prev}$};
+    \node[io, fill=bookkey!12] (p\t) at (2.7*\t,2.7) {$p_\theta(x_{\t}\mid x_{<\t})$};
+    \node[io, fill=bookexample!15] (y\t) at (2.7*\t,4.0) {$x_{\t}$};
+    \draw[ar] (x\t) -- (h\t); \draw[ar] (h\t) -- node[right, font=\scriptsize]{$G$} (p\t);
+    \draw[ar, gray, dashed] (y\t) -- node[right, font=\scriptsize]{target} (p\t);
+  }
+  \foreach \t/\u in {1/2,2/3,3/4} \draw[ar, bookaccent] (h\t) -- (h\u);
+  \foreach \t/\u in {1/2,2/3,3/4} \draw[ar, bookpitfall, densely dotted] (y\t.east) -- ++(0.95,0) |- (x\u.west);
+\end{tikzpicture}}{An autoregressive RNN for $T=4$. The input (bottom row) is the sequence shifted by one step; the state $h_{t-1}$ (blue) has seen $x_0,\dots,x_{t-1}$, and the output layer $G$ gives the distribution of $x_t$ (green). In training the inputs are the observed elements; in generation (dotted red) each sampled $x_t$ (orange) becomes the next input (book, Figure~\bk{sequence-models:fig:autoregressive}).}
 
 \begin{essthm}[3]{An autoregressive RNN is a normalized model}%
 {sequence-models:prop:normalized}
-For an autoregressive RNN with discrete $x_t$ and any parameters
-$\theta$,
+Let an autoregressive RNN with the parameters $\theta$ give, for each $t$, a distribution $p_\theta(\cdot\mid x_{<t})$ of the discrete element $x_t$, computed from $x_{<t}=(x_1,\dots,x_{t-1})$ only. Then, for all values of $\theta$,
 \[
-  \sum_{x_{1:T}}\ \prod_{t=1}^Tp_\theta(x_t\mid x_{<t})=1.
+  \sum_{x_1,\dots,x_T}\ \prod_{t=1}^Tp_\theta(x_t\mid x_{<t})=1.
 \]
 For densities, the same holds with integrals.
 \end{essthm}
 
-\begin{essproof}[3]{Sum over the last element first}%
+\begin{essproof}[2]{Sum over the last element first}%
 {sequence-models:prop:normalized}
-Only the last factor depends on $x_T$, and it sums to $1$ because it is
-a distribution over $x_T$ for each fixed $x_{<T}$. What remains is the
-same expression with $T-1$ in place of $T$: induction. (For densities,
-Tonelli's theorem allows this order of integration.) The one property
+Let $S_T$ be the sum of $\prod_{t=1}^Tp_\theta(x_t\mid x_{<t})$ over all the sequences. The factors with $t\le T-1$ do not contain $x_T$, so
+\[
+  S_T=\sum_{x_1,\dots,x_{T-1}}\ \prod_{t=1}^{T-1}p_\theta(x_t\mid x_{<t})\ \Bigl(\sum_{x_T}p_\theta(x_T\mid x_{<T})\Bigr)=S_{T-1},
+\]
+because the bracket is the total mass of a distribution over $x_T$. For $T=1$ the sum is $1$; hence $S_T=1$. For densities, Tonelli's theorem allows this order of integration.
+
+The one property
 used: each factor is a distribution over $x_t$ whose parameters
-\emph{do not depend on} $x_t$. The shifted input guarantees it.
+do not depend on $x_t$ nor on later elements. The shifted input guarantees it.
 \end{essproof}
 
+\begin{essthm}[2]{Which conditionals may be multiplied?}{sequence-models:ex:order}
+A product of conditional distributions, one for each element of a sequence, is a distribution over sequences if there is an \emph{order} of the elements such that each factor uses only elements that come earlier in this order than the one it predicts. The last element is then in a single factor and can be summed first, then the one before it, and so on.
+
+The order of time is one possibility, the reverse order $p(x_3)\,p(x_2\mid x_3)\,p(x_1\mid x_2,x_3)$ another; any fixed permutation works.
+
+\emph{Without an order}: let $x_1,x_2\in\{0,1\}$, and let $q(x_1\mid x_2)$ and $q(x_2\mid x_1)$ both be $0.9$ if $x_1=x_2$ and $0.1$ otherwise. No factor sees the element that it predicts, but the product is $0.81$ for $(0,0)$ and $(1,1)$ and $0.01$ for $(0,1)$ and $(1,0)$. The sum is $1.64$, not $1$.
+\end{essthm}
+
 \begin{essmethod}[3]{train and sample an autoregressive RNN}
+Input: observed sequences, and a model $p_\theta(x_t\mid x_{<t})$ computed by an RNN from the start symbol $x_0$ and the past $x_{<t}=(x_1,\dots,x_{t-1})$. Output: the parameters $\theta$, then new sequences.
 \begin{steps}
   \item \emph{Loss.} The negative log-likelihood of an observed
         sequence is a sum of per-step losses,
-        $-\log p_\theta(x_{1:T})=-\sum_{t=1}^T
+        $-\sum_{t=1}^T
         \log p_\theta(x_t\mid x_{<t})$: cross-entropies for a softmax
         output, Gaussian negative log-likelihoods for a Gaussian output
         (squared errors, up to constants, when the variance is fixed).
@@ -183,32 +254,36 @@ used: each factor is a distribution over $x_t$ whose parameters
         $p_\theta(\cdot\mid x_0)$, feed it as the next input, draw
         $x_2$, and so on. To forecast, run the RNN on the observed
         part, then continue in the same way.
-  \item \emph{Exposure bias.} In generation the model is conditioned
-        on its own samples, which can drift away from the training
-        data; \emph{scheduled sampling} (Bengio et al., 2015) is meant
-        to reduce the mismatch by progressively replacing observed
-        inputs with the model's predictions during training; its loss
-        is no longer the negative log-likelihood.
 \end{steps}
 \end{essmethod}
+
+\begin{essdef}[1]{Exposure bias, scheduled sampling}{sequence-models:sec:autoregressive}
+An autoregressive RNN is trained on inputs taken from real sequences, but in generation its inputs are its own samples. A small error changes the next input, which makes the next prediction a little worse, and so on: the sequence can drift away from the data. This mismatch is the \emph{exposure bias}.
+
+\emph{Scheduled sampling} (Bengio et al., 2015) is meant to reduce it. In training, the next input is the observed element with probability $\epsilon$, and an element drawn from the prediction of the model with probability $1-\epsilon$; $\epsilon$ starts near $1$ and decreases. The targets remain the observed elements.
+
+The loss is then no longer the negative log-likelihood, and the gradient ignores that the samples depend on the parameters.
+\end{essdef}
 
 \begin{essex}[2]{A binary autoregressive RNN}{sequence-models:ex:binary}
 Let $x_t\in\{0,1\}$, $T=3$, start symbol $x_0=0$, scalar state
 $h_t=\tanh(0.5\,h_{t-1}+2x_t)$ with $h_{-1}=0$ (so $h_0=0$), and
-$p(x_t=1\mid x_{<t})=\sigma(3h_{t-1}-1)$. For $x=(1,0,1)$:
-$p(x_1=1)=\sigma(-1)=0.2689$; then $h_1=\tanh2=0.9640$,
-$p(x_2=1\mid x_1)=0.8690$, factor $1-0.8690=0.1310$; then
-$h_2=\tanh(0.4820)=0.4479$, $p(x_3=1\mid x_{1:2})=0.5851$. So
-$p(1,0,1)=0.2689\times0.1310\times0.5851=0.0206$ and $-\log p=3.8818$.
-The eight sequences have probabilities
-\[
-  \begin{array}{cccccccc}
-  000 & 001 & 010 & 011 & 100 & 101 & 110 & 111\\
-  0.3907 & 0.1437 & 0.0258 & 0.1709 & 0.0146 & 0.0206 & 0.0289 & 0.2048
-  \end{array}
-\]
-which sum to $1$. The weights encode that a $1$ makes another $1$
-likely: $p(111)$ is about ten times $p(101)$.
+$p(x_t=1\mid x_{<t})=\sigma(3h_{t-1}-1)$ with the logistic sigmoid $\sigma$. For $x=(1,0,1)$:
+\begin{center}\small
+\begin{tabular}{cccc}
+\toprule
+$t$ & $h_{t-1}$ & $p(x_t=1\mid x_{<t})$ & factor of $x_t$\\
+\midrule
+$1$ & $0$ & $\sigma(-1)=0.2689$ & $0.2689$\\
+$2$ & $\tanh(2)=0.9640$ & $\sigma(1.8921)=0.8690$ & $1-0.8690=0.1310$\\
+$3$ & $\tanh(0.4820)=0.4479$ & $\sigma(0.3436)=0.5851$ & $0.5851$\\
+\bottomrule
+\end{tabular}
+\end{center}
+So $p(1,0,1)=0.2689\times0.1310\times0.5851=0.0206$, and the loss of this sequence is $-\log p=3.8818$.
+
+The weights encode that a $1$ makes another $1$
+likely: $p(1,1,1)=0.2048$ is about ten times $p(1,0,1)$.
 \end{essex}
 
 \esstikz{\begin{tikzpicture}
@@ -223,30 +298,42 @@ likely: $p(111)$ is about ten times $p(101)$.
     (000,0.3907) (001,0.1437) (010,0.0258) (011,0.1709)
     (100,0.0146) (101,0.0206) (110,0.0289) (111,0.2048)};
 \end{axis}
-\end{tikzpicture}}{The distribution over the eight binary sequences
-defined by the autoregressive RNN of
-Example~\bk{sequence-models:ex:binary} (the values of the book's
-table). The bars sum to $1$, whatever the weights.}
+\end{tikzpicture}}{The probabilities of the eight binary sequences of length $3$ under the RNN with the state
+$h_t=\tanh(0.5\,h_{t-1}+2x_t)$ and $p(x_t=1\mid x_{<t})=\sigma(3h_{t-1}-1)$ (book, Example~\bk{sequence-models:ex:binary}). They sum to $1$, and they would for any other weights.}
+
+\begin{essex}[2]{A model that sees what it predicts}{sequence-models:ex:binary}
+Take the binary RNN $h_t=\tanh(0.5\,h_{t-1}+2x_t)$, $h_0=0$, on the \emph{unshifted} sequence $(x_1,x_2,x_3)$, and use $\sigma(3h_t-1)$, where $h_t$ has seen $x_t$, as ``$p(x_t=1\mid\cdot)$''.
+
+For $(1,1,1)$ the three factors are $0.8690$, $0.8764$, $0.8765$, with the product $0.6675$. For $(0,0,0)$ they are three times $1-\sigma(-1)=0.7311$, with the product $0.3907$. These two products already have a sum greater than $1$; the sum over the eight sequences is $3.18$.
+
+Such a model can bring its training
+loss as close to $0$ as we like by copying its input, and
+it cannot generate, since it needs $x_t$ to predict $x_t$. The
+same holds for a bidirectional RNN, whose state has seen the whole sequence.
+\end{essex}
 
 \esssection{Which summary for which conditional}
 
 \begin{essthm}[3]{Four summaries from one cell}{sequence-models:sec:which}
-The same recurrent cell gives four summaries, depending on the
+A recurrent cell run on $x_1,\dots,x_T$, or on the shifted sequence that starts with a fixed symbol $x_0$, gives four summaries, depending on the
 direction and the shift:
 \begin{center}\small
-\begin{tabular}{p{0.27\linewidth}p{0.3\linewidth}p{0.33\linewidth}}
-\textbf{RNN} & \textbf{state and its summary} & \textbf{typical use}\\
-\hline
-forward, on $(x_0,\dots,x_{T-1})$ & $h_{t-1}$: $x_{0:t-1}$, the strict
-past & $p(x_t\mid x_{<t})$: generation, forecasting\\
-forward & $h_t$: $x_{1:t}$, the past and present & filtering, online
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.27\linewidth}>{\raggedright\arraybackslash}p{0.3\linewidth}>{\raggedright\arraybackslash}p{0.33\linewidth}}
+\toprule
+\textbf{RNN} & \textbf{state and what it has seen} & \textbf{typical use}\\
+\midrule
+forward, on $(x_0,\dots,x_{T-1})$ & $h_{t-1}$: $x_0,\dots,x_{t-1}$, the strict
+past & the factors $p(x_t\mid x_1,\dots,x_{t-1})$: generation, forecasting\\
+forward & $h_t$: $x_1,\dots,x_t$, past and present & filtering, online
 tagging\\
-backward & $b_t$: $x_{t:T}$, the present and future & smoothing (with
+backward & $b_t$: $x_t,\dots,x_T$, present and future & smoothing (with
 a past summary)\\
-bidirectional & $s_t$: $x_{1:T}$, everything & offline tagging and
-inference
+bidirectional & $s_t$: $x_1,\dots,x_T$, everything & offline tagging and
+inference\\
+\bottomrule
 \end{tabular}
 \end{center}
+\emph{Filtering} estimates a hidden quantity at time $t$ from the observations up to $t$, \emph{smoothing} from the whole recording. \emph{Online} tasks need the answer at time $t$, \emph{offline} tasks only at the end.
 \esswords{choosing the summary is choosing what each conditional
 distribution may depend on; the choice should follow the conditional
 independences of the model.}
@@ -257,43 +344,32 @@ independences of the model.}
   \item \emph{Flipping a padded batch} puts the padding first: a
         sequence of length $3$ padded to $5$ becomes
         $(0,0,x_3,x_2,x_1)$, and its backward states are computed
-        after reading two padding vectors. PyTorch's bidirectional
+        after reading two padding vectors. With the cell $F(h,x)=\frac12h+x+1$, started at $0$, the state is already $1.5$ when $x_3$ is read. PyTorch's bidirectional
         modules are correct when the batch is a
         \texttt{PackedSequence} (\texttt{pack\_padded\_sequence}); on
         a padded tensor they are not.
-  \item \emph{A model that sees what it predicts.} Run the RNN of the
-        example on the \emph{unshifted} sequence and use
-        $\sigma(3h_t-1)$ as ``$p(x_t=1\mid\cdot)$'': the eight products
-        sum to $3.18$, not $1$. Such a model can bring its training
-        loss as close to $0$ as we like by copying its input, and
-        cannot generate, since it needs $x_t$ to predict $x_t$. The
-        same holds for a bidirectional RNN. The product is guaranteed
-        to be a distribution when, in some order of the elements, each
-        factor uses only the elements before the one it predicts.
-  \item A sum such as $q(0\mid0)+q(1\mid1)$ takes a \emph{different}
+  \item For a conditional $q(x\mid x')$ of two bits, a sum such as $q(0\mid0)+q(1\mid1)$ takes a \emph{different}
         conditional for each value of its argument: it is not the
-        total mass of any single distribution ($1.6001$ in
-        \exr{sequence-models:exr:4}).
+        total mass of any single distribution, and need not be $1$.
   \item A Gaussian output with a learned variance must keep the
-        variance away from $0$ (a lower bound or a softplus): the loss
+        variance away from $0$, for example by a fixed lower bound: the loss
         tends to $-\infty$ if an error is exactly $0$ and its variance
-        shrinks (\exr{sequence-models:exr:5}).
+        shrinks.
 \end{tight}
 \end{esspitfall}
 
 \begin{essexercises}
 \begin{tight}
   \item \exr{sequence-models:exr:1}: the bookkeeping of the two flips
-        for $T=5$ ($h'_k$ is stored at $t=T-k+1$ and has seen
-        $x_{t:T}$).
-  \item \exr{sequence-models:exr:2}: the summary property for the LSTM
-        (state $(h_t,c_t)$) and for several layers.
+        for $T=5$: the $k$-th output on the flipped sequence is stored at $t=6-k$ and has seen
+        $x_t,\dots,x_5$.
+  \item \exr{sequence-models:exr:2}: the states of an LSTM, the pairs $(h_t,c_t)$, are summaries of the prefix or of the suffix too, also with several layers.
   \item \exr{sequence-models:exr:3}: one probability of the binary
-        example by hand, $p(1,1,1)=0.2048$.
-  \item \exr{sequence-models:exr:4}: why a conditional that sees its
-        own argument is not normalized.
-  \item \exr{sequence-models:exr:5}: Gaussian output with fixed
-        variance is least squares; with a predicted log-variance the
+        autoregressive RNN by hand, $p(1,1,1)=0.2048$.
+  \item \exr{sequence-models:exr:4}: a conditional that sees its
+        own argument is not normalized: $q(0\mid0)+q(1\mid1)=1.6001$.
+  \item \exr{sequence-models:exr:5}: a Gaussian output with fixed
+        variance gives least squares; with predicted log-variances the
         loss is a squared error weighted by the predicted precision
         plus a penalty on large variances.
 \end{tight}
