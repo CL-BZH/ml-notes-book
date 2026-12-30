@@ -7,7 +7,8 @@ Unrolled, it is a computational graph with shared weights;
 backpropagation on it (BPTT) is a backward recursion in time, with
 parameter gradients that are sums over the steps. The loss at a later
 step reaches an earlier state through a product of Jacobians, which
-vanishes or explodes geometrically: singular values control it.
+tends to vanish or to explode geometrically: singular values, not
+eigenvalues, bound it.
 Clipping and truncation are the practical remedies within this
 architecture.}
 
@@ -96,7 +97,8 @@ respect to $u$, and $\delta_t=\bar z_t=\nabla_{z_t}L\in\R^m$ is the
 \emph{error signal} at time $t$.
 
 \begin{essthm}[3]{BPTT}{rnn-bptt:thm:bptt}
-In the simple RNN ($z_t=W_{hh}h_{t-1}+W_{xh}x_t+b_h$, $h_t=\phi(z_t)$,
+In the simple RNN ($z_t=W_{hh}h_{t-1}+W_{xh}x_t+b_h$, $h_t=\phi(z_t)$
+with $\phi$ differentiable,
 $o_t=W_{ho}h_t+b_o$, $\hat y_t=\softmax(o_t)$,
 $L=-\sum_t\log\hat y_{t,y_t}$), let $\bar o_t=\hat y_t-e_{y_t}$, where
 $e_y\in\R^K$ is the one-hot vector of the class $y$. The gradients of
@@ -167,9 +169,9 @@ of $z_t$, at every $t$. With $\delta_t=\nabla_{z_t}L$,
 \]
 because the local derivative, with $h_{t-1}$ held fixed, is
 $[i=k]\,(h_{t-1})_l$: $z_{t,i}$ depends only on row $i$ of $W_{hh}$.
-In matrix form, with $\Delta\in\R^{m\times T}$ storing the error
-signals as columns and $H_-\in\R^{m\times T}$ the states
-$h_0,\dots,h_{T-1}$,
+In matrix form, with the columns of $\Delta\in\R^{m\times T}$ those of
+the error signals $\delta_t$ and the columns of $H_-\in\R^{m\times T}$
+those of the states $h_0,\dots,h_{T-1}$,
 \[
   \nabla_{W_{hh}}L=\sum_{t=1}^T\delta_t\,h_{t-1}^\top=\Delta H_-^\top:
 \]
@@ -226,7 +228,7 @@ $1$ & $(-0.2546,\ 0.2546)$ & $(-0.1666,\ 0.1070)$
 \end{tabular}
 \end{center}
 $L=2.7675$. The backward table is filled from $t=3$, with
-$\phi'(z_t)=1-h_t^2$. At $t=2$ the two children contribute
+$\phi'(z_t)=1-h_t^2$ (coordinatewise). At $t=2$ the two children contribute
 $W_{ho}^\top\bar o_2=(0.3447,-1.0342)$ (current loss) and
 $W_{hh}^\top\delta_3=(0.0259,0.4130)$ (future loss): on the second
 coordinate the future term is about $40\%$ of the direct one, with the
@@ -259,11 +261,12 @@ Consequences:
         the loss at time $s$ to $\bar h_t$ decreases at least
         geometrically with the distance $s-t$, whatever the inputs: the
         gradient contains almost no information about long-range
-        dependencies.
+        dependencies. The condition is \emph{sufficient}, not necessary.
   \item \emph{Exploding.} The contributions can grow exponentially only
         if $\gamma\sigma_1>1$: this condition is \emph{necessary}, not
-        sufficient, because the factors $\phi'(z_r)$ can be much
-        smaller than $\gamma$ when the units saturate.
+        sufficient. The factors $\phi'(z_r)$ can be much smaller than
+        $\gamma$ when the units saturate, and even the powers of a
+        matrix with $\sigma_1>1$ can tend to $0$.
 \end{tight}
 \esswords{proof in one line: the spectral norm is submultiplicative and
 the norm of a diagonal matrix is its largest absolute entry, so each
@@ -318,7 +321,7 @@ RNN with $m=50$ units, $W_{hh}=\sigma_1Q$ with $Q$ a random orthogonal
 matrix, random scalar inputs, $T=60$; average of $\log_{10}$ over $20$
 networks (book, Figure~\bk{rnn-bptt:fig:vanishing}, its data). With
 $\sigma_1=0.9$ (blue) the decay is guaranteed by the bound; with
-$\sigma_1=1.1$ (brown) the bound allows growth, but saturation makes
+$\sigma_1=1.1$ (orange) the bound allows growth, but saturation makes
 the product vanish anyway; with $\sigma_1=2$ (red) it grows. Right: the
 non-normal matrix of the example below; the largest entry of $W^d$
 (red) stays above $1$ (dashed line) for four steps although
@@ -338,19 +341,31 @@ growth. For a general matrix only $\rho\le\sigma_1$ holds; for a normal
 singular-value statements coincide.
 \end{essex}
 
+\begin{essex}[1]{Exploding gradients with zero eigenvalues}%
+{rnn-bptt:ex:nilpotent}
+$\tanh$ RNN without input, $W_{hh}=\begin{bmatrix}2&-2\\2&-2\end{bmatrix}$
+($W_{hh}^2=0$: both eigenvalues are $0$, while $\sigma_1=4$),
+$b_h=(2,10)$, $h_0=(0,1)$. The state stays close to $(0,1)$ during the
+first ten steps, the second unit is saturated, and each Jacobian is
+close to $M=\begin{bmatrix}2&-2\\0&0\end{bmatrix}$, with
+$M^d=2^{d-1}M$: $\norm{\partial h_{10}/\partial h_0}_2\approx1448$.
+With an activation, a small spectral radius does not prevent an
+explosion.
+\end{essex}
+
 \begin{essmethod}[3]{gradient norm clipping}
 \begin{steps}
   \item After \texttt{backward()}, compute the norm $\norm G$ of the
         full gradient $G$ (all parameters together).
   \item If $\norm G>c$ for a threshold $c$, replace $G$ by
-        $c\,G/\norm G$: the direction is kept, only the step length is
-        bounded.
+        $c\,G/\norm G$: the direction of $G$ is kept, its length is
+        bounded by $c$.
   \item Then call \texttt{step()}. In PyTorch:
         \texttt{clip\_grad\_norm\_(model.parameters(), c)}.
 \end{steps}
 Clipping handles exploding gradients; it does nothing against vanishing
-contributions, for which the architecture must change (gated networks
-add a path through time whose Jacobian is not a product of
+contributions, for which the usual remedy is another architecture (gated
+networks add a path through time whose Jacobian is not a product of
 $\diag(\phi')\,W_{hh}$).
 \end{essmethod}
 
@@ -371,8 +386,9 @@ consecutive chunks of length $\tau$ and, for each chunk in order:
 The gradient of a chunk is the exact gradient of the chunk's losses
 with respect to the parameters \emph{used inside the chunk}, with the
 initial state fixed: it ignores the effect of the parameters on the
-initial state, so dependencies longer than $\tau$ steps receive no
-gradient. Memory: $O(\tau m)$ per chunk instead of $O(Tm)$. With
+initial state, so dependencies of $\tau$ steps or more receive no
+gradient, and the sum over the chunks is a \emph{biased} approximation
+of $\nabla L$. Memory: $O(\tau m)$ per chunk instead of $O(Tm)$. With
 $\tau=1$ only the term $s=t$ of the sum over future losses is kept
 (\exr{rnn-bptt:exr:5}).
 \end{essmethod}
@@ -409,8 +425,8 @@ vanishing vanishes.
         $W_{ho}^\top\bar o_t$ and ignores that $h_{t+1},h_{t+2},\dots$
         depend on $h_t$. The \emph{total} derivative through the graph,
         $\bar h_t$, contains the effect on all future losses: it is the
-        one gradient descent needs. Mixing them is the most common
-        source of wrong BPTT formulas.
+        one gradient descent needs. Mixing them is a frequent source of
+        wrong BPTT formulas.
   \item ``The gradient vanishes'' is loose: $\nabla_{W_{hh}}L$ is a sum
         over pairs $t\le s$; the long-range terms become negligible and
         the short-range ones, possibly large, dominate. The gradient
@@ -420,7 +436,7 @@ vanishing vanishes.
   \item Without \texttt{detach()}, the second \texttt{backward()} of
         truncated BPTT tries to go back through the freed graph of the
         previous chunk.
-  \item The usual proof of the chain rule divides by
+  \item A common proof of the chain rule divides by
         $\norm{\kappa(v)}$, which can be $0$ for $v\ne0$ arbitrarily
         close to $0$: for instance $f(v)=(v^2\sin(1/v),0)$ at
         $v=1/(j\pi)$ (\exr{rnn-bptt:exr:6}). And

@@ -144,7 +144,7 @@ for the \emph{error signal} at time $t$, as $\delta^{(l)}$ was the error signal 
 
 \begin{pitfall}[Two meanings of $\partial L/\partial h_t$]
 The symbol $\partial L/\partial h_t$ is used in the literature with two different meanings, and mixing them
-is the most common source of wrong BPTT formulas.
+is a frequent source of wrong BPTT formulas.
 \begin{itemize}[nosep]
   \item The \emph{partial} derivative, with every other variable of the formula held fixed.
         In $L = \sum_s\ell_s$, $h_t$ appears explicitly only in $\ell_t$ (through $o_t$), so this
@@ -164,7 +164,7 @@ only the first
 exists. This is the whole content of the following theorem.
 
 \begin{theorem}[BPTT]\label{rnn-bptt:thm:bptt}
-In the RNN of \cref{rnn-bptt:def:rnn}, let $\bar o_t = \hat y_t - e_{y_t}$,
+In the RNN of \cref{rnn-bptt:def:rnn} with a differentiable activation $\phi$, let $\bar o_t = \hat y_t - e_{y_t}$,
 where $e_y\in\R^K$ is the one-hot vector of
 the class $y$ (coordinate $y$ equals $1$, the others $0$). The gradients of $L$
 satisfy the backward recursion
@@ -382,7 +382,8 @@ $t$: $W_{hh}$ is used at every step, so
   = \begin{bmatrix}\delta_1 & \delta_2 & \cdots & \delta_T\end{bmatrix}
     \begin{bmatrix}h_0^\top\\ h_1^\top\\ \vdots\\ h_{T-1}^\top\end{bmatrix} = \Delta H_{-}^\top ,
 \]
-where $\Delta\in\R^{m\times T}$ stores the error signals as columns and $H_-\in\R^{m\times T}$ the states $h_0,\dots,h_{T-1}$. The
+where the columns of $\Delta\in\R^{m\times T}$ are those of the error signals $\delta_1,\dots,\delta_T$, and the columns of $H_-\in\R^{m\times T}$ those of the
+states $h_0,\dots,h_{T-1}$. The
 second form is how the sum is computed in practice: one matrix product after the backward
 pass, instead of $T$ outer products.
 
@@ -446,7 +447,7 @@ For instance $z_2 = W_{hh}h_1 + W_{xh}x_2 = (0.5\cdot0.7616 + 0.3\cdot0.4621 +
 0.5,\ 0.2\cdot0.7616 - 0.4\cdot0.4621 - 0.25) = (1.0194,\ -0.2825)$. The
 loss is $L = 2.7675$.
 
-\emph{Backward pass}, from $t = 3$, with $\phi'(z_t) = 1 - h_t^2$:
+\emph{Backward pass}, from $t = 3$, with $\phi'(z_t) = 1 - \tanh^2(z_t) = 1 - h_t^2$, coordinate by coordinate:
 \begin{center}
 \begin{tabular}{c|ccc}
 $t$ & $\bar o_t = \hat y_t - e_{y_t}$ & $\bar h_t = W_{ho}^\top\bar o_t + W_{hh}^\top\delta_{t+1}$ & $\delta_t = \bar h_t\odot(1 - h_t^2)$\\\hline
@@ -470,12 +471,12 @@ and their sum is
   \nabla_{W_{hh}}L = \begin{bmatrix}-0.0987 & 0.0066\\ 0.1970 & 0.0385\end{bmatrix}.
 \]
 The first contribution vanishes because $h_0 = 0$: at the first step, $W_{hh}$ multiplies the zero vector.
-The other gradients are $\nabla_{W_{xh}}L = \sum_t\delta_tx_t = (0.2834,\ -1.0271)$, $\nabla_{b_h}L = (-0.1966,\ 0.3341)$,
+The other gradients are $\nabla_{W_{xh}}L = \sum_t\delta_tx_t^\top = \begin{bsmallmatrix}0.2834\\ -1.0271\end{bsmallmatrix}$, $\nabla_{b_h}L = (-0.1966,\ 0.3341)$,
 $\nabla_{b_o}L = (-0.2938,\ 0.2938)$ and
 \[
   \nabla_{W_{ho}}L = \begin{bmatrix}0.6918 & -0.4334\\ -0.6918 & 0.4334\end{bmatrix}.
 \]
-The two rows of $\nabla_{W_{ho}}L$ and the two entries of $\nabla_{b_o}L$ are opposite because $\hat y_{t,1} + \hat y_{t,2} = 1$, so the two
+The two rows of $\nabla_{W_{ho}}L$ and the two coordinates of $\nabla_{b_o}L$ are opposite because $\hat y_{t,1} + \hat y_{t,2} = 1$, so the two
 coordinates of every $\bar o_t$ are opposite.
 \end{example}
 
@@ -522,31 +523,52 @@ be the largest singular value of $W_{hh}$. Then, for $s\geq t$,
 
 \begin{proof}
 The spectral norm is submultiplicative, and the norm of a diagonal matrix is the largest
-absolute value of its entries, so $\norm{\diag(\phi'(z_r))W_{hh}}_2\leq\gamma
-\sigma_1$ for every factor.
+absolute value of its diagonal entries, so $\norm{\diag(\phi'(z_r))W_{hh}}_2\leq\gamma
+\sigma_1$ for every factor. The product has $s - t$ factors.
 \end{proof}
 
-Two consequences follow, which are the precise form of the statements of
+Two consequences follow. They correspond to the statements of
 Pascanu, Mikolov and Bengio (\emph{On the Difficulty of Training Recurrent Neural Networks}, 2013).
 \begin{itemize}
   \item \textbf{Vanishing.} If $\gamma \sigma_1 < 1$, the contribution of the
-  loss at time $s$ to $\bar h_t$ decreases at least
+  loss at time $s$ to $\bar h_t$, whose norm is at most $(\gamma\sigma_1)^{s-t}\norm{W_{ho}}_2\norm{\bar o_s}$, decreases at least
         geometrically with the distance $s - t$, whatever the inputs. The gradient then
         contains almost no information about long-range dependencies, and the network
-        cannot learn them by gradient descent.
+        can hardly learn them by gradient descent. The condition is \emph{sufficient}, not necessary: with
+        $\gamma\sigma_1\geq1$ the product can vanish as well.
   \item \textbf{Exploding.} The contributions can grow exponentially only if
   $\gamma \sigma_1 > 1$: this
-        condition is \emph{necessary} for explosion, but not sufficient, because the factors
-        $\phi'(z_r)$ can be much smaller than $\gamma$ when the units saturate.
+        condition is \emph{necessary} for explosion, but not sufficient. The factors
+        $\phi'(z_r)$ can be much smaller than $\gamma$ when the units saturate; and even
+        without activation a matrix with $\sigma_1>1$ can have powers that tend to $0$
+        (\cref{rnn-bptt:exr:nonnormal}).
 \end{itemize}
 Pascanu et al.\ state these conditions with the largest \emph{eigenvalue modulus} of $W_{hh}$ (its
 spectral radius $\rho$). For a symmetric matrix, or more generally a normal one,
 $\rho = \sigma_1$ and the two
 statements coincide. For a general matrix only $\rho\leq \sigma_1$ holds, and
 the bound of
-\cref{rnn-bptt:prop:bound} is the one that the argument proves: a matrix whose eigenvalues all
-have modulus smaller than $1$ can still multiply a vector by a large factor for many steps
-before the product decays (\cref{rnn-bptt:exr:nonnormal}).
+\cref{rnn-bptt:prop:bound} is the one that the argument proves. In a \emph{linear} RNN, where the products are the powers
+$W_{hh}^d$, the condition $\rho<1$ is the right one for the long run ($W_{hh}^d\to0$ if and only if $\rho<1$), but the powers can
+first be large for many steps (\cref{rnn-bptt:exr:nonnormal}). With an activation, $\rho<1/\gamma$ does not even
+prevent an exponential growth, as the next example shows.
+
+\begin{example}[Exploding gradients with zero eigenvalues]\label{rnn-bptt:ex:nilpotent}
+Take $\phi = \tanh$ ($\gamma = 1$), no input ($W_{xh} = 0$), and
+\[
+  W_{hh} = \begin{bmatrix}2 & -2\\ 2 & -2\end{bmatrix},\qquad b_h = (2, 10),\qquad h_0 = (0, 1) .
+\]
+Since $W_{hh}^2 = 0$, both eigenvalues of $W_{hh}$ are $0$, while $\sigma_1 = 4$. The first pre-activation is
+$z_1 = (2\cdot0 - 2\cdot1 + 2,\ 2\cdot0 - 2\cdot1 + 10) = (0, 8)$, and $h_1 = (0, \tanh8)$ with $1 - \tanh8 = 2\cdot10^{-7}$: the state is almost
+unchanged, and it stays close to $(0,1)$ during the first ten steps. There $\phi'(z_{r,1})\approx1$, while the second unit is
+saturated, $\phi'(z_{r,2})\approx5\cdot10^{-7}$. So each factor is close to
+\[
+  M = \begin{bmatrix}1 & 0\\ 0 & 0\end{bmatrix}\begin{bmatrix}2 & -2\\ 2 & -2\end{bmatrix} = \begin{bmatrix}2 & -2\\ 0 & 0\end{bmatrix},
+  \qquad M^2 = 2M,\qquad M^d = 2^{d-1}M ,
+\]
+and the products double at every step: $\norm{\partial h_{10}/\partial h_0}_2\approx2^9\norm M_2 = 2^9\cdot2\sqrt2\approx1448$. The saturation of one unit
+has destroyed the cancellation that made $W_{hh}^2 = 0$.
+\end{example}
 
 \begin{figure}[ht]
 \centering
@@ -578,8 +600,8 @@ anyway. With $\sigma_1 = 2$ it grows.}
 ``The gradient vanishes'' is loose language. The gradient $\nabla_{W_{hh}}L$ is a sum over pairs $(t,s)$
 with $t\leq s$ of terms involving $\partial h_s/\partial h_t$. When the Jacobian products decay, the terms with $s - t$
 large become negligible, and the sum is dominated by the short-range terms, which can
-be perfectly large. The gradient does not vanish; it becomes \emph{blind to long-range
-dependencies}. Gradient descent then improves the short-range predictions and has no
+be perfectly large. The gradient as a whole need not vanish; it becomes \emph{blind to long-range
+dependencies}. Gradient descent then improves the short-range predictions and has almost no
 signal to improve the long-range ones.
 \end{pitfall}
 
@@ -587,10 +609,11 @@ signal to improve the long-range ones.
 effective (Pascanu et al., 2013): compute the full gradient $G$ (all parameters
 together) and,
 if $\norm G > c$ for a threshold $c$, replace it by $c\,G/\norm G$. The
-direction is kept and only the step
-length is bounded. In PyTorch this is \texttt{torch.nn.utils.clip\_grad\_norm\_(model.parameters(), c)},
+direction of $G$ is kept, and a step of plain gradient descent with learning rate $\eta$ has a
+length of at most $\eta c$. In PyTorch this is \texttt{torch.nn.utils.clip\_grad\_norm\_(model.parameters(), c)},
 called between \texttt{backward()} and \texttt{step()}. Clipping does nothing against vanishing
-contributions. For those the architecture must change: the gated networks of
+contributions. An orthogonal initialization of $W_{hh}$ delays them; the usual remedy is to change the
+architecture: the gated networks of
 \cref{ch:gated-rnn} add a path through time whose Jacobian is not a product of
 $\diag(\phi')\,W_{hh}$.
 
@@ -599,7 +622,8 @@ $\diag(\phi')\,W_{hh}$.
 For a very long sequence (a whole book, an hour of audio), storing all the states for one
 backward pass is impossible, and one update per sequence is too few. \emph{Truncated BPTT}
 (Williams and Peng, \emph{An Efficient Gradient-Based Algorithm for On-Line Training
-of Recurrent Network Trajectories}, 1990) cuts the sequence into chunks of
+of Recurrent Network Trajectories}, 1990) limits the number of steps through which the gradient
+goes back. The usual version cuts the sequence into chunks of
 length $\tau$ and processes them in order:
 \begin{itemize}[nosep]
   \item the forward pass of each chunk starts from the last hidden state of the previous
@@ -610,9 +634,13 @@ length $\tau$ and processes them in order:
 \end{itemize}
 The gradient computed for a chunk is therefore the exact gradient of the chunk's losses
 with respect to the parameters \emph{used inside the chunk}, with the initial state fixed. It
-ignores the effect of the parameters on the initial state, so dependencies
-longer than $\tau$
-steps receive no gradient. Each chunk costs $O(\tau m)$ memory instead of
+ignores the effect of the parameters on the initial state: a loss at the $k$-th step of a chunk
+sends its gradient back through $k - 1$ steps only, so no dependency of $\tau$ steps or more receives any
+gradient. The sum of the gradients of the chunks is therefore not the gradient of $L$, and not
+an unbiased estimate of it: truncated BPTT is \emph{biased}. In \cref{rnn-bptt:ex:numbers}, with $\tau = 1$ and
+the parameters kept fixed, the chunks give for $W_{hh}$ the sum
+$\begin{bsmallmatrix}-0.1067 & 0.0115\\ -0.0937 & 0.2149\end{bsmallmatrix}$ (\cref{rnn-bptt:exr:5}) instead of $\begin{bsmallmatrix}-0.0987 & 0.0066\\ 0.1970 & 0.0385\end{bsmallmatrix}$: one entry even has
+the wrong sign. Each chunk costs $O(\tau m)$ memory instead of
 $O(Tm)$.
 
 \begin{lstlisting}[language=Python]
@@ -630,13 +658,14 @@ for chunk_x, chunk_y in chunks:                 # consecutive pieces of the sequ
 \texttt{detach()} returns a tensor with the same value and no history: the forward
 computation continues, but the backward pass of the next chunk stops there. Without it, the
 second \texttt{backward()} would try to go back through the graph of the first chunk, which
-has already been freed. (The rows of a mini-batch are vectors, hence $x_tW_{xh}^\top$ instead of
+has already been freed. (The rows of the matrix \texttt{x\_t} contain the inputs $x_t^\top$ of the
+sequences of the mini-batch, hence $x_t^\top W_{xh}^\top$ instead of
 $W_{xh}x_t$, as in \cref{backpropagation:sec:batch}.)
 
 \section{Appendix: a proof of the chain rule}\label{rnn-bptt:sec:chain-proof}
 
 Everything in this chapter rests on the chain rule (\cref{backpropagation:thm:chain}). We
-prove it, because the most common proof contains a gap.
+prove it, because a common proof contains a gap.
 
 \begin{theorem}\label{rnn-bptt:thm:chain}
 Let $f:\R^n\to\R^m$ be differentiable at $x$ and $g:\R^m\to\R^p$ differentiable at $y = f(x)$, with Jacobians $A = J_f(x)$
@@ -690,12 +719,12 @@ direction of $v$), and only its boundedness is needed.
         $s - t$ Jacobians $\diag(\phi'(z_r))W_{hh}$.
   \item $\norm{\partial h_s/\partial h_t}_2\leq(\gamma \sigma_1)^{s-t}$: if
   $\gamma \sigma_1 < 1$ the long-range contributions vanish
-        geometrically; $\gamma \sigma_1 > 1$ is necessary, not sufficient, for
+        geometrically (sufficient, not necessary); $\gamma \sigma_1 > 1$ is necessary, not sufficient, for
         explosion. Singular values, not
         eigenvalues, control the bound.
   \item Gradient norm clipping bounds exploding steps; truncated BPTT bounds memory and
-        ignores dependencies longer than the chunk; vanishing contributions call for gated
-        architectures.
+        ignores the dependencies that do not fit in a chunk, which makes its gradient biased;
+        vanishing contributions call for gated architectures.
 \end{itemize}
 \end{chaptersummary}
 
@@ -728,14 +757,14 @@ eigenvalues of $W$, prove that $W^d = \begin{bmatrix}0.5^d & 6d\,0.5^d\\ 0 &
 0.5^d\end{bmatrix}$ for every integer $d\geq1$, and compute the largest entry of
 $W^d$ for
 $d = 1,\dots,5$. What does this say about the eigenvalue condition for vanishing
-gradients?
+gradients? Is $\sigma_1>1$ sufficient for the powers to grow without bound?
 \hint{Write $W = 0.5(I + N)$ with $N^2 = 0$.}
 \solutionlink{rnn-bptt:exr:nonnormal}
 \end{exercise}
 
 \begin{exercise}\label{rnn-bptt:exr:5}
-Truncated BPTT with chunks of length $\tau = 1$. Show that the computed gradient
-of $W_{hh}$ is
+Truncated BPTT with chunks of length $\tau = 1$, the parameters being kept fixed. Show that the computed gradients
+for $W_{hh}$ have the sum
 $\sum_t\bigl((W_{ho}^\top\bar o_t)\odot\phi'(z_t)\bigr)h_{t-1}^\top$. Which term
 of \cref{rnn-bptt:prop:unrolled} is kept?
 \solutionlink{rnn-bptt:exr:5}
