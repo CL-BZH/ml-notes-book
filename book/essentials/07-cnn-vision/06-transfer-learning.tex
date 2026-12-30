@@ -20,10 +20,10 @@ channel $c$ over all pixels of all training images. The ImageNet
 values on $[0,1]$-scaled images, used by the \texttt{torchvision}
 models, are $\mu=(0.485,0.456,0.406)$ and $\sigma=(0.229,0.224,0.225)$
 for (R, G, B).
-\esswords{gradient descent on the first layer converges faster with
-centred inputs of unit scale: a large common mean makes the first layer
-badly conditioned, and the scale of the inputs multiplies the effective
-learning rate of its weights. Standardizing does not change the set of
+\esswords{gradient descent on the first layer usually converges faster
+with centred inputs of unit scale: a large common mean makes the first
+layer badly conditioned, and multiplying the inputs by $c$ multiplies
+the effective learning rate of its weights by $c^2$. Standardizing does not change the set of
 models (it can be undone by changing $w$ and $b$,
 \exr{transfer-learning:exr:2}), only the optimization.}
 \end{essdef}
@@ -36,7 +36,9 @@ the image means (law of total variance). With $s_i$ the standard
 deviation of image $i$, Jensen's inequality gives
 $\bigl(\frac1N\sum_is_i\bigr)^2\le\frac1N\sum_is_i^2$, which is at most
 the variance over all pixels: the average of the per-image standard
-deviations \emph{underestimates} the standard deviation of the dataset.
+deviations \emph{underestimates} the standard deviation of the dataset
+(equality only if all the images have the same mean and the same
+standard deviation).
 \end{essthm}
 
 \begin{essmethod}[3]{compute the channel statistics of a dataset}
@@ -78,7 +80,7 @@ $0.0625$ of the image means $0.2$ and $0.7$ is $0.0725$.
     (0.719,1.25);
   \draw[bookpitfall, dashed] (0.45,-0.1) -- (0.45,1.25);
 \end{tikzpicture}}{The example: the pixels of image 1 (blue dots) and
-of image 2 (brown dots). Each double arrow spans one standard
+of image 2 (orange dots). Each double arrow spans one standard
 deviation on each side of a mean. Inside each image the spread is
 $0.1$; over the four pixels (red, mean $0.45$) it is $0.269$, because
 the two image means are far apart.}
@@ -86,8 +88,9 @@ the two image means are far apart.}
 \begin{essdef}[2]{Data augmentation}%
 {transfer-learning:sec:preprocessing}
 Random crops, flips, small rotations or colour changes create new
-training images with the same label: they encode invariances the model
-should have and act as a regularizer. They are applied to training
+training images with the same label (the transformation must not change
+the label): they encode invariances the model should have and act as a
+regularizer. They are applied to training
 images only; evaluation uses the deterministic transform.
 \end{essdef}
 
@@ -99,10 +102,10 @@ A CNN trained for classification computes a hierarchy of features:
 oriented edges and colour blobs in the first layer, textures and simple
 patterns next, parts of objects in the middle, class-specific
 configurations near the top. The first layers are \emph{general}
-(similar features are learned on any natural images), the last ones
-\emph{specific} to the training task. Empirical findings quoted in the
-book: transferring the first $n$ layers degrades as $n$ grows and as
-the tasks become more different; initializing with transferred features
+(similar features are found for different sets of natural images), the
+last ones \emph{specific} to the training task. Empirical findings
+quoted in the book: with the first $n$ layers transferred and frozen,
+the accuracy falls as $n$ grows, more so for more different tasks; initializing with transferred features
 and fine-tuning helps even when the new dataset is large; a linear
 classifier on the penultimate features of an ImageNet network is a hard
 baseline for many vision tasks.
@@ -151,6 +154,9 @@ task, starting from their pretrained values, together with a new head.
         robustness to distribution shift.
   \item With very small batches, keep the batch normalization layers in
         evaluation mode (frozen statistics) or freeze them entirely.
+        In PyTorch \texttt{requires\_grad = False} freezes only the
+        learned scales and shifts; the running statistics are frozen by
+        \texttt{eval()}.
 \end{steps}
 Example: ResNet-18 with a new head for $5$ classes ($512\cdot5+5=2\,565$
 parameters) and its last stage trainable: $8.4$ of the $11.2$ million
@@ -178,8 +184,8 @@ different from natural photographs (medical scans, multispectral
 satellite images, spectrograms) the general early features still help,
 the higher ones less, and \emph{negative transfer}, where pretraining
 hurts, is possible. Inputs with a different number of channels need an
-adapted first layer (for instance, the average of the RGB filters for
-grey-level images).
+adapted first layer (for grey-level images, the sum of the three RGB
+filters, which amounts to repeating the grey channel three times).
 \end{essthm}
 
 \begin{esspitfall}
@@ -193,10 +199,10 @@ grey-level images).
   \item Do not average per-image standard deviations.
   \item Fitting a PCA (or any fitted step) on all the features before
         splitting uses the test set to choose the projection; the
-        reported test accuracy is then optimistic
+        reported test accuracy can then be optimistic
         (\exr{transfer-learning:exr:4}).
   \item A learning rate too large at the start of fine-tuning lets the
-        first updates, driven by a randomly initialized head, destroy
+        first updates, driven by a randomly initialized head, distort
         the pretrained features.
   \item A validation set is split off the training set, never taken
         from the test set; augmentation is for training images only.

@@ -27,10 +27,12 @@ batch normalization (\cref{ch:normalization}); validation and data leakage
 \section{Preprocessing images}\label{transfer-learning:sec:preprocessing}
 
 \paragraph{Why standardize.} Pixel values are stored as integers in $[0, 255]$. Gradient
-descent on the first layer converges faster when its inputs are centred and of unit scale:
+descent on the first layer usually converges faster when its inputs are centred and of unit scale:
 inputs with a large common mean make the first layer badly conditioned
-(\cref{activation-functions:sec:centred}), and their scale multiplies the effective learning
-rate of the first-layer weights.
+(\cref{activation-functions:sec:centred}), and their scale changes the effective learning
+rate of the first-layer weights. Indeed, let the layer compute $z = w^\top(cx)$ with inputs multiplied by $c>0$, and put $w' = cw$, so that $z = w'^\top x$. The
+gradient for $w$ is $c$ times the gradient for $w'$, so a step $w\leftarrow w - \eta\nabla_w\ell$ is the step $w'\leftarrow w' - c^2\eta\nabla_{w'}\ell$: the
+learning rate is multiplied by $c^2$, that is by $255^2\approx65\,000$ if the division by $255$ is forgotten.
 
 \paragraph{The options.}
 \begin{itemize}
@@ -61,7 +63,8 @@ $i$, $i = 1,\dots,N$. By Jensen's inequality,
 $\bigl(\frac1N\sum_is_i\bigr)^2\leq\frac1N\sum_is_i^2$, the average
 within-image variance, which is at most the variance over all pixels: the
 average of the per-image standard deviations underestimates the standard
-deviation of the dataset.
+deviation of the dataset (the two are equal only if all the images have the same mean and
+the same standard deviation).
 Accumulate sums and sums of squares instead:
 
 \begin{lstlisting}[language=Python]
@@ -104,7 +107,8 @@ test_set = datasets.CIFAR10("data", train=False, transform=test_tf)
 
 \paragraph{Data augmentation.} Random crops, flips, small rotations or colour changes
 create new training images with the same label: they encode invariances the model should
-have and act as a regularizer. They are applied to training images only; evaluation uses
+have and act as a regularizer. (The transformation must not change the label: a flip is harmless for
+cats, not for letters.) They are applied to training images only; evaluation uses
 the deterministic transform.
 
 \section{Why features transfer}\label{transfer-learning:sec:why}
@@ -113,11 +117,13 @@ A CNN trained for classification computes a hierarchy of features. Visualization
 oriented edges and colour blobs in the first layer, textures and simple patterns in the
 next, parts of objects in the middle, and class-specific configurations near the top
 (Zeiler and Fergus, \emph{Visualizing and Understanding Convolutional Networks}, ECCV,
-2014). The first layers are \emph{general}: similar features are learned on any natural images.
+2014). The first layers are \emph{general}: similar features are found in networks trained on different sets of natural images.
 The last layers are \emph{specific} to the training task. Yosinski, Clune, Bengio and Lipson (\emph{How
 Transferable Are Features in Deep Neural Networks?}, NeurIPS, 2014) measured this by
-transferring the first $n$ layers between networks trained on two halves of ImageNet:
-transfer degrades as $n$ grows and as the tasks become more different, and initializing with
+transferring the first $n$ layers between networks trained on two halves of the classes of ImageNet.
+When the transferred layers are frozen, the accuracy falls as $n$ grows, and more so when the tasks are more
+different; the cause is partly that the last layers are specific, partly that the cut separates
+layers which had adapted to each other. Initializing with
 transferred features and fine-tuning helped even when the new dataset was large.
 The penultimate features of an ImageNet network are, in practice, strong generic image
 descriptors: a linear classifier on them is a hard baseline for many vision tasks (Razavian,
@@ -194,22 +200,28 @@ datasets; the last stage and the head for small ones; everything for large ones.
 $11.2$ million parameters are trainable.
 
 \paragraph{Learning rates.} Pretrained layers need small steps, or the first updates, driven
-by a randomly initialized head, destroy the features. Common practice is a learning rate
+by a randomly initialized head, can destroy the features. Common practice is a learning rate
 about ten times smaller than for training from scratch, smaller still for earlier layers
 (\emph{discriminative} learning rates, as in the parameter groups above), with warm-up
 (\cref{optimizers:sec:schedules}). Training the head first with the backbone frozen, then
 fine-tuning everything (``linear probing then fine-tuning'') protects the features; Kumar,
 Raghunathan, Jones, Ma and Liang (\emph{Fine-Tuning can Distort Pretrained Features and
-Underperform Out-of-Distribution}, ICLR, 2022) show that it also improves robustness to
-distribution shift.
+Underperform Out-of-Distribution}, ICLR, 2022) found that it also improves robustness to
+distribution shift (on average over ten datasets, $1$ point more accuracy than fine-tuning on data from the training
+distribution, $10$ points more on shifted data).
 
 \paragraph{Batch normalization.} The running statistics of the pretrained network describe
 ImageNet activations. With reasonable batches they adapt during fine-tuning; with very
 small batches, the batch statistics are noisy (\cref{normalization:sec:bn}), and it is better to
 keep the batch normalization layers in evaluation mode (frozen statistics), or to freeze them
-entirely.
+entirely. In PyTorch these are two different things: \texttt{requires\_grad = False} freezes only the
+learned scales and shifts; in training mode a layer frozen in this way still normalizes with the
+statistics of the batch and still updates its running statistics. Only
+\texttt{eval()}, called on these layers after each \texttt{model.train()}, freezes the statistics.
 
 \section{When does transfer help?}\label{transfer-learning:sec:when}
+
+The usual rules of thumb are:
 
 \begin{center}\small
 \begin{tabular}{lp{4.6cm}p{4.6cm}}
@@ -226,7 +238,8 @@ Transfer is most useful with little labelled data. For images very different fro
 photographs (medical scans, satellite multispectral images, spectrograms), the general
 early features still help, but the higher ones less, and \emph{negative transfer}, where
 pretraining hurts, is possible. Inputs with a different number of channels need an adapted
-first layer (e.g.\ averaging the RGB filters for grey-level images). The same pattern of
+first layer. For grey-level images one can repeat the grey channel three times; since the first layer is
+linear, this is the same as replacing its three RGB filters by their sum: $\sum_cK[o,c]\star x = \bigl(\sum_cK[o,c]\bigr)\star x$. The same pattern of
 pretraining on a large generic dataset and adapting to a small specific one is the basis of
 language models, with BERT and its successors in place of ImageNet CNNs
 (\cref{part:language}).
@@ -273,7 +286,7 @@ trainable in the fine-tuning example.
 
 \begin{exercise}\label{transfer-learning:exr:4}
 Explain what is wrong with fitting \texttt{PCA} on the features of all images, then splitting into
-training and test sets, and why the reported test accuracy is optimistic.
+training and test sets, and why the reported test accuracy can be optimistic.
 \solutionlink{transfer-learning:exr:4}
 \end{exercise}
 \end{notechapter}
