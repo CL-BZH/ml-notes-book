@@ -5,7 +5,7 @@
 \begin{chapterintro}
 Part-of-speech tagging assigns a tag (noun, verb, determiner, \ldots) to every word of a
 sentence. The tags are not independent: a determiner is often followed by a noun, and the
-tag of ``duck'' depends on whether ``her'' is a pronoun or a possessive. Predicting the whole
+tag of ``duck'' depends on whether ``her'' is a pronoun (\emph{I saw her}) or a possessive determiner (\emph{I saw her book}). Predicting the whole
 sequence at once is an instance of \emph{structured prediction}, where the output is a
 combinatorial object and the number of candidates grows exponentially with its size. For
 chain-structured models, dynamic programming finds the best candidate exactly. This
@@ -29,7 +29,7 @@ networks (\cref{dkf:sec:dseparation}).}
 In classification the output is one label among $K$. In \emph{structured prediction} it is an object
 with parts that constrain each other: a sequence of tags, a parse tree, a segmentation of an
 image into regions, a translation. A tag sequence for a sentence of $T$ words, with $K$ possible tags,
-has $K^T$ candidates: $45^{20}\approx10^{33}$ for a 20-word sentence and the 45 tags of the Penn Treebank. A
+has $K^T$ candidates: $45^{20}\approx10^{33}$ for a 20-word sentence and the 45 tags of the Penn Treebank, a corpus of English texts tagged by hand. Treating each sequence as one class of a softmax is hopeless. A
 structured predictor needs
 \begin{itemize}[nosep]
   \item a \emph{score} for every candidate $y$ given the input $x$, typically a probability $p(y\mid x)$ or $p(x, y)$, that
@@ -41,15 +41,17 @@ structured predictor needs
 For chains, the decomposition is into neighbouring pairs, and search and summation are
 done by dynamic programming. Hidden Markov models (this chapter) are the generative
 model of this kind, conditional random fields (\cref{ch:crf}) the discriminative one. Other
-structures use other algorithms (CKY for parse trees, graph cuts for some image models),
-and when no exact algorithm is available, approximate search such as beam search, which
-autoregressive sequence generators also use.
+structures use other algorithms (the CKY algorithm for parse trees, graph cuts for some image models).
+When no exact algorithm is available, one uses an approximate search, for instance beam search, which extends only the few best partial candidates at each step;
+autoregressive sequence generators use it too.
 
 \section{Hidden Markov models}\label{hmm-viterbi:sec:hmm}
 
+We need a joint distribution of tags and words that is simple enough for exact computations. Imagine that a sentence is produced in two layers: a bigram model writes the sequence of tags, and then each tag, independently of the rest, writes one word.
+
 \begin{definition}[Hidden Markov model]\label{hmm-viterbi:def:hmm}
-A hidden Markov model with states (tags) $\{1,\dots,K\}$ and observations (words) in a vocabulary defines the
-joint distribution of a tag sequence $y_{1:T}$ and a word sequence $x_{1:T}$
+A \emph{hidden Markov model} (HMM) with states (tags) $\{1,\dots,K\}$ and observations (words) in a vocabulary defines the
+joint distribution of a tag sequence $y_{1:T} = (y_1,\dots,y_T)$ and a word sequence $x_{1:T} = (x_1,\dots,x_T)$ by
 \[
   p(x_{1:T}, y_{1:T}) = \pi_{y_1}B_{y_1}(x_1)\prod_{t=2}^TA_{y_{t-1}y_t}B_{y_t}(x_t),
 \]
@@ -60,7 +62,7 @@ $B_k(x) = p(x_t = x\mid y_t = k)$; each of $\pi$, each row of $A$ and each $B_k$
 It is the Bayesian network of \cref{hmm-viterbi:fig:hmm}, the discrete-state counterpart of the
 state-space model of \cref{ch:deep-kalman-filters}: the tags form a Markov chain (a bigram model of
 tags), and each word depends only on its own tag. It is a \emph{generative} model: it describes how
-the words are produced, and tagging uses Bayes' rule, $p(y\mid x) = p(x, y)/p(x)$.
+the words are produced, and tagging uses Bayes' rule, $p(y\mid x) = p(x, y)/p(x)$ with $p(x) = \sum_yp(x, y)$.
 
 \begin{figure}[ht]
 \centering
@@ -82,24 +84,47 @@ the words are produced, and tagging uses Bayes' rule, $p(y\mid x) = p(x, y)/p(x)
 \label{hmm-viterbi:fig:hmm}
 \end{figure}
 
-\paragraph{Supervised estimation.} With a tagged corpus, both tags and words are observed, the
-log-likelihood is a sum of $\log\pi$, $\log A$ and $\log B$ terms, and by the argument of
-\cref{bigram-models:prop:counts} its maximum is given by counts:
+\begin{example}[An HMM for four words]\label{hmm-viterbi:ex:model}
+The sentence is \emph{I saw her duck}, and the tags are P (pronoun), V (verb), D (determiner), N (noun). The initial probabilities are $\pi = (0.7, 0.05, 0.15, 0.1)$, the
+transitions (row: from, column: to, in the order P, V, D, N)
+\[
+  A = \begin{bmatrix}0.05 & 0.8 & 0.05 & 0.1\\ 0.4 & 0.05 & 0.35 & 0.2\\ 0 & 0 & 0 & 1\\ 0.1 & 0.6 & 0.1 & 0.2\end{bmatrix},
+\]
+and the emissions of the four words (all others zero; each $B_k$ also gives probability to words
+not in this sentence):
+\begin{gather*}
+  B_{\mathrm P}(\text{I}) = 0.4,\qquad B_{\mathrm V}(\text{saw}) = 0.1,\quad B_{\mathrm N}(\text{saw}) = 0.05,\\
+  B_{\mathrm P}(\text{her}) = 0.3,\quad B_{\mathrm D}(\text{her}) = 0.25,\qquad B_{\mathrm V}(\text{duck}) = 0.03,\quad B_{\mathrm N}(\text{duck}) = 0.04 .
+\end{gather*}
+Consider two readings of the sentence. In \emph{I/P saw/V her/D duck/N} I saw a bird; in \emph{I/P saw/V her/P duck/V} I saw a woman who lowered her head. Their joint probabilities with the words are, one pair (transition, emission) after the other,
+\begin{align*}
+  p(x, \mathrm{PVDN}) &= (0.7\cdot0.4)(0.8\cdot0.1)(0.35\cdot0.25)(1\cdot0.04) = 7.84\cdot10^{-5},\\
+  p(x, \mathrm{PVPV}) &= (0.7\cdot0.4)(0.8\cdot0.1)(0.4\cdot0.3)(0.8\cdot0.03) = 6.45\cdot10^{-5} .
+\end{align*}
+Here only $6$ of the $4^4 = 256$ tag sequences have a positive probability, and we could compare them one by one. For a longer sentence this is impossible.
+\end{example}
+
+\paragraph{Supervised estimation.} Where do the probabilities come from? With a tagged corpus, both tags and words are observed. The
+log-likelihood is a sum of terms $\log\pi_k$, $\log A_{kl}$ and $\log B_k(x)$, each one repeated as often as the corresponding event occurs in the corpus. As in
+\cref{bigram-models:prop:counts}, the sum splits into one part for $\pi$, one for each row of $A$ and one for each $B_k$, and each part is maximized by the relative frequencies:
 \[
   \hat A_{kl} = \frac{\#(k\to l)}{\#(k\to\cdot)},\qquad\hat B_k(x) = \frac{\#(k\text{ emits }x)}{\#(k)},\qquad\hat\pi_k = \frac{\#(\text{sentences starting with }k)}{\#(\text{sentences})},
 \]
-for every tag $k$ whose counts in the denominators are not $0$ (the other rows are not determined), with smoothing for unseen events. The Baum--Welch algorithm, an instance of EM
+where $\#$ counts occurrences in the corpus: $\#(k\to l)$ is the number of times that a tag $k$ is followed by a tag $l$, $\#(k\to\cdot)$ the number of times that $k$ is followed by some tag. The formulas hold
+for every tag $k$ whose counts in the denominators are not $0$ (the other rows are not determined); in practice the counts are smoothed because of the unseen events (\cref{hmm-viterbi:exr:3} is a small case). The Baum--Welch algorithm, an instance of EM
 (\cref{ch:em-algorithm}), is needed only when the tags are \emph{not} observed in the training data.
 
 \section{The Viterbi algorithm}\label{hmm-viterbi:sec:viterbi}
 
-Given words $x_{1:T}$ with $p(x_{1:T}) > 0$, the most probable tag sequence maximizes $p(y_{1:T}\mid x_{1:T})$, equivalently $p(x_{1:T}, y_{1:T})$, since $p(x_{1:T})$ does
-not depend on $y$. Define, for each time $t$ and tag $k$,
+Given words $x_{1:T}$ with $p(x_{1:T}) > 0$, we look for the most probable tag sequence. It maximizes $p(y_{1:T}\mid x_{1:T})$, equivalently $p(x_{1:T}, y_{1:T})$, since $p(x_{1:T})$ does
+not depend on $y$.
+
+A tag sequence is a path through the $T$ positions, with one tag at each of them. Suppose that the best path has the tag $k$ at the time $t$. What comes after $t$ depends on the past only through $k$. So the first part of the best path must be the best one among all the paths that arrive at $k$ at the time $t$: otherwise we could replace this part by a better one. Hence it is enough to remember, for each $t$ and each tag $k$, the best path that arrives there. Define
 \[
   \delta_t(k) = \max_{y_{1:t-1}}p(x_{1:t},\ y_{1:t-1},\ y_t = k),
 \]
 the probability of the best tag sequence for the first $t$ words that ends with tag $k$ (jointly with
-those words, not conditionally on them).
+those words, not conditionally on them). For $t = 1$ there is nothing to maximize: $\delta_1(k) = p(x_1, y_1 = k)$.
 
 \begin{theorem}[Viterbi recursion]\label{hmm-viterbi:thm:viterbi}
 $\delta_1(k) = \pi_kB_k(x_1)$, and for $t\geq2$
@@ -116,36 +141,34 @@ T,\dots,2$.
 \end{theorem}
 
 \begin{proof}
-By the factorization, $p(x_{1:t}, y_{1:t}) = p(x_{1:t-1}, y_{1:t-1})\,A_{y_{t-1}y_t}B_{y_t}(x_t)$. Fix $y_t = k$ and split the maximum over $y_{1:t-1}$ into a
+\emph{The recursion.} For $t = 1$ the definition gives $\delta_1(k) = p(x_1, y_1 = k) = \pi_kB_k(x_1)$. Let $t\geq2$. By the factorization, $p(x_{1:t}, y_{1:t}) = p(x_{1:t-1}, y_{1:t-1})\,A_{y_{t-1}y_t}B_{y_t}(x_t)$. Fix $y_t = k$ and split the maximum over $y_{1:t-1}$ into a
 maximum over $y_{t-1} = j$ and over $y_{1:t-2}$. The factor $A_{jk}B_k(x_t)$ does not depend on $y_{1:t-2}$ and is non-negative,
 so it can be taken out of the inner maximum:
 \[
   \delta_t(k) = \max_j\Bigl(\max_{y_{1:t-2}}p(x_{1:t-1}, y_{1:t-2}, y_{t-1} = j)\Bigr)A_{jk}B_k(x_t) = \max_j\delta_{t-1}(j)A_{jk}B_k(x_t) .
 \]
-For backtracking, let $y^*$ be the sequence it produces. By induction on $t$, the prefix $y_{1:t}^*$ attains $\delta_t(y_t^*)$:
-it holds at $t = 1$, and $y_{t-1}^* = \mathrm{bp}_t(y_t^*)$ is the predecessor
-that attains the maximum in the recursion. At $t = T$,
-$p(x, y^*) = \delta_T(y_T^*) = \max_k\delta_T(k) = \max_yp(x, y)$.
+\emph{The value.} Splitting the maximum over $y$ by the last tag gives $\max_yp(x_{1:T}, y) = \max_k\delta_T(k)$.
+
+\smallskip
+\emph{Backtracking.} Let $y^*$ be the sequence that backtracking produces. We show by induction on $t$ that its beginning $y_{1:t}^*$ is a best path to its last tag: $p(x_{1:t}, y_{1:t}^*) = \delta_t(y_t^*)$. For $t = 1$ both sides are $\pi_{y_1^*}B_{y_1^*}(x_1)$. If the claim holds at $t - 1$, then
+\begin{align*}
+  p(x_{1:t}, y_{1:t}^*) &= p(x_{1:t-1}, y_{1:t-1}^*)\,A_{y_{t-1}^*y_t^*}B_{y_t^*}(x_t) = \delta_{t-1}(y_{t-1}^*)\,A_{y_{t-1}^*y_t^*}B_{y_t^*}(x_t)\\
+  &= \max_j\delta_{t-1}(j)\,A_{jy_t^*}\,B_{y_t^*}(x_t) = \delta_t(y_t^*) ,
+\end{align*}
+because $y_{t-1}^* = \mathrm{bp}_t(y_t^*)$ is a predecessor that attains the maximum. For $t = T$, by the choice of $y_T^*$,
+$p(x, y^*) = \delta_T(y_T^*) = \max_k\delta_T(k) = \max_yp(x, y)$; therefore $y^*$ is a maximizing sequence.
 \end{proof}
 
 This is the \emph{optimal substructure} of dynamic programming: the best path to $(t, k)$ extends one of the
-best paths to $(t - 1, j)$, and only the $K$ values $\delta_{t-1}(\cdot)$ need to be kept, not the $K^{t-1}$ paths. The cost is
-$O(TK^2)$ time and $O(TK)$ memory for the back-pointers, instead of $O(TK^T)$ for enumeration (Viterbi, \emph{Error
+best paths to $(t - 1, j)$, and only the $K$ values $\delta_{t-1}(\cdot)$ need to be kept, not the $K^{t-1}$ paths. Each of the $TK$ values $\delta_t(k)$ is a maximum over $K$ predecessors. So the cost is
+$O(TK^2)$ time and $O(TK)$ memory for the back-pointers, instead of the time $O(TK^T)$ for enumeration (Viterbi, \emph{Error
 Bounds for Convolutional Codes and an Asymptotically Optimum Decoding Algorithm}, 1967).
 
 \begin{example}[I saw her duck]\label{hmm-viterbi:ex:duck}
-Tags P (pronoun), V (verb), D (determiner), N (noun). The initial probabilities are $\pi = (0.7, 0.05, 0.15, 0.1)$, the
-transitions (row: from, column: to, in the order P, V, D, N)
-\[
-  A = \begin{bmatrix}0.05 & 0.8 & 0.05 & 0.1\\ 0.4 & 0.05 & 0.35 & 0.2\\ 0 & 0 & 0 & 1\\ 0.1 & 0.6 & 0.1 & 0.2\end{bmatrix},
-\]
-and the emissions of the four words (all others zero; each $B_k$ also gives probability to words
-not in this sentence):
-\begin{gather*}
-  B_{\mathrm P}(\text{I}) = 0.4,\qquad B_{\mathrm V}(\text{saw}) = 0.1,\quad B_{\mathrm N}(\text{saw}) = 0.05,\\
-  B_{\mathrm P}(\text{her}) = 0.3,\quad B_{\mathrm D}(\text{her}) = 0.25,\qquad B_{\mathrm V}(\text{duck}) = 0.03,\quad B_{\mathrm N}(\text{duck}) = 0.04 .
-\end{gather*}
-\emph{Recursion} (zeros omitted):
+Take the HMM of \cref{hmm-viterbi:ex:model}, with the tags P, V, D, N.
+
+\smallskip
+\emph{Recursion} (values equal to zero omitted). ``I'' can only be P. ``Saw'' can be V or N, ``her'' P or D, ``duck'' V or N:
 \begin{align*}
   \delta_1(\mathrm P) &= 0.7\cdot0.4 = 0.28,\\
   \delta_2(\mathrm V) &= 0.28\cdot0.8\cdot0.1 = 0.0224,\qquad \delta_2(\mathrm N) = 0.28\cdot0.1\cdot0.05 = 0.0014,\\
@@ -163,9 +186,9 @@ not in this sentence):
 \emph{I/P saw/V her/D duck/N}, with
 $p(x, y^*) = 7.84\times10^{-5}$.
 
-\emph{Greedy tagging fails.} Choosing each tag in turn as the best continuation of the previous
-choice picks P for ``her'' ($0.4\times0.3 = 0.12 > 0.35\times0.25 = 0.0875$) and then V for ``duck'', the reading \emph{I saw her
-duck (dodge)}, with probability $6.45\times10^{-5}$. At $t = 3$ the pronoun is ahead, $\delta_3(\mathrm P) > \delta_3(\mathrm D)$, but the determiner
+\smallskip
+\emph{Greedy tagging fails.} Choose now each tag in turn as the best continuation of the previous
+choice. After V this picks P for ``her'' ($A_{\mathrm{VP}}B_{\mathrm P}(\text{her}) = 0.4\times0.3 = 0.12$, against $A_{\mathrm{VD}}B_{\mathrm D}(\text{her}) = 0.35\times0.25 = 0.0875$), and then V for ``duck'': the reading PVPV, with the smaller probability $6.45\times10^{-5}$. At $t = 3$ the pronoun is ahead, $\delta_3(\mathrm P) > \delta_3(\mathrm D)$, but the determiner
 leads to a better completion. Viterbi keeps the best path to \emph{every} tag, so it does not have to
 commit early.
 \end{example}
@@ -203,10 +226,13 @@ sequences. With $\alpha_t(k) = p(x_{1:t}, y_t = k)$,
 \[
   \alpha_1(k) = \pi_kB_k(x_1),\qquad\alpha_t(k) = \Bigl(\sum_j\alpha_{t-1}(j)A_{jk}\Bigr)B_k(x_t),\qquad p(x_{1:T}) = \sum_k\alpha_T(k),
 \]
-by the same argument as \cref{hmm-viterbi:thm:viterbi}, with the distributivity of the product over
-the sum in place of its distributivity over the maximum.
+The proof is that of \cref{hmm-viterbi:thm:viterbi} with sums: split the sum over $y_{1:t-1}$ into a sum over $y_{t-1} = j$ and a sum over $y_{1:t-2}$, and take the factor $A_{jk}B_k(x_t)$ out of the inner sum,
+\[
+  \alpha_t(k) = \sum_{y_{1:t-1}}p(x_{1:t}, y_{1:t-1}, y_t = k) = \sum_j\Bigl(\sum_{y_{1:t-2}}p(x_{1:t-1}, y_{1:t-2}, y_{t-1} = j)\Bigr)A_{jk}B_k(x_t) .
+\]
+What made the maximum work is $\max_i(ca_i) = c\max_ia_i$ for $c\geq0$; for the sum it is $\sum_ica_i = c\sum_ia_i$. In the example, $\alpha_3(\mathrm P) = (0.0224\cdot0.4 + 0.0014\cdot0.1)\cdot0.3 = 0.00273$, a little more than $\delta_3(\mathrm P) = 0.002688$: the path through N is now added instead of being dropped.
 
-The forward quantity $\alpha_t(k)$ accounts for the words up to time $t$. The
+How sure is the model about one tag, for instance about ``her''? For this we need the probability of $y_t = k$ given \emph{all} the words. The forward quantity $\alpha_t(k)$ accounts for the words up to time $t$. The
 words after $t$ are accounted for by the \emph{backward} quantity
 \[
   \beta_t(k) = \sum_{y_{t+1:T}}\ \prod_{s=t+1}^TA_{y_{s-1}y_s}B_{y_s}(x_s)
@@ -252,13 +278,26 @@ the posterior marginal.
 words $x_{t+1:T}$ being fixed: the left side becomes
 $p(x_{t+1:T}, y_t = k)$, and on the right $\beta_t(k)$ does not depend on
 $x_{1:t}$ while $\sum_{x_{1:t}}\alpha_t(k) = \sum_{x_{1:t}}p(x_{1:t}, y_t = k)
-= p(y_t = k)$. So $p(x_{t+1:T}, y_t = k) = p(y_t = k)\,\beta_t(k)$.
+= p(y_t = k)$. So $p(x_{t+1:T}, y_t = k) = p(y_t = k)\,\beta_t(k)$. Divide by $p(y_t = k) > 0$.
 \end{proof}
-In the example, $p(x_{1:4}) = 1.5624\times10^{-4}$, so the Viterbi sequence has posterior probability $7.84/15.624 = 0.502$:
-half of the probability mass is spread over other taggings. The posterior marginal of D at $t = 3$
-is $0.511$ and that of N at $t = 4$ is $0.581$. Choosing the most probable tag at each position separately
-(\emph{posterior decoding}) maximizes the expected number of correct tags; Viterbi maximizes the
-probability that the whole sequence is correct. The two can disagree, and posterior decoding
+
+\begin{example}[Posterior marginals of ``her'']\label{hmm-viterbi:ex:marginals}
+We continue \cref{hmm-viterbi:ex:duck}. The forward recursion gives $\alpha_3(\mathrm P) = 0.00273$ and $\alpha_3(\mathrm D) = 0.001995$, and $p(x_{1:4}) = 1.5624\cdot10^{-4}$ (\cref{hmm-viterbi:exr:2}). The backward recursion starts from $\beta_4 = 1$:
+\begin{align*}
+  \beta_3(\mathrm P) &= A_{\mathrm{PV}}B_{\mathrm V}(\text{duck}) + A_{\mathrm{PN}}B_{\mathrm N}(\text{duck}) = 0.8\cdot0.03 + 0.1\cdot0.04 = 0.028,\\
+  \beta_3(\mathrm D) &= A_{\mathrm{DN}}B_{\mathrm N}(\text{duck}) = 1\cdot0.04 = 0.04 .
+\end{align*}
+The products are $\alpha_3(\mathrm P)\beta_3(\mathrm P) = 7.644\cdot10^{-5}$ and $\alpha_3(\mathrm D)\beta_3(\mathrm D) = 7.98\cdot10^{-5}$; their sum is $p(x_{1:4})$ again. Hence the posterior marginals of ``her'' are $7.644/15.624 = 0.489$ for P and $7.98/15.624 = 0.511$ for D: the model hesitates. In the same way, $\alpha_4(\mathrm N)\cdot1 = 9.072\cdot10^{-5}$ gives the marginal $0.581$ for N at $t = 4$. The whole Viterbi sequence has the posterior probability $7.84/15.624 = 0.502$:
+half of the probability mass is spread over other taggings.
+\end{example}
+
+\paragraph{Two ways to decode.} Viterbi maximizes the
+probability that the \emph{whole sequence} is correct. One can also choose the most probable tag at each position separately
+(\emph{posterior decoding}). For a chosen sequence $\hat y$, the expected number of correct tags is
+\[
+  \E\Bigl[\sum_{t=1}^T\bbone[y_t = \hat y_t]\Bigm| x\Bigr] = \sum_{t=1}^Tp(y_t = \hat y_t\mid x) ,
+\]
+and posterior decoding maximizes each term; therefore it maximizes the expected number of correct tags. The two methods can disagree, and posterior decoding
 can even produce a sequence of probability $0$ (\cref{hmm-viterbi:exr:4}). The forward--backward
 recursions are also what the E-step of Baum--Welch and the training of CRFs
 (\cref{ch:crf}) need.
@@ -271,8 +310,11 @@ Viterbi recursion can be run on $\log\delta$, with products replaced by sums and
 \[
   \log\delta_t(k) = \max_j\bigl(\log\delta_{t-1}(j) + \log A_{jk}\bigr) + \log B_k(x_t) .
 \]
-For the forward algorithm, the logarithm of a sum is computed with the log-sum-exp function,
-$\log\sum_je^{a_j} = m + \log\sum_je^{a_j - m}$, $m = \max_ja_j$.
+For the forward algorithm we need $\log\alpha_t(k)$, the logarithm of a sum of numbers $e^{a_j}$ of which only the logarithms $a_j$ are known. If all the $a_j$ are close to $-1000$, every $e^{a_j}$ is $0$ in floating point. The remedy is to take the largest term out of the sum: with $m = \max_ja_j$,
+\[
+  \log\sum_je^{a_j} = \log\Bigl(e^m\sum_je^{a_j - m}\Bigr) = m + \log\sum_je^{a_j - m} ,
+\]
+where the largest term of the last sum is $1$. This function of the $a_j$ is called \emph{log-sum-exp}.
 \begin{lstlisting}[language=Python]
 import numpy as np
 from scipy.special import logsumexp   # handles -inf entries correctly
@@ -282,7 +324,7 @@ def viterbi(log_pi, log_A, log_B):        # log_B[t, k] = log B_k(x_t)
     delta = log_pi + log_B[0]
     bp = np.zeros((T, K), dtype=int)       # back-pointers bp_t(k)
     for t in range(1, T):
-        scores = delta[:, None] + log_A      # scores[j, k] = delta_{t-1}(j) + log A_jk
+        scores = delta[:, None] + log_A      # (j, k): delta(j) + log A_jk
         bp[t] = scores.argmax(axis=0)
         delta = scores.max(axis=0) + log_B[t]
     path = [int(delta.argmax())]
@@ -320,18 +362,21 @@ $-\infty$ (the shift $m$ is then $-\infty$ and $a_j - m$ is undefined); \texttt{
 
 \begin{exercise}\label{hmm-viterbi:exr:1}
 Count the multiplications of Viterbi and of brute-force enumeration for $T = 20$ and $K = 45$.
+\hint{how many products are needed for one value $\delta_t(k)$, and how many factors has $p(x, y)$ for one sequence $y$?}
 \solutionlink{hmm-viterbi:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{hmm-viterbi:exr:2}
 In \cref{hmm-viterbi:ex:duck}, compute $\alpha_3$, $\alpha_4$ and $p(x_{1:4})$, and check the posterior probability $0.502$ of the Viterbi
 sequence.
+\hint{only $\alpha_1(\mathrm P)$, $\alpha_2(\mathrm V)$, $\alpha_2(\mathrm N)$, $\alpha_3(\mathrm P)$, $\alpha_3(\mathrm D)$, $\alpha_4(\mathrm V)$ and $\alpha_4(\mathrm N)$ are not $0$.}
 \solutionlink{hmm-viterbi:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{hmm-viterbi:exr:3}
 Estimate $\pi$, $A$ and $B_{\mathrm N}$ by counting from the tagged sentences \emph{the/D dog/N runs/V}, \emph{the/D dogs/N
 run/V}, \emph{dogs/N run/V}.
+\hint{list the three first tags, then all the pairs of neighbouring tags.}
 \solutionlink{hmm-viterbi:exr:3}
 \end{exercise}
 
@@ -347,6 +392,7 @@ time steps in which they form a sequence of probability $0$.
 Show that the Viterbi recursion remains correct when $\max$ and products are replaced by $\max$ and
 sums of logarithms, and explain why it would not remain correct if the logarithm were replaced
 by a decreasing function.
+\hint{what does a decreasing function do to the order of two numbers?}
 \solutionlink{hmm-viterbi:exr:5}
 \end{exercise}
 \end{notechapter}
