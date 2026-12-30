@@ -1,11 +1,12 @@
 % Essentials of the chapter "Classic CNN Architectures"
 \esschapter{ch:cnn-architectures}{Classic CNN Architectures}{The
-networks that won ImageNet between 2012 and 2015 each brought one idea
+networks that dominated ImageNet between 2012 and 2015 each brought one idea
 still in use: depth with small kernels (VGG), cheap $1\times1$
 bottlenecks and global average pooling (GoogLeNet), residual
 connections (ResNet). Retain each idea with its numbers, and what a
 residual connection does to the gradient: it adds an identity term, so
-the gradient cannot vanish merely because the network is deep.}
+that small blocks leave the gradient almost unchanged instead of making
+it vanish.}
 
 \esssection{The setting, LeNet and AlexNet}
 
@@ -17,22 +18,22 @@ into $1000$ classes, with $1.28$ million training images. The
 not among the five highest-scoring classes. In 2011 the best entry,
 based on hand-designed features, had a top-5 error of about $26\%$;
 four years later CNNs were below $4\%$. The networks below take
-$224\times224$ RGB inputs (AlexNet $227\times227$), standardized per
-channel.
+$224\times224$ RGB inputs (AlexNet needs $227\times227$ if its first
+layer has no padding), centred or standardized per channel.
 \end{essdef}
 
 \begin{essex}[2]{LeNet-5 and AlexNet}{cnn-architectures:sec:alexnet}
 \emph{LeNet-5} (1998) recognized $32\times32$ handwritten digits with
 two convolutional layers ($5\times5$ kernels, $6$ then $16$ channels),
 each followed by subsampling, and three fully connected layers: about
-$60\,000$ parameters. Its pattern is the template of all classic CNNs:
+$60\,000$ parameters. Its pattern is the template of AlexNet and VGG:
 convolutions and pooling that shrink the image while increasing the
 channels, then fully connected layers. \emph{AlexNet} (2012) won
-ILSVRC 2012 with a top-5 error of $15.3\%$ against $26.2\%$ for the
-second entry: five convolutional layers (the first with $11\times11$
-kernels and stride $4$), three fully connected layers, about $61$
-million parameters, $58$ million of them in the fully connected layers.
-Its ingredients are now standard: ReLU, dropout in the fully connected
+ILSVRC 2012 with a top-5 error of $15.3\%$ (ensemble) against $26.2\%$
+for the second entry: five convolutional layers (the first with $11\times11$
+kernels and stride $4$), three fully connected layers, about $61.1$
+million parameters, $58.6$ million of them in the fully connected
+layers. Its ingredients became standard: ReLU, dropout in the fully connected
 layers, data augmentation (random crops and flips), GPUs.
 \end{essex}
 
@@ -67,8 +68,8 @@ max pooling, and concatenates the results along the channel dimension,
 letting the next layer choose among scales. $1\times1$ convolutions
 reduce the number of channels before the expensive $3\times3$ and
 $5\times5$ convolutions, and after the pooling. GoogLeNet, a stack of
-such modules, won ILSVRC 2014 with a top-5 error of $6.67\%$ and only
-about $6.6$ million parameters; it also replaced VGG's large fully
+such modules, won ILSVRC 2014 with a top-5 error of $6.67\%$ (ensemble)
+and only about $6.6$ million parameters; it also replaced VGG's large fully
 connected layers by global average pooling followed by a single fully
 connected layer, and used auxiliary classifiers on intermediate layers
 during training.
@@ -83,7 +84,9 @@ convolution costs $28^2\times16\times192=2.4$ million, and the
 $5\times5$ convolution then $28^2\times32\times25\times16=10.0$
 million: $12.4$ million in total, ten times less. The $1\times1$ layer
 (with its ReLU) is a learned compression of the channels, a
-\emph{bottleneck}. A ResNet bottleneck block $256\to64\to64\to256$
+\emph{bottleneck}. This is the $5\times5$ branch of the first Inception
+module of GoogLeNet; for the whole module the reductions divide the
+cost by about $2.4$ ($128.0$ instead of $303.5$ million). A ResNet bottleneck block $256\to64\to64\to256$
 ($1\times1$, $3\times3$, $1\times1$) has $69\,632$ weights against
 $1\,179\,648$ for two $3\times3$ convolutions $256\to256$, about $17$
 times fewer (\exr{cnn-architectures:exr:4}).
@@ -97,8 +100,8 @@ times fewer (\exr{cnn-architectures:exr:4}).
 \emph{training} error than a $20$-layer one. This is neither
 overfitting nor a lack of capacity (the deeper network could copy the
 shallow one and set its extra layers to the identity): the optimizer
-fails to find that solution, because a stack of nonlinear layers
-represents the identity awkwardly. A \emph{residual block} computes
+does not find that solution; the authors' explanation is that a stack
+of nonlinear layers has difficulty in approximating the identity. A \emph{residual block} computes
 \[
   y=x+F(x),
 \]
@@ -107,27 +110,37 @@ conv $\to$ BN $\to$ ReLU $\to$ conv $\to$ BN, followed in the original
 version by a ReLU after the sum. The identity is now the default
 ($F=0$, favoured by weight decay and small initial weights) and the
 layers learn a correction. When the number of channels or the
-resolution changes, the shortcut becomes a $1\times1$ convolution (with
+resolution changes, the shortcut usually becomes a $1\times1$
+convolution (with
 stride $2$ when the resolution is halved).
 \end{essdef}
 
 \begin{essthm}[3]{The gradient through residual blocks}%
-{cnn-architectures:sec:resnet}
+{cnn-architectures:prop:residual}
 Consider a chain of residual blocks without ReLU after the sum (the
-pre-activation variant), $x_{l+1}=x_l+F_l(x_l)$, and a scalar loss
-$\ell$. For $L>l$,
+pre-activation variant), $x_{m+1}=x_m+F_m(x_m)$, with $F_m$
+differentiable at $x_m$ and $J_m$ its Jacobian there, and a loss $\ell$
+that is a differentiable function of $x_L$. For $L>l$,
 \[
   x_L=x_l+\sum_{m=l}^{L-1}F_m(x_m),\qquad
-  \nabla_{x_l}\ell=\nabla_{x_L}\ell+\Bigl(\frac{\partial}{\partial x_l}
-  \sum_{m=l}^{L-1}F_m(x_m)\Bigr)^{\!\top}\nabla_{x_L}\ell.
+  \nabla_{x_l}\ell=(I+J_l)^\top\cdots(I+J_{L-1})^\top\nabla_{x_L}\ell.
 \]
-\esswords{the first term carries the gradient from layer $L$ to layer
-$l$ unchanged. In a plain network $\nabla_{x_l}\ell$ is a product of
-$L-l$ Jacobians; here the Jacobian of each block is $I+J_{F_m}$, and
-the product expands into a sum whose first term is $I$. One can also
-see a ResNet of $L$ blocks as an ensemble of $2^L$ paths of different
-lengths, the gradient flowing mostly through the short ones (Veit,
-Wilber and Belongie, quoted).}
+If $\norm{J_m}\le\varepsilon\le1$ for every $m$ (operator norm), then
+\[
+  (1-\varepsilon)^{L-l}\norm{\nabla_{x_L}\ell}
+  \le\norm{\nabla_{x_l}\ell}
+  \le(1+\varepsilon)^{L-l}\norm{\nabla_{x_L}\ell}.
+\]
+\esswords{the product expands into a sum whose first term is $I$, which
+carries the gradient from layer $L$ to layer $l$ unchanged. In a plain
+network with the same Jacobians the norm is at most
+$\varepsilon^{L-l}\norm{\nabla_{x_L}\ell}$: small blocks make the
+gradient vanish there, and leave it almost unchanged here. It is not a
+guarantee for every depth: with $J_m=-\varepsilon I$ the factor is
+$(1-\varepsilon)^{L-l}$. One can also see a ResNet of $L$ blocks as an
+ensemble of $2^L$ paths of different lengths, the gradient coming
+mostly from the short ones (Veit, Wilber and Belongie, measured on a
+trained network).}
 \end{essthm}
 
 \esstikz{\begin{tikzpicture}[>=Stealth, baseline=(current bounding
@@ -164,7 +177,7 @@ Wilber and Belongie, quoted).}
   \addlegendentry{residual: $(1-\varepsilon)^L$}
 \end{semilogyaxis}
 \end{tikzpicture}}{Left: a basic residual block (book,
-Figure~\bk{cnn-architectures:fig:resblock}); the brown arrow is the
+Figure~\bk{cnn-architectures:fig:resblock}); the orange arrow is the
 identity shortcut. Right: scalar blocks with $\abs{a_m}\le\varepsilon
 =0.1$. For plain blocks $x_{m+1}=a_mx_m$ the derivative
 $\partial x_L/\partial x_0$ is at most $\varepsilon^L$ in magnitude
@@ -178,10 +191,12 @@ Scalar blocks with $\abs{a_m}\le\varepsilon$
 (\exr{cnn-architectures:exr:3}). Plain, $x_{m+1}=a_mx_m$:
 $\partial x_L/\partial x_0=\prod_ma_m$, at most $\varepsilon^L=10^{-50}$
 for $L=50$, $\varepsilon=0.1$. Residual, $x_{m+1}=x_m+a_mx_m$:
-$\prod_m(1+a_m)$, between $0.9^{50}=0.005$ and $1.1^{50}=117$, and
-close to $1$ when the $a_m$ have mixed signs. The plain gradient
-vanishes; the residual one does not, although it can still grow or
-shrink if all the corrections have the same sign.
+$\prod_m(1+a_m)$, between $0.9^{50}=0.005$ and $1.1^{50}=117$, and of
+the order of $1$ when the $a_m$ have mixed signs and compensate each
+other ($0.99^{25}=0.78$ for $25$ values $0.1$ and $25$ values $-0.1$).
+The plain gradient vanishes; the residual one keeps an ordinary size at
+this depth, although it grows or shrinks geometrically if all the
+corrections have the same sign.
 \end{essex}
 
 \esssection{Efficient networks and summary table}
@@ -193,9 +208,9 @@ ones. \emph{MobileNetV2} uses \emph{inverted residual} blocks: a
 $1\times1$ expansion, a depthwise $3\times3$ convolution and a
 $1\times1$ projection back to few channels, with the shortcut between
 the narrow ends. \emph{EfficientNet} scales a base network jointly in
-depth, width and input resolution, with a fixed ratio between the three
-found by a small search: increasing one dimension alone saturates
-quickly.
+depth, width and input resolution, with a fixed relation between the
+three found by a small search: in the experiments, increasing one
+dimension alone soon stopped helping.
 \end{essdef}
 
 \begin{essex}[2]{The numbers to remember}%
@@ -205,10 +220,10 @@ quickly.
 \toprule
 network & year & param. & top-5 error & idea\\
 \midrule
-AlexNet & 2012 & $61$M & $15.3\%$ & ReLU, dropout, augmentation\\
+AlexNet & 2012 & $61$M & $15.3\%$ (ensemble) & ReLU, dropout, augmentation\\
 VGG-16 & 2014 & $138$M & $7.3\%$ (ensemble) & depth, $3\times3$
   kernels\\
-GoogLeNet & 2014 & $6.6$M & $6.67\%$ & Inception, bottlenecks\\
+GoogLeNet & 2014 & $6.6$M & $6.67\%$ (ensemble) & Inception, bottlenecks\\
 ResNet-50 & 2015 & $25.6$M & ($3.57\%$, ResNet ensemble)
   & residual connections\\
 MobileNetV2 & 2018 & $3.5$M & --- & depthwise separable convolutions\\
@@ -224,13 +239,13 @@ implementations.
   \item Degradation is an optimization failure, visible on the
         \emph{training} error; it is not overfitting.
   \item In classic CNNs most parameters are in the fully connected
-        layers ($58$ of $61$ million in AlexNet, $124$ of $138$ million
+        layers ($59$ of $61$ million in AlexNet, $124$ of $138$ million
         in VGG-16), while most of the computation is in the
         convolutions.
-  \item A residual connection prevents the gradient from vanishing
-        because of depth alone; it does not bound it: the gradient can
-        still grow or shrink when the corrections all push the same
-        way.
+  \item A residual connection keeps the gradient from vanishing when
+        the blocks are small; it does not bound it for every depth: the
+        gradient can still grow or shrink geometrically when the
+        corrections all push the same way.
   \item Convolutions followed by batch normalization need no bias: the
         normalization removes it.
 \end{tight}
