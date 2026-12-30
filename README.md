@@ -2,13 +2,13 @@
 
 A book-length collection of notes written while studying machine learning:
 derivations worked out in full, concepts examined from several angles, and
-summaries of book chapters — from the statistical foundations of learning to
+worked examples with numbers — from the statistical foundations of learning to
 graph neural networks.
 
-The notes started as ~100 standalone LaTeX documents, Markdown files and
+The notes started as about 100 standalone LaTeX documents, Markdown files and
 notebooks. They are organised here as a single LaTeX book (11 parts,
-67 chapters and three appendices, about 775 pages, with solutions to the exercises), with
-the accompanying code and notebooks, and a companion *Essentials* volume (about 350 pages)
+67 chapters and three appendices, about @B@ pages, with the solutions of all the exercises), with
+the accompanying programs and notebooks, and a companion *Essentials* volume (about @E@ pages)
 that sums up each chapter.
 
 **[📕 Download the PDF](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning.pdf)**
@@ -147,7 +147,7 @@ a result easier to remember. Each item carries from zero to three stars
 (core, working knowledge, recognise, reference), and each box points to the
 number and page of the corresponding item of the book. The volume reads
 the book's `main.aux`, so build the book first. Its chapter files are in
-`book/essentials/`, one per chapter of the book.
+`book/essentials/`, one per chapter and appendix of the book.
 
 A GitHub Actions workflow (`.github/workflows/build-book.yml`) builds the PDF
 on every push. Pushing a version tag (`git tag v1.1 && git push origin v1.1`)
@@ -158,26 +158,30 @@ also publishes it as a release; the latest version is always available
 
 ```
 book/
-  main.tex              entry point (book class)
+  main.tex              entry point of the book
   chapters.tex          list of parts and chapters (\include)
-  preamble/             packages.tex, common.tex (shared macros, theorem styles)
+  preamble/             packages, shared macros, visual style, drawings of networks
   frontmatter/          preface
-  chapters/<part>/      one .tex file per chapter
-  figures/              raster figures
+  chapters/<part>/      one .tex file per chapter (all the figures are drawn in LaTeX)
+  backmatter/           solutions to the exercises
+  essentials.tex        entry point of the Essentials (style in essentials-style.tex)
+  essentials/<part>/    one .tex file per chapter of the book
+  STYLE.md              conventions: structure of a chapter, boxes, notation
 code/
-  backpropagation/      a 2-layer network trained with hand-written backprop (+ Adam)
+  backpropagation/      a two-layer network trained with hand-written backpropagation (and Adam)
   em-three-coin/        EM for the three-coin model vs. direct maximum likelihood
   graph-embeddings/     graph factorization on the six-node example; SDNE on the karate club graph (NumPy)
   activation-init/      scale of the pre-activations with depth (He / LeCun initialization)
   dtw/                  dynamic time warping, with the checks of the chapter
-notebooks/              Bayesian reasoning, Gibbs sampling, SVD, convolutions, bigram model
+notebooks/              Bayesian reasoning, Gibbs sampling (matrix factorization), SVD, convolutions,
+                        softmax regression for a bigram model
 ```
 
 ### Writing conventions for chapters
 
 Each chapter file is wrapped in `\begin{notechapter} … \end{notechapter}`,
-which opens a TeX group: macros, colours and `tcolorbox` environments defined
-at the top of a chapter stay local to that chapter. Labels are prefixed with
+which opens a TeX group: macros and colours defined
+at the top of a chapter stay local to that chapter. The boxes are those of `book/STYLE.md`. Labels are prefixed with
 the chapter slug (e.g. `\label{svd:eq:rank1}`) so that chapters can be
 combined without clashes. Inside a chapter, `\chapterappendix` replaces
 `\appendix`.
@@ -188,6 +192,8 @@ combined without clashes. Inside a chapter, `\chapterappendix` replaces
 pip install -r code/requirements.txt
 python code/backpropagation/main.py
 python code/em-three-coin/em_eval.py
+python code/activation-init/init_scale.py
+python code/dtw/dtw.py
 python code/graph-embeddings/gf_running_example.py --seeds 0 1 2 3 4 5 6 7
 python code/graph-embeddings/sdne_karate.py --coords
 jupyter lab notebooks/
