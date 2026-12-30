@@ -12,12 +12,12 @@ RMS normalization use the statistics of a single example.}
 
 \begin{essdef}[3]{Batch normalization, training mode}%
 {normalization:def:bn}
-Fix one unit and let $z_1,\dots,z_m$ be its pre-activations on the $m$
+Fix one unit and let $z_1,\dots,z_B$ be its pre-activations on the $B$
 examples of a mini-batch $\mathcal B$. With a small $\epsilon>0$ and
 two learned parameters $\gamma,\beta$ (one pair per unit),
 \[
-  \mu_{\mathcal B}=\frac1m\sum_{i=1}^mz_i,\qquad
-  \sigma_{\mathcal B}^2=\frac1m\sum_{i=1}^m(z_i-\mu_{\mathcal B})^2,
+  \mu_{\mathcal B}=\frac1B\sum_{i=1}^Bz_i,\qquad
+  \sigma_{\mathcal B}^2=\frac1B\sum_{i=1}^B(z_i-\mu_{\mathcal B})^2,
   \qquad\hat z_i=\frac{z_i-\mu_{\mathcal B}}
   {\sqrt{\sigma_{\mathcal B}^2+\epsilon}},\qquad
   y_i=\gamma\hat z_i+\beta.
@@ -50,12 +50,12 @@ $\hat z$ has mean $0$ and $\frac14\sum_i\hat z_i^2=1$.
 At inference a prediction must not depend on the other examples of the
 batch. During training, running estimates are kept (with
 $\mu_{\mathcal B}$, $\sigma_{\mathcal B}^2$ the statistics of the
-current batch of size $m$):
+current batch of size $B$):
 \[
   \mu_{\mathrm{run}}\gets(1-\alpha)\mu_{\mathrm{run}}
   +\alpha\mu_{\mathcal B},\qquad
   \sigma^2_{\mathrm{run}}\gets(1-\alpha)\sigma^2_{\mathrm{run}}
-  +\alpha\tfrac m{m-1}\sigma^2_{\mathcal B},
+  +\alpha\tfrac B{B-1}\sigma^2_{\mathcal B},
 \]
 with $\alpha=0.1$ in PyTorch (its argument \texttt{momentum}; $\alpha$
 is the weight of the \emph{new} value) and the unbiased variance,
@@ -88,17 +88,17 @@ $\beta=-1$, $\epsilon=0$ gives $w'=(1.5,-1.5)$ and $b'=-3.25$.
 
 \begin{essthm}[3]{Backward pass of batch normalization}%
 {normalization:prop:backward}
-In training mode, for one unit with pre-activations $z_1,\dots,z_m$,
+In training mode, for one unit with pre-activations $z_1,\dots,z_B$,
 normalized values $\hat z_i$, outputs $y_i=\gamma\hat z_i+\beta$ and
 $s=\sqrt{\sigma_{\mathcal B}^2+\epsilon}$, let
 $g_i=\partial\ell/\partial y_i$. Then
 $\partial\ell/\partial\beta=\sum_ig_i$,
 $\partial\ell/\partial\gamma=\sum_ig_i\hat z_i$, and
 \[
-  \frac{\partial\ell}{\partial z_j}=\frac\gamma{ms}\Bigl(mg_j
+  \frac{\partial\ell}{\partial z_j}=\frac\gamma{Bs}\Bigl(Bg_j
   -\sum_ig_i-\hat z_j\sum_ig_i\hat z_i\Bigr),
   \qquad\text{that is}\qquad\nabla_z\ell=\frac\gamma s\,P\,g,\quad
-  P=I-\tfrac1m\mathbf 1\mathbf 1^\top-\tfrac1m\hat z\hat z^\top.
+  P=I-\tfrac1B\mathbf 1\mathbf 1^\top-\tfrac1B\hat z\hat z^\top.
 \]
 Always $\sum_j\partial\ell/\partial z_j=0$. For $\epsilon=0$ and
 $\sigma_{\mathcal B}>0$, $P$ is the orthogonal projection onto the
@@ -108,19 +108,19 @@ $\sum_j\hat z_j\,\partial\ell/\partial z_j=0$.
 deviations from the mean by a positive factor, leaves $\hat z$
 unchanged; the loss does not change in the directions $\mathbf 1$ and
 $z-\mu_{\mathcal B}\mathbf 1$, so the gradient has no component along
-them. For $m=2$ nothing is left: $P=0$.}
+them. For $B=2$ nothing is left: $P=0$.}
 \end{essthm}
 
 \begin{essproof}[2]{The Jacobian of the normalization}%
 {normalization:prop:backward}
 Every $\hat z_i$ depends on every $z_j$ through $\mu_{\mathcal B}$ and
-$s$: $\partial\mu_{\mathcal B}/\partial z_j=1/m$ and
-$\partial s/\partial z_j=\hat z_j/m$, so
-$\partial\hat z_i/\partial z_j=\frac1s\bigl(\delta_{ij}-\frac1m
--\frac{\hat z_i\hat z_j}m\bigr)$: the Jacobian is $P/s$, symmetric.
+$s$: $\partial\mu_{\mathcal B}/\partial z_j=1/B$ and
+$\partial s/\partial z_j=\hat z_j/B$, so
+$\partial\hat z_i/\partial z_j=\frac1s\bigl(\bbone[i=j]-\frac1B
+-\frac{\hat z_i\hat z_j}B\bigr)$: the Jacobian is $P/s$, symmetric.
 Then $\partial\ell/\partial z_j=\sum_i\gamma g_i\,
 \partial\hat z_i/\partial z_j$. For $\epsilon=0$, $\sum_i\hat z_i=0$
-and $\sum_i\hat z_i^2=m$, so $\mathbf 1/\sqrt m$ and $\hat z/\sqrt m$
+and $\sum_i\hat z_i^2=B$, so $\mathbf 1/\sqrt B$ and $\hat z/\sqrt B$
 are orthonormal and $P$ is $I$ minus the projection onto their span.
 \end{essproof}
 
@@ -284,7 +284,7 @@ root $4.243$: RMS normalization gives $(0.471,0.943,0.943,1.414)$.
   \item During training the output for one example depends on which
         other examples share its batch. This noise can regularize, and
         makes batch normalization fail for very small batches (with
-        $m=1$, $\hat z=0$ and the output is $\beta$ whatever the
+        $B=1$, $\hat z=0$ and the output is $\beta$ whatever the
         input).
   \item Training uses batch statistics, test uses running statistics:
         forgetting \texttt{model.eval()}, or running statistics

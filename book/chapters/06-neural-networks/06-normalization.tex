@@ -25,16 +25,16 @@ discussion of learning rates.}
 
 Batch normalization (Ioffe and Szegedy, \emph{Batch Normalization: Accelerating Deep Network
 Training by Reducing Internal Covariate Shift}, ICML, 2015) acts on each unit separately.
-Fix one unit, and let the numbers $z_1,\dots,z_m$ be its pre-activations on the $m$ examples of a mini-batch: in this chapter the index $i$ is the number of an example.
+Fix one unit, and let the numbers $z_1,\dots,z_B$ be its pre-activations on the $B$ examples of a mini-batch: in this chapter the index $i$ is the number of an example.
 
 \begin{definition}[Batch normalization, training mode]\label{normalization:def:bn}
-From $z_1,\dots,z_m$, batch normalization computes
+From $z_1,\dots,z_B$, batch normalization computes
 \[
-  \mu_{\mathcal B} = \frac1m\sum_{i=1}^mz_i,\qquad\sigma_{\mathcal B}^2 = \frac1m\sum_{i=1}^m(z_i - \mu_{\mathcal B})^2,\qquad
+  \mu_{\mathcal B} = \frac1B\sum_{i=1}^Bz_i,\qquad\sigma_{\mathcal B}^2 = \frac1B\sum_{i=1}^B(z_i - \mu_{\mathcal B})^2,\qquad
   \hat z_i = \frac{z_i - \mu_{\mathcal B}}{\sqrt{\sigma_{\mathcal B}^2 + \epsilon}},\qquad y_i = \gamma\hat z_i + \beta,
 \]
-with a small $\epsilon>0$ and learned parameters $\gamma,\beta$ (one pair per unit). Taking $\epsilon = 0$ below, to simplify a formula, supposes that
-$\sigma_{\mathcal B}>0$: the $z_i$ are not all equal, so in particular $m\geq2$.
+with a small $\epsilon>0$ and learned parameters $\gamma,\beta$ (one pair per unit). Taking $\epsilon = 0$ in this chapter, to simplify a formula, supposes that
+$\sigma_{\mathcal B}>0$: the $z_i$ are not all equal, so in particular $B\geq2$.
 \end{definition}
 
 For a layer of $n$ units, this is done for each of the $n$ coordinates; for a convolutional
@@ -51,13 +51,17 @@ $\beta = \mu_{\mathcal B}$ give
 \[
   y_i = \sqrt{\sigma_{\mathcal B}^2 + \epsilon}\ \frac{z_i - \mu_{\mathcal B}}{\sqrt{\sigma_{\mathcal B}^2 + \epsilon}} + \mu_{\mathcal B} = z_i,
 \]
-so the layer reproduces its input. At test time,
+so the layer reproduces its input.
+
+At test time,
 where fixed statistics $\mu_{\mathrm{run}},\sigma^2_{\mathrm{run}}$ replace
-those of the batch (see below), $\gamma = \sqrt{\sigma^2_{\mathrm{run}} +
+those of the batch (they are defined in the paragraph on the test time), $\gamma = \sqrt{\sigma^2_{\mathrm{run}} +
 \epsilon}$
 and $\beta = \mu_{\mathrm{run}}$ make it the identity for every input. So
 normalization does not reduce what the network can represent;
-it changes the parametrization, and therefore the optimization. The scale and shift do not
+it changes the parametrization, and therefore the optimization.
+
+The scale and shift do not
 add nonlinearity: for fixed batch statistics, $y_i$ is an affine function of $z_i$.
 
 \paragraph{A nonlinearity in the batch.} During training, $y_i$ depends on the whole batch
@@ -65,8 +69,8 @@ through $\mu_{\mathcal B}$ and $\sigma_{\mathcal B}$: the output for one example
 batch. The noise this creates can act as a regularizer, and also makes batch normalization
 fail for very small batches:
 \begin{itemize}[nosep]
-  \item for $m = 1$ the mean is $z_1$ itself, so $\hat z_1 = 0$ and the output is $\beta$ whatever the input (PyTorch raises an error);
-  \item for $m = 2$ and $\epsilon = 0$, with $z_1<z_2$: $\mu_{\mathcal B} = \frac{z_1 + z_2}2$, both deviations have the size $\frac{z_2 - z_1}2 = \sigma_{\mathcal B}$, and $\hat z = (-1, 1)$. For $z_1>z_2$, $\hat z = (1, -1)$. Only the order of $z_1$ and $z_2$ is left.
+  \item for $B = 1$ the mean is $z_1$ itself, so $\hat z_1 = 0$ and the output is $\beta$ whatever the input (PyTorch raises an error);
+  \item for $B = 2$ and $\epsilon = 0$, with $z_1<z_2$: $\mu_{\mathcal B} = \frac{z_1 + z_2}2$, both deviations have the size $\frac{z_2 - z_1}2 = \sigma_{\mathcal B}$, and $\hat z = (-1, 1)$. For $z_1>z_2$, $\hat z = (1, -1)$. Only the order of $z_1$ and $z_2$ is left.
 \end{itemize}
 
 \begin{example}[Four values]\label{normalization:ex:bn}
@@ -82,11 +86,15 @@ $\hat z$ has mean $0$ and $\frac14\sum\hat z_i^2 = 1$.
 the batch, and batches may have size $1$. During training, running estimates of the mean and
 variance are kept,
 \[
-  \mu_{\mathrm{run}}\gets(1 - \alpha)\mu_{\mathrm{run}} + \alpha\mu_{\mathcal B},\qquad\sigma^2_{\mathrm{run}}\gets(1 - \alpha)\sigma^2_{\mathrm{run}} + \alpha\tfrac m{m - 1}\sigma^2_{\mathcal B},
+  \mu_{\mathrm{run}}\gets(1 - \alpha)\mu_{\mathrm{run}} + \alpha\mu_{\mathcal B},\qquad\sigma^2_{\mathrm{run}}\gets(1 - \alpha)\sigma^2_{\mathrm{run}} + \alpha\tfrac B{B - 1}\sigma^2_{\mathcal B},
 \]
 with $\alpha = 0.1$ in PyTorch (its argument \texttt{momentum}; note the convention, where $\alpha$ is the
-weight of the \emph{new} value) and the unbiased batch variance $\frac m{m - 1}\sigma^2_{\mathcal B}$, although $\hat z_i$ is computed with the biased one. For the batch of \cref{normalization:ex:bn}, starting from $\mu_{\mathrm{run}} = 0$ and $\sigma^2_{\mathrm{run}} = 1$, the
-new values are $0.1\cdot3 = 0.3$ and $0.9 + 0.1\cdot\frac43\cdot3.5 = 1.367$; after many batches the initial values are forgotten. At test time the layer computes
+weight of the \emph{new} value) and the unbiased batch variance $\frac B{B - 1}\sigma^2_{\mathcal B}$, although $\hat z_i$ is computed with the biased one.
+
+For the batch of \cref{normalization:ex:bn}, starting from $\mu_{\mathrm{run}} = 0$ and $\sigma^2_{\mathrm{run}} = 1$, the
+new values are $0.1\cdot3 = 0.3$ and $0.9 + 0.1\cdot\frac43\cdot3.5 = 1.367$; after many batches the initial values are forgotten.
+
+At test time the layer computes
 $y = \gamma(z - \mu_{\mathrm{run}})/\sqrt{\sigma^2_{\mathrm{run}} + \epsilon} + \beta$: an affine function of $z$ for each unit, the same for every
 example. Since the preceding layer is affine too, the two can be merged
 (\cref{normalization:exr:2}): $z = Wa + b$ followed by inference-mode batch normalization equals
@@ -94,7 +102,9 @@ $W'a + b'$ with
 \[
   W' = \diag\Bigl(\frac\gamma{\sqrt{\sigma^2_{\mathrm{run}} + \epsilon}}\Bigr)W,\qquad b' = \frac{\gamma(b - \mu_{\mathrm{run}})}{\sqrt{\sigma^2_{\mathrm{run}} + \epsilon}} + \beta,
 \]
-coordinatewise. Deployed networks are often ``folded'' this way. The discrepancy between
+coordinatewise. Deployed networks are often ``folded'' this way.
+
+The discrepancy between
 batch statistics (training) and running statistics (test) is a classical source of bugs:
 forgetting \texttt{model.eval()}, or running statistics corrupted by unusual batches.
 
@@ -104,19 +114,22 @@ What must the backward pass compute? The gradients $\partial\ell/\partial y_i$ a
 
 \paragraph{The Jacobian of $z\mapsto\hat z$.} Let $s = \sqrt{\sigma_{\mathcal B}^2 + \epsilon}$, so that $\hat z_i = (z_i - \mu_{\mathcal B})/s$. We differentiate one after the other $\mu_{\mathcal B}$, $\sigma_{\mathcal B}^2$, $s$ and $\hat z_i$ with respect to $z_j$; $\bbone[i = j]$ is $1$ if $i = j$ and $0$ otherwise.
 \begin{align*}
-  \frac{\partial\mu_{\mathcal B}}{\partial z_j} &= \frac1m,\\
-  \frac{\partial\sigma_{\mathcal B}^2}{\partial z_j} &= \frac1m\sum_{i=1}^m2(z_i - \mu_{\mathcal B})\Bigl(\bbone[i = j] - \frac1m\Bigr) = \frac{2(z_j - \mu_{\mathcal B})}m\qquad\text{because }\sum_i(z_i - \mu_{\mathcal B}) = 0,\\
-  \frac{\partial s}{\partial z_j} &= \frac1{2s}\,\frac{\partial\sigma_{\mathcal B}^2}{\partial z_j} = \frac{z_j - \mu_{\mathcal B}}{ms} = \frac{\hat z_j}m,\\
-  \frac{\partial\hat z_i}{\partial z_j} &= \frac1s\Bigl(\bbone[i = j] - \frac1m\Bigr) - \frac{z_i - \mu_{\mathcal B}}{s^2}\,\frac{\hat z_j}m
-  = \frac1s\Bigl(\bbone[i = j] - \frac1m - \frac{\hat z_i\hat z_j}m\Bigr) .
+  \frac{\partial\mu_{\mathcal B}}{\partial z_j} &= \frac1B,\\
+  \frac{\partial\sigma_{\mathcal B}^2}{\partial z_j} &= \frac1B\sum_{i=1}^B2(z_i - \mu_{\mathcal B})\Bigl(\bbone[i = j] - \frac1B\Bigr) = \frac{2(z_j - \mu_{\mathcal B})}B\qquad\text{because }\sum_i(z_i - \mu_{\mathcal B}) = 0,\\
+  \frac{\partial s}{\partial z_j} &= \frac1{2s}\,\frac{\partial\sigma_{\mathcal B}^2}{\partial z_j} = \frac{z_j - \mu_{\mathcal B}}{Bs} = \frac{\hat z_j}B,\\
+  \frac{\partial\hat z_i}{\partial z_j} &= \frac1s\Bigl(\bbone[i = j] - \frac1B\Bigr) - \frac{z_i - \mu_{\mathcal B}}{s^2}\,\frac{\hat z_j}B
+  = \frac1s\Bigl(\bbone[i = j] - \frac1B - \frac{\hat z_i\hat z_j}B\Bigr) .
 \end{align*}
 
 \begin{proposition}[Backward pass of batch normalization]\label{normalization:prop:backward}
 Let $g_i = \partial\ell/\partial y_i$. Then $\partial\ell/\partial\beta = \sum_ig_i$, $\partial\ell/\partial\gamma = \sum_ig_i\hat z_i$, and
 \[
-  \frac{\partial\ell}{\partial z_j} = \frac\gamma{ms}\Bigl(mg_j - \sum_ig_i - \hat z_j\sum_ig_i\hat z_i\Bigr) .
+  \frac{\partial\ell}{\partial z_j} = \frac\gamma{Bs}\Bigl(Bg_j - \sum_ig_i - \hat z_j\sum_ig_i\hat z_i\Bigr) .
 \]
-In vector form, with $z = (z_1,\dots,z_m)$, $g = (g_1,\dots,g_m)$ and $\mathbf 1 = (1,\dots,1)$ in $\R^m$, $\nabla_z\ell = \frac\gamma s\,P\,g$ with $P = I - \frac1m\mathbf 1\mathbf 1^\top - \frac1m\hat z\hat z^\top$, and always $\sum_j\partial\ell/\partial z_j = 0$. For $\epsilon = 0$ and $\sigma_{\mathcal B}>0$, $P$ is the orthogonal
+
+In vector form, with $z = (z_1,\dots,z_B)$, $g = (g_1,\dots,g_B)$ and $\mathbf 1 = (1,\dots,1)$ in $\R^B$, $\nabla_z\ell = \frac\gamma s\,P\,g$ with $P = I - \frac1B\mathbf 1\mathbf 1^\top - \frac1B\hat z\hat z^\top$, and always $\sum_j\partial\ell/\partial z_j = 0$.
+
+For $\epsilon = 0$ and $\sigma_{\mathcal B}>0$, $P$ is the orthogonal
 projection onto the orthogonal complement of $\operatorname{span}(\mathbf 1, \hat z)$; in particular also
 $\sum_j\hat z_j\,\partial\ell/\partial z_j = 0$.
 \end{proposition}
@@ -124,22 +137,26 @@ $\sum_j\hat z_j\,\partial\ell/\partial z_j = 0$.
 \begin{proof}
 \emph{Formulas.} Since $y_i = \gamma\hat z_i + \beta$, the chain rule gives $\partial\ell/\partial\beta = \sum_ig_i$, $\partial\ell/\partial\gamma = \sum_ig_i\hat z_i$ and $\partial\ell/\partial\hat z_i = \gamma g_i$. Then
 \[
-  \frac{\partial\ell}{\partial z_j} = \sum_{i=1}^m\gamma g_i\,\frac{\partial\hat z_i}{\partial z_j} = \frac\gamma s\sum_{i=1}^mg_i\Bigl(\bbone[i = j] - \frac1m - \frac{\hat z_i\hat z_j}m\Bigr)
-  = \frac\gamma s\Bigl(g_j - \frac1m\sum_ig_i - \frac{\hat z_j}m\sum_ig_i\hat z_i\Bigr),
+  \frac{\partial\ell}{\partial z_j} = \sum_{i=1}^B\gamma g_i\,\frac{\partial\hat z_i}{\partial z_j} = \frac\gamma s\sum_{i=1}^Bg_i\Bigl(\bbone[i = j] - \frac1B - \frac{\hat z_i\hat z_j}B\Bigr)
+  = \frac\gamma s\Bigl(g_j - \frac1B\sum_ig_i - \frac{\hat z_j}B\sum_ig_i\hat z_i\Bigr),
 \]
-which is the formula stated. The last bracket is the $j$-th coordinate of $g - \frac1m\mathbf 1(\mathbf 1^\top g) - \frac1m\hat z(\hat z^\top g) = Pg$.
+which is the formula stated. The last bracket is the $j$-th coordinate of $g - \frac1B\mathbf 1(\mathbf 1^\top g) - \frac1B\hat z(\hat z^\top g) = Pg$.
 
-\emph{Sum of the gradient.} We have $\mathbf 1^\top\mathbf 1 = m$ and $\hat z^\top\mathbf 1 = \sum_i\hat z_i = 0$, so $P\mathbf 1 = \mathbf 1 - \frac1m\mathbf 1\cdot m - \frac1m\hat z\cdot0 = 0$. As $P$ is symmetric, $\sum_j\partial\ell/\partial z_j = \frac\gamma s\mathbf 1^\top Pg = \frac\gamma s(P\mathbf 1)^\top g = 0$.
+\emph{Sum of the gradient.} We have $\mathbf 1^\top\mathbf 1 = B$ and $\hat z^\top\mathbf 1 = \sum_i\hat z_i = 0$, so $P\mathbf 1 = \mathbf 1 - \frac1B\mathbf 1\cdot B - \frac1B\hat z\cdot0 = 0$. As $P$ is symmetric, $\sum_j\partial\ell/\partial z_j = \frac\gamma s\mathbf 1^\top Pg = \frac\gamma s(P\mathbf 1)^\top g = 0$.
 
-\emph{Projection.} Let $\epsilon = 0$ and $\sigma_{\mathcal B}>0$. Then $\hat z^\top\hat z = \sum_i(z_i - \mu_{\mathcal B})^2/\sigma_{\mathcal B}^2 = m$. So the vectors
-$p = \mathbf 1/\sqrt m$ and $r = \hat z/\sqrt m$ have the norm $1$ and are orthogonal. The orthogonal projection onto their span is $g\mapsto(p^\top g)p + (r^\top g)r$, with the matrix $pp^\top + rr^\top = \frac1m\mathbf 1\mathbf 1^\top + \frac1m\hat z\hat z^\top$; therefore
+\emph{Projection.} Let $\epsilon = 0$ and $\sigma_{\mathcal B}>0$. Then $\hat z^\top\hat z = \sum_i(z_i - \mu_{\mathcal B})^2/\sigma_{\mathcal B}^2 = B$. So the vectors
+$p = \mathbf 1/\sqrt B$ and $r = \hat z/\sqrt B$ have the norm $1$ and are orthogonal. The orthogonal projection onto their span is $g\mapsto(p^\top g)p + (r^\top g)r$, with the matrix $pp^\top + rr^\top = \frac1B\mathbf 1\mathbf 1^\top + \frac1B\hat z\hat z^\top$; therefore
 $P = I - pp^\top - rr^\top$ is the projection onto the orthogonal complement. In particular $P\hat z = 0$, and $\sum_j\hat z_j\,\partial\ell/\partial z_j = \frac\gamma s\hat z^\top Pg = 0$.
 \end{proof}
 
-\paragraph{The geometry.} Consider the batch as one vector $z\in\R^m$, and take $\epsilon = 0$. The vector $\mu_{\mathcal B}\mathbf 1$ is the orthogonal projection of $z$ onto the line of $\mathbf 1$, and $z - \mu_{\mathcal B}\mathbf 1$ is orthogonal to $\mathbf 1$, with the norm
-$\sqrt m\,\sigma_{\mathcal B}$. So batch normalization removes the component of $z$ along $\mathbf 1$, then gives to the rest the length $\sqrt m$ (\cref{normalization:fig:geometry}). Shifting all the $z_i$ by a constant, or multiplying their deviations from the mean by a
-positive factor, leaves $\hat z$ unchanged. So the loss does not change in the directions $\mathbf 1$ and
-$z - \mu_{\mathcal B}\mathbf 1$, and the gradient has no component along them: this is the projection $P$. For $m = 2$ these two directions span $\R^2$: then
+\paragraph{The geometry.} Consider the batch as one vector $z\in\R^B$, and take $\epsilon = 0$. The vector $\mu_{\mathcal B}\mathbf 1$ is the orthogonal projection of $z$ onto the line of $\mathbf 1$, and $z - \mu_{\mathcal B}\mathbf 1$ is orthogonal to $\mathbf 1$, with the norm
+$\sqrt B\,\sigma_{\mathcal B}$.
+
+So batch normalization removes the component of $z$ along $\mathbf 1$, then gives to the rest the length $\sqrt B$ (\cref{normalization:fig:geometry}). Shifting all the $z_i$ by a constant, or multiplying their deviations from the mean by a
+positive factor, leaves $\hat z$ unchanged.
+
+So the loss does not change in the directions $\mathbf 1$ and
+$z - \mu_{\mathcal B}\mathbf 1$, and the gradient has no component along them: this is the projection $P$. For $B = 2$ these two directions span $\R^2$: then
 $P = 0$, and no gradient at all passes.
 
 \begin{figure}[ht]
@@ -158,7 +175,7 @@ $P = 0$, and no gradient at all passes.
   \node[bookpitfall, anchor=east, align=right] at (-0.1,1.1) {$\hat z$, length $2$};
 \end{tikzpicture}
 \caption{Batch normalization of the batch $z = (1, 2, 3, 6)$ of \cref{normalization:ex:bn}, seen in the plane of $\R^4$ spanned by $\mathbf 1$ and $z$. The component $\mu_{\mathcal B}\mathbf 1$ (orange, length $3\sqrt4 = 6$) is removed; the
-rest (green, length $\sqrt{14}\approx3.74$) is rescaled to the length $\sqrt m = 2$ (red). All the batches of the shaded half-plane have the same $\hat z$, so the gradient of the loss is orthogonal to this plane.}
+rest (green, length $\sqrt{14}\approx3.74$) is rescaled to the length $\sqrt B = 2$ (red). All the batches of the shaded half-plane have the same $\hat z$, so the gradient of the loss is orthogonal to this plane.}
 \label{normalization:fig:geometry}
 \end{figure}
 
@@ -190,15 +207,21 @@ reduces the sensitivity to the initialization, and makes it possible to train wi
 \paragraph{The evidence.} Santurkar, Tsipras, Ilyas and Madry (\emph{How Does Batch
 Normalization Help Optimization?}, NeurIPS, 2018) trained networks where random noise with
 changing mean and variance was injected \emph{after} each normalization layer, recreating
-covariate shift: they trained almost as well as with plain batch normalization. With a direct measure of the shift
-(how much the gradient of a layer changes when the previous layers are updated), networks with batch normalization did not show less of it. They also
+covariate shift: they trained almost as well as with plain batch normalization.
+
+With a direct measure of the shift
+(how much the gradient of a layer changes when the previous layers are updated), networks with batch normalization did not show less of it.
+
+They also
 measured that, along the training trajectory, batch normalization makes the loss and its
 gradient vary less (smaller Lipschitz constants), so that the gradient still predicts the change of the loss for larger steps, and proved bounds of this kind for a network in which one normalization layer is inserted. Their conclusion is that the smoother loss landscape, not reduced covariate
 shift, is the main mechanism. The question is not fully settled.
 
 \paragraph{Scale invariance.} A clean, provable effect concerns the weights feeding a
-normalized unit. Let the unit compute $z_i = w^\top a_i$ on the inputs $a_1,\dots,a_m$ of the batch, followed by batch normalization (with $\epsilon$ negligible). Replacing $w$ by
-$cw$ with $c>0$ multiplies all $z_i$, their mean and their standard deviation by $c$, and leaves every $\hat z_i = (z_i - \mu_{\mathcal B})/\sigma_{\mathcal B}$ unchanged. So the loss, as a function of $w$, satisfies $\ell(cw) = \ell(w)$: only the direction of $w$ counts. What does this imply for its gradient?
+normalized unit. Let the unit compute $z_i = w^\top a_i$ on the inputs $a_1,\dots,a_B$ of the batch, followed by batch normalization (with $\epsilon$ negligible). Replacing $w$ by
+$cw$ with $c>0$ multiplies all $z_i$, their mean and their standard deviation by $c$, and leaves every $\hat z_i = (z_i - \mu_{\mathcal B})/\sigma_{\mathcal B}$ unchanged.
+
+So the loss, as a function of $w$, satisfies $\ell(cw) = \ell(w)$: only the direction of $w$ counts. What does this imply for its gradient?
 
 \begin{proposition}[Consequences of scale invariance]\label{normalization:prop:scale}
 Let $\ell$ be differentiable at every $w\neq0$. If $\ell(cw) = \ell(w)$ for all $c>0$ and $w\neq0$, then $\nabla\ell(cw) = \frac1c\nabla\ell(w)$ and $w^\top\nabla\ell(w) = 0$. Gradient descent on $w$ then
@@ -209,8 +232,12 @@ increases $\norm w$, as long as the gradient is not $0$:
 \end{proposition}
 
 \begin{proof}
-Fix $c>0$ and differentiate both sides of $\ell(cw) = \ell(w)$ with respect to $w$: by the chain rule $c\,\nabla\ell(cw) = \nabla\ell(w)$. Now fix $w$ and differentiate with respect to $c$: $w^\top\nabla\ell(cw) = 0$, because the right-hand side does not depend on $c$; at
-$c = 1$ this is $w^\top\nabla\ell(w) = 0$. Finally, one step of gradient descent gives
+Fix $c>0$ and differentiate both sides of $\ell(cw) = \ell(w)$ with respect to $w$: by the chain rule $c\,\nabla\ell(cw) = \nabla\ell(w)$.
+
+Now fix $w$ and differentiate with respect to $c$: $w^\top\nabla\ell(cw) = 0$, because the right-hand side does not depend on $c$; at
+$c = 1$ this is $w^\top\nabla\ell(w) = 0$.
+
+Finally, one step of gradient descent gives
 \[
   \norm{w_{k+1}}^2 = \norm{w_k - \eta\nabla\ell(w_k)}^2 = \norm{w_k}^2 - 2\eta\underbrace{w_k^\top\nabla\ell(w_k)}_{=\,0} + \eta^2\norm{\nabla\ell(w_k)}^2 . \qedhere
 \]
@@ -218,7 +245,9 @@ $c = 1$ this is $w^\top\nabla\ell(w) = 0$. Finally, one step of gradient descent
 
 \begin{example}[The cosine of an angle]\label{normalization:ex:scale}
 The function $\ell(w) = w_1/\norm w$ on $\R^2$ is scale invariant: it is the cosine of the angle between $w$ and the first axis. Its gradient is
-$\nabla\ell(w) = \frac1{\norm w^3}(w_2^2,\ -w_1w_2)$. At $w = (3, 4)$, $\norm w = 5$ and $\nabla\ell(w) = \frac1{125}(16, -12) = (0.128, -0.096)$, of norm $0.16$; its dot product with $w$ is $0.384 - 0.384 = 0$. At $2w = (6, 8)$ the gradient is
+$\nabla\ell(w) = \frac1{\norm w^3}(w_2^2,\ -w_1w_2)$.
+
+At $w = (3, 4)$, $\norm w = 5$ and $\nabla\ell(w) = \frac1{125}(16, -12) = (0.128, -0.096)$, of norm $0.16$; its dot product with $w$ is $0.384 - 0.384 = 0$. At $2w = (6, 8)$ the gradient is
 $(0.064, -0.048)$, half of it. A step with $\eta = 10$ from $(3, 4)$ leads to $(1.72, 4.96)$, and $1.72^2 + 4.96^2 = 27.56 = 25 + 100\cdot0.16^2$.
 \end{example}
 
@@ -228,8 +257,9 @@ The same holds for stochastic gradient descent without momentum or weight decay,
 \[
   w_{k+1} = w_k - \eta\nabla\ell(w_k) = \norm{w_k}\Bigl(u_k - \frac\eta{\norm{w_k}^2}\,\nabla\ell(u_k)\Bigr) .
 \]
-Up to the factor $\norm{w_k}$, this is a gradient step on the unit vector $u_k$ with the rate $\eta/\norm{w_k}^2$, the \emph{effective learning rate} (\cref{normalization:fig:scale}). It
-decreases automatically as $\norm w$ grows, a built-in schedule; weight decay, which shrinks $\norm w$,
+Up to the factor $\norm{w_k}$, this is a gradient step on the unit vector $u_k$ with the rate $\eta/\norm{w_k}^2$, the \emph{effective learning rate} (\cref{normalization:fig:scale}). 
+
+The effective learning rate decreases automatically as $\norm w$ grows, a built-in schedule; weight decay, which shrinks $\norm w$,
 then acts through an increase of the effective learning rate: it does not restrict the functions of $u$ that the unit can compute (van
 Laarhoven, \emph{L2 Regularization versus Batch and Weight Normalization}, 2017).
 
@@ -261,7 +291,7 @@ the step is half as long and the vector is twice as long, so the direction turns
 \section{Other normalizations}\label{normalization:sec:others}
 
 Batch normalization needs a batch. Other layers compute the mean and the variance over the values of one example. For a convolutional layer (\cref{ch:convolutional-layers}) the activations form an array with four indices: the
-example $i$ (as in \cref{normalization:sec:bn}), the channel
+example $i$, the channel
 $c\in\{1,\dots,C\}$, that is the number of the filter, and
 the position $(p, q)$ in the image. The normalizations differ by the set of entries
 over which the mean and variance are computed (\cref{normalization:fig:axes}); all then
@@ -333,7 +363,7 @@ Batch normalization erases the differences of level between the features and kee
         NeurIPS, 2019) drops the mean subtraction: $y_j = \gamma_ja_j/\sqrt{\frac1n\sum_ka_k^2 + \epsilon}$. It is cheaper, and its authors found
         it about as good as layer normalization; many recent transformers use it.
 \end{itemize}
-Applied directly to the output of an affine layer (and for $\epsilon = 0$), all of these are invariant to multiplying by one $c>0$ all the weights (and biases) of
+Applied directly to the output of an affine layer (and for $\epsilon = 0$), all of these are invariant to multiplying by one positive number all the weights (and biases) of
 this layer that feed one set of statistics: one unit or channel for batch and instance normalization,
 one group for group normalization, the whole layer for layer and RMS normalization. So \cref{normalization:prop:scale} applies
 to them too.
@@ -343,7 +373,9 @@ Placed before batch normalization, dropout (which sets random activations to $0$
 activations between training (with dropout) and test (without), while the running statistics
 were collected with dropout: the normalization is then miscalibrated at test time (Li,
 Chen, Hu and Yang, \emph{Understanding the Disharmony between Dropout and Batch
-Normalization by Variance Shift}, CVPR, 2019). Put dropout after the last batch
+Normalization by Variance Shift}, CVPR, 2019).
+
+Put dropout after the last batch
 normalization layer, or use little of it.
 \end{pitfall}
 
@@ -367,8 +399,8 @@ normalization layer, or use little of it.
 \addcontentsline{toc}{section}{Exercises}
 
 \begin{exercise}\label{normalization:exr:1}
-Show that batch normalization in training mode (with $\epsilon = 0$ and $\sigma_{\mathcal B}>0$) gives the same output for $(z_1,\dots,z_m)$ and for
-$(az_1 + b,\dots,az_m + b)$, $a>0$. What happens for $a<0$?
+Show that batch normalization in training mode (with $\epsilon = 0$ and $\sigma_{\mathcal B}>0$) gives the same output for $(z_1,\dots,z_B)$ and for
+$(az_1 + b,\dots,az_B + b)$, $a>0$. What happens for $a<0$?
 \hint{compute the mean and the standard deviation of the new batch.}
 \solutionlink{normalization:exr:1}
 \end{exercise}
@@ -383,7 +415,7 @@ $\sigma^2_{\mathrm{run}} = 4$, $\gamma = 3$, $\beta = -1$, $\epsilon = 0$.
 \begin{exercise}\label{normalization:exr:3}
 Show directly from the formula of \cref{normalization:prop:backward} that $\sum_j\partial\ell/\partial z_j = 0$, and that, for $\epsilon = 0$, the
 gradient vanishes when $g$ is an affine function of $\hat z$ ($g_i = c_1 + c_2\hat z_i$). Interpret.
-\hint{$\sum_i\hat z_i = 0$, and for $\epsilon = 0$ also $\sum_i\hat z_i^2 = m$.}
+\hint{$\sum_i\hat z_i = 0$, and for $\epsilon = 0$ also $\sum_i\hat z_i^2 = B$.}
 \solutionlink{normalization:exr:3}
 \end{exercise}
 
