@@ -11,8 +11,10 @@ notebooks. They are organised here as a single LaTeX book (11 parts,
 the accompanying programs and notebooks, and a companion *Essentials* volume (about 545 pages)
 that sums up each chapter.
 
-**[📕 Download the PDF](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning.pdf)**
-· **[📗 Download the Essentials](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning_Essentials.pdf)**
+**[📕 Download the PDF](https://github.com/CL-BZH/ml-notes-book/releases/download/latest/Notes_on_Machine_Learning.pdf)**
+· **[📗 Download the Essentials](https://github.com/CL-BZH/ml-notes-book/releases/download/latest/Notes_on_Machine_Learning_Essentials.pdf)**
+
+Both PDFs are rebuilt at every push to `main`.
 
 ## Contents
 
@@ -149,10 +151,11 @@ number and page of the corresponding item of the book. The volume reads
 the book's `main.aux`, so build the book first. Its chapter files are in
 `book/essentials/`, one per chapter and appendix of the book.
 
-A GitHub Actions workflow (`.github/workflows/build-book.yml`) builds the PDF
-on every push. Pushing a version tag (`git tag v1.1 && git push origin v1.1`)
-also publishes it as a release; the latest version is always available
-[here](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning.pdf).
+A GitHub Actions workflow (`.github/workflows/build-book.yml`) compiles both
+volumes at every push to `main` and publishes the two PDFs in the release
+[latest](https://github.com/CL-BZH/ml-notes-book/releases/tag/latest). Pushing
+a version tag (`git tag v2.0 && git push origin v2.0`) also publishes them as a
+release of that version. The PDFs are not stored in the repository.
 
 ## Repository layout
 

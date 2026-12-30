@@ -1,3 +1,6 @@
+# On every push to main: compile the book and the Essentials, and publish the
+# two PDFs in the release "latest", to which the README links. A version tag
+# (v*) also publishes them as a release of its own.
 name: Build book
 
 on:
@@ -8,24 +11,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write          # needed to create releases
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write     # needed to publish the PDFs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Compile LaTeX
+      # The Essentials read the numbers and pages of the results from the
+      # auxiliary files of the book: they are compiled after it.
+      - name: Compile the book and the Essentials
         uses: xu-cheng/latex-action@v3
         with:
-          root_file: main.tex
-          working_directory: book
-
-      - name: Compile the Essentials (reads main.aux)
-        uses: xu-cheng/latex-action@v3
-        with:
-          root_file: essentials.tex
+          root_file: |
+            main.tex
+            essentials.tex
           working_directory: book
 
       - name: Check for unresolved references ("??") in the PDFs
@@ -40,24 +47,39 @@ jobs:
             fi
           done
 
-      - name: Rename PDF
+      - name: Rename the PDFs
         run: |
-          cp book/main.pdf Notes_on_Machine_Learning.pdf
-          cp book/essentials.pdf Notes_on_Machine_Learning_Essentials.pdf
+          mkdir -p out
+          cp book/main.pdf out/Notes_on_Machine_Learning.pdf
+          cp book/essentials.pdf out/Notes_on_Machine_Learning_Essentials.pdf
 
-      - name: Upload PDF as build artifact
-        uses: actions/upload-artifact@v4
+      - name: Keep the PDFs with the run
+        uses: actions/upload-artifact@v6
         with:
           name: notes-on-machine-learning
-          path: |
-            Notes_on_Machine_Learning.pdf
-            Notes_on_Machine_Learning_Essentials.pdf
+          path: out/*.pdf
 
-      - name: Publish release
+      # Rolling release: the tag "latest" follows main, and its PDFs are
+      # replaced on every push. The README links to them.
+      - name: Publish the PDFs of the latest push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f latest
+          git push -f origin latest
+          if ! gh release view latest > /dev/null 2>&1; then
+            gh release create latest --prerelease \
+              --title "Latest build" \
+              --notes "PDFs built from the most recent push to main."
+          fi
+          gh release edit latest \
+            --notes "PDFs built from commit ${GITHUB_SHA::7} on main."
+          gh release upload latest out/*.pdf --clobber
+
+      - name: Publish the release of a version tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            Notes_on_Machine_Learning.pdf
-            Notes_on_Machine_Learning_Essentials.pdf
+          files: out/*.pdf
           generate_release_notes: true
