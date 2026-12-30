@@ -25,39 +25,89 @@ learn
 
 \section{The model}\label{hierarchical-softmax:sec:model}
 
-Arrange the $V\geq2$ words as the leaves of a binary tree in which every internal node has two children. Such a tree has $V - 1$ internal nodes
-(\cref{hierarchical-softmax:exr:2}); each internal node $n$
-carries a vector $u_n\in\R^d$. For a word $w$, let $n_1(w),\dots,n_{L(w)}(w)$ be the internal nodes on the path from the root
-to the leaf $w$, and let $\epsilon_k(w) = +1$ if the path goes to the left child
+Can we define a distribution over $V$ words such that the probability of \emph{one} word is computed without looking at the others? Yes, if the choice of a word is made in several steps, as in a game of questions with two possible answers: each answer excludes a part of the words, until one word is left. The questions form a binary tree, and the words are at its ends.
+
+Arrange the $V\geq2$ words as the leaves of a binary tree in which every internal node (a node that is not a leaf) has two children. Such a tree has $V - 1$ internal nodes
+(\cref{hierarchical-softmax:exr:2}). Each internal node $n$
+carries a vector $u_n\in\R^d$, a parameter of the model. For a word $w$, let $n_1(w),\dots,n_{L(w)}(w)$ be the internal nodes on the path from the root
+to the leaf $w$; their number $L(w)$ is the \emph{depth} of the leaf. Let $\epsilon_k(w) = +1$ if the path goes to the left child
 at $n_k(w)$, $-1$ if it goes to the right. Given
 a context vector $h$ (the centre-word vector $v_w$ in skip-gram, the averaged context in CBOW),
 \[
   p(w\mid h) = \prod_{k=1}^{L(w)}\sigma\bigl(\epsilon_k(w)\,u_{n_k(w)}^\top
   h\bigr),
 \]
-where $\sigma$ is the logistic sigmoid. At each node, $\sigma(u_n^\top h)$ is the probability of going left and
+where $\sigma(s) = 1/(1 + e^{-s})$ is the logistic sigmoid. At each node, $\sigma(u_n^\top h)$ is the probability of going left and
 $\sigma(-u_n^\top h) = 1 - \sigma(u_n^\top h)$ that of going right (Morin and Bengio, \emph{Hierarchical Probabilistic Neural
 Network Language Model}, 2005).
+
+\begin{example}[Four words]\label{hierarchical-softmax:ex:four}
+Take the tree with root $R$, whose left child $A$ has the leaves cat (left) and dog (right), and whose right
+child $B$ has the leaves apple (left) and banana (right), see \cref{hierarchical-softmax:fig:four}. The path to ``dog'' goes left at $R$ and right at $A$: $L(\text{dog}) = 2$, $n_1 = R$, $n_2 = A$, $\epsilon_1 = +1$, $\epsilon_2 = -1$, and
+\[
+  p(\text{dog}\mid h) = \sigma(u_R^\top h)\,\sigma(-u_A^\top h) .
+\]
+Let $h = (1, -0.5)$, $u_R = (0.4, 0.2)$, $u_A = (1, 1)$, $u_B = (-0.5, 0.8)$.
+The scores of the three nodes are $s_R = u_R^\top h = 0.4 - 0.1 = 0.3$, $s_A = 1 - 0.5 = 0.5$, $s_B = -0.5 - 0.4 = -0.9$, and the probabilities of going left $\sigma(s_R) = 0.5744$, $\sigma(s_A) = 0.6225$, $\sigma(s_B) = 0.2891$. Then
+\begin{align*}
+  p(\text{cat}\mid h) &= 0.5744\times0.6225 = 0.3576, & p(\text{dog}\mid h) &= 0.5744\times0.3775 = 0.2169,\\
+  p(\text{apple}\mid h) &= 0.4256\times0.2891 = 0.1230, & p(\text{banana}\mid h) &= 0.4256\times0.7109 = 0.3025 .
+\end{align*}
+The four probabilities sum to $1$: cat and dog share the mass $0.5744$ that goes left at $R$, apple and banana share the rest.
+\end{example}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  nd/.style={draw=bookaccent, thick, circle, fill=bookaccent!8,
+    minimum size=7mm, inner sep=0pt, font=\small},
+  lf/.style={draw=bookexample!80!black, rounded corners=2pt,
+    fill=bookexample!20, inner sep=3pt, font=\scriptsize, align=center},
+  lab/.style={font=\scriptsize, inner sep=1.5pt}]
+  \node[nd] (R) at (0,0) {$R$};
+  \node[nd] (A) at (-2.6,-1.3) {$A$};
+  \node[nd] (B) at (2.6,-1.3) {$B$};
+  \node[lf] (cat) at (-3.9,-2.8) {cat\\$0.3576$};
+  \node[lf] (dog) at (-1.3,-2.8) {dog\\$0.2169$};
+  \node[lf] (apple) at (1.3,-2.8) {apple\\$0.1230$};
+  \node[lf] (ban) at (3.9,-2.8) {banana\\$0.3025$};
+  \draw[very thick, bookpitfall] (R) -- node[lab, above left=2pt] {$\sigma(s_R) = 0.5744$} (A);
+  \draw (R) -- node[lab, above right=2pt] {$\sigma(-s_R) = 0.4256$} (B);
+  \draw (A) -- node[lab, left=5pt] {$0.6225$} (cat);
+  \draw[very thick, bookpitfall] (A) -- node[lab, right=5pt] {$0.3775$} (dog);
+  \draw (B) -- node[lab, left=5pt] {$0.2891$} (apple);
+  \draw (B) -- node[lab, right=5pt] {$0.7109$} (ban);
+\end{tikzpicture}
+\caption{The tree of \cref{hierarchical-softmax:ex:four}. Each edge carries the probability of taking it, each leaf the product of the probabilities along its path. The thick red path is that of the word ``dog''.}
+\label{hierarchical-softmax:fig:four}
+\end{figure}
+
+This was not an accident of the example.
 
 \begin{proposition}[Normalization]\label{hierarchical-softmax:prop:normalized}
 For every $h$ and every choice of node vectors, $\sum_{w}p(w\mid h) = 1$.
 \end{proposition}
 
 \begin{proof}
-For a node $n$, let $m(n)$ be the sum of $p(w\mid h)$ over the leaves $w$ of the subtree rooted at $n$, each leaf's
-product being restricted to the nodes from $n$ down. We show $m(n) = 1$ by induction from the
-leaves up. For a leaf the product is empty, so $m = 1$. For an internal node $n$
-with left child $n'$ and right child $n''$,
-every leaf below $n'$ starts its product with $\sigma(u_n^\top h)$ and every
-leaf below $n''$ with $\sigma(-u_n^\top h)$, so
-$m(n) = \sigma(u_n^\top h)\,m(n') + \sigma(-u_n^\top h)\,m(n'') =
-\sigma(u_n^\top h) + \sigma(-u_n^\top h) = 1$. At the root, $m$ is the required
-sum.
+We show the same property for every subtree, from the leaves up. For a node $n$ and a leaf $w$ of the subtree rooted at $n$, let $p_n(w)$ be the product of the factors of $w$ at the internal nodes from $n$ down to $w$: the probability of reaching $w$ when starting at $n$. Let $m(n) = \sum_wp_n(w)$, the sum over the leaves $w$ of this subtree. We show $m(n) = 1$ by induction on the height of the subtree.
+
+\smallskip
+\emph{A leaf.} If $n$ is a leaf, the only product is empty, so $m(n) = 1$.
+
+\smallskip
+\emph{An internal node.} Let $n'$ be the left child of $n$ and $n''$ its right child, and suppose that $m(n') = m(n'') = 1$. For
+every leaf $w$ below $n'$, $p_n(w) = \sigma(u_n^\top h)\,p_{n'}(w)$; for every
+leaf $w$ below $n''$, $p_n(w) = \sigma(-u_n^\top h)\,p_{n''}(w)$. Summing over all these leaves,
+\[
+  m(n) = \sigma(u_n^\top h)\,m(n') + \sigma(-u_n^\top h)\,m(n'') =
+\sigma(u_n^\top h) + \sigma(-u_n^\top h) = 1 .
+\]
+\emph{The root.} If $n$ is the root, $p_n(w) = p(w\mid h)$, and $m(n) = 1$ is the claim.
 \end{proof}
 
 No normalization over the vocabulary is ever computed: the normalization is built into the
 tree. Computing $p(w\mid h)$ for one given word $w$ costs $L(w)$ dot products instead of $V$. The gain is for training, where the word
-is given; the whole distribution $p(\cdot\mid h)$ needs all the $V - 1$ nodes, about the cost of the softmax.
+is given. The whole distribution $p(\cdot\mid h)$ needs the dot products at all the $V - 1$ internal nodes, about the cost of the softmax.
 
 \section{The gradient}\label{hierarchical-softmax:sec:gradient}
 
@@ -65,7 +115,12 @@ The loss of one prediction is $\ell = -\log p(w\mid h) =
 -\sum_k\log\sigma(\epsilon_ks_k)$, with $s_k = u_{n_k}^\top h$ and $\epsilon_k =
 \epsilon_k(w)$. Write $t_k = (1 + \epsilon_k)/2$, which
 is $1$ if the path goes left at $n_k$ and $0$ if it goes right. Each term is the binary cross-entropy of a logistic
-regression with label $t_k$, so (\cref{backpropagation:sec:output})
+regression with the label $t_k$, and its derivative is ``prediction minus label'' (\cref{backpropagation:sec:output}). We can check it in the two cases with $\sigma' = \sigma(1 - \sigma)$:
+\[
+  \frac{d}{ds}\bigl(-\log\sigma(s)\bigr) = -\bigl(1 - \sigma(s)\bigr) = \sigma(s) - 1,\qquad
+  \frac{d}{ds}\bigl(-\log\sigma(-s)\bigr) = 1 - \sigma(-s) = \sigma(s) .
+\]
+Since $s_k = u_{n_k}^\top h$ has the gradient $h$ with respect to $u_{n_k}$ and $u_{n_k}$ with respect to $h$, the chain rule gives
 \[
   \frac{\partial\ell}{\partial s_k} = \sigma(s_k) - t_k,\qquad
   \nabla_{u_{n_k}}\ell = \bigl(\sigma(s_k) - t_k\bigr)h,\qquad
@@ -74,29 +129,26 @@ regression with label $t_k$, so (\cref{backpropagation:sec:output})
 Only the $L(w)$ node vectors of the path receive a gradient, and the context vector receives the
 sum of their contributions.
 
-\begin{example}[Four words]\label{hierarchical-softmax:ex:four}
-Take the tree with root $R$, whose left child $A$ has the leaves cat (left) and dog (right), and whose right
-child $B$ has the leaves apple (left) and banana (right). With $h = (1, -0.5)$, $u_R = (0.4, 0.2)$, $u_A = (1, 1)$, $u_B = (-0.5, 0.8)$,
-the scores are $s_R = 0.3$, $s_A = 0.5$, $s_B = -0.9$, and $\sigma(s_R) = 0.5744$, $\sigma(s_A) = 0.6225$, $\sigma(s_B) = 0.2891$. Then
-\begin{align*}
-  p(\text{cat}) &= 0.5744\times0.6225 = 0.3576, & p(\text{dog}) &= 0.5744\times0.3775 = 0.2169,\\
-  p(\text{apple}) &= 0.4256\times0.2891 = 0.1230, & p(\text{banana}) &= 0.4256\times0.7109 = 0.3025,
-\end{align*}
-which sum to $1$. For the target ``dog'' (left at $R$, right at $A$), $\ell = -\log0.2169 = 1.5284$, and
-$\partial\ell/\partial s_R = 0.5744 - 1 = -0.4256$, $\partial\ell/\partial s_A = 0.6225 - 0 = 0.6225$, so
+\begin{example}[Four words: the gradient]\label{hierarchical-softmax:ex:gradient}
+We continue \cref{hierarchical-softmax:ex:four}, with $h = (1, -0.5)$, $u_R = (0.4, 0.2)$ and $u_A = (1, 1)$. Let the target be ``dog''. The path goes left at $R$ (label $1$) and right at $A$ (label $0$). The loss is $\ell = -\log0.2169 = 1.5284$, and
+\[
+  \frac{\partial\ell}{\partial s_R} = \sigma(s_R) - 1 = 0.5744 - 1 = -0.4256,\qquad\frac{\partial\ell}{\partial s_A} = \sigma(s_A) - 0 = 0.6225 .
+\]
+Multiplied by $h$, these numbers give the gradients of the node vectors; multiplied by the node vectors and added, they give that of $h$:
 \begin{gather*}
-  \nabla_{u_R}\ell = (-0.4256,\ 0.2128),\qquad\nabla_{u_A}\ell = (0.6225,\ -0.3112),\qquad\nabla_{u_B}\ell = 0,\\
-  \nabla_h\ell = -0.4256\,u_R + 0.6225\,u_A = (0.4522,\ 0.5373) .
+  \nabla_{u_R}\ell = -0.4256\,h = (-0.4256,\ 0.2128),\\
+  \nabla_{u_A}\ell = 0.6225\,h = (0.6225,\ -0.3112),\qquad\nabla_{u_B}\ell = 0,\\
+  \nabla_h\ell = -0.4256\,u_R + 0.6225\,u_A = (-0.1702 + 0.6225,\ -0.0851 + 0.6225) = (0.4522,\ 0.5373) .
 \end{gather*}
-A gradient step increases $s_R$ (more mass to the left subtree) and decreases $s_A$ (more mass to dog
-within it), and leaves $u_B$ unchanged.
+(The last digits come from unrounded numbers.) A gradient step on the node vectors increases $s_R$ (more mass to the left subtree) and decreases $s_A$ (more mass to dog
+within this subtree), and leaves $u_B$ unchanged. With the step $1$, the scores become $s_R = 0.832$ and $s_A = -0.278$, and the probability of ``dog'' increases from $0.217$ to $0.397$.
 \end{example}
 
 \section{Huffman trees}\label{hierarchical-softmax:sec:huffman}
 
-Any such tree gives a valid model, and the cost of a training example is proportional to the depth of its target
-word. Training visits each word in proportion to its frequency $f_w$, so the expected cost per
-example is the average depth $\bar L = \sum_wf_wL(w)$. The tree that minimizes it is the Huffman tree, built
+Any such tree gives a valid model, and the cost of a training example is proportional to the depth $L(w)$ of its target
+word. Which tree is the cheapest? Training visits each word in proportion to its frequency $f_w$ ($f_w > 0$, $\sum_wf_w = 1$), so the expected cost per
+example is proportional to the average depth $\bar L = \sum_wf_wL(w)$. Frequent words should be near the root. The tree that minimizes it is the Huffman tree, built
 for optimal prefix codes (Huffman, \emph{A Method for the Construction of Minimum-Redundancy
 Codes}, 1952):
 \begin{enumerate}[nosep]
@@ -106,6 +158,15 @@ Codes}, 1952):
   \item stop when one tree is left.
 \end{enumerate}
 Ties can be broken arbitrarily: different choices give different trees with the same $\bar L$.
+
+For example, take four words with the frequencies $0.4$, $0.3$, $0.2$, $0.1$. The two smallest weights are $0.1$ and $0.2$: they are joined, with the weight $0.3$. The weights are now $0.4, 0.3, 0.3$: the two weights $0.3$ are joined, with the weight $0.6$. Finally $0.4$ and $0.6$ are joined. The depths are $1, 2, 3, 3$, and
+\[
+  \bar L = 0.4\cdot1 + 0.3\cdot2 + 0.2\cdot3 + 0.1\cdot3 = 1.9 ,
+\]
+a little less than the depth $2$ of the balanced tree.
+
+\smallskip
+\emph{Paths and codes.} Write $0$ for ``left'' and $1$ for ``right''. The path to a word is then a string of $L(w)$ bits, a \emph{code} for the word, and $\bar L$ is the average number of bits per word. No code is the beginning of another one, since the words are at the leaves: such a code is called a \emph{prefix code}. The entropy $H(f)$ in bits measures the uncertainty of a word of distribution $f$, and an answer to a yes--no question brings at most one bit of information. So we expect $\bar L\geq H(f)$. The theorem says that the Huffman tree is the best one, and that it is less than one bit above this bound.
 
 \begin{theorem}[Huffman]\label{hierarchical-softmax:thm:huffman}
 Let $V\geq2$ and $f_w > 0$ for every word, with $\sum_wf_w = 1$. Among all
@@ -118,14 +179,16 @@ children, the Huffman tree minimizes $\bar L = \sum_wf_wL(w)$, and
 
 \begin{proof}
 In this proof a \emph{tree} is a binary tree with the words as leaves in
-which every internal node has two children. The argument is the classical
+which every internal node has two children. Steps 1 and 2 show that no tree has an average depth below $H(f)$. Step 3 constructs one tree with $\bar L < H(f) + 1$. Steps 4 and 5 show that no tree is better than the Huffman tree, which is therefore at least as good as the tree of step 3. The argument is the classical
 one (it is presented, for prefix codes, in Cover and Thomas, \emph{Elements
 of Information Theory}, 2006).
 
+\smallskip
 \emph{Step 1: $\sum_w2^{-L(w)} = 1$ for every tree.} Take $h = 0$ in
 \cref{hierarchical-softmax:prop:normalized}: every factor is
 $\sigma(0) = \frac12$, so $p(w\mid0) = 2^{-L(w)}$, and these numbers sum to $1$.
 
+\smallskip
 \emph{Step 2: $\bar L\geq H(f)$ for every tree.} By step 1, $q_w = 2^{-L(w)}$
 is a probability distribution on the words, and $L(w) = -\log_2q_w$, so
 \[
@@ -134,28 +197,40 @@ is a probability distribution on the words, and $L(w) = -\log_2q_w$, so
 \]
 by Gibbs' inequality (\cref{bayes-decision-theory:prop:logloss}).
 
-\emph{Step 3: some tree has $\bar L < H(f) + 1$.} Let
-$l_w = \lceil-\log_2f_w\rceil$, so that $2^{-l_w}\leq f_w$ and
-$\sum_w2^{-l_w}\leq1$. Number the words $1,\dots,V$ so that
-$l_1\leq\dots\leq l_V$, and let $c_i = \sum_{j<i}2^{-l_j}$. Each term of this
-sum
-is an integer multiple of $2^{-l_i}$, so $c_i$ is one too, and
-$c_i + 2^{-l_i}\leq1$: the interval $I_i = [c_i, c_i + 2^{-l_i})$ is the set of
-the numbers of $[0, 1)$ whose binary expansion starts with a certain string
-$\beta_i$ of $l_i$ bits. The intervals $I_i$ are pairwise disjoint, so no
-string $\beta_i$ is the beginning of another one, $\beta_j$ (that would give
-$I_j\subset I_i$). Now take as nodes all the beginnings of the strings
-$\beta_1,\dots,\beta_V$, the empty string (the root) included, the children
-of a node $\beta$ being those of the strings $\beta0$ and $\beta1$ that are
-nodes. The leaves of this binary tree are the $\beta_i$, and the leaf
-$\beta_i$, at depth $l_i$, is given the word $i$. An internal node may have a
-single child; remove every such node, attaching its child to its parent in
-its place (or making it the root). No depth increases, and the result is a tree
-with
-$L(i)\leq l_i < -\log_2f_i + 1$, hence
-$\bar L < \sum_if_i(-\log_2f_i + 1) = H(f) + 1$.
-\Cref{hierarchical-softmax:fig:shannon} shows the construction on four
+\smallskip
+\emph{Step 3: some tree has $\bar L < H(f) + 1$.} The bound of step 2 would be reached with the depths $-\log_2f_w$, which are not integers in general. We round them up, and build a tree with these depths at most. \Cref{hierarchical-softmax:fig:shannon} shows the construction on four
 words.
+
+\smallskip
+\emph{(a) The depths.} Let
+$l_w = \lceil-\log_2f_w\rceil$, the smallest integer that is at least $-\log_2f_w$. Then $-\log_2f_w\leq l_w < -\log_2f_w + 1$. The first inequality gives $2^{-l_w}\leq f_w$ and
+$\sum_w2^{-l_w}\leq\sum_wf_w = 1$.
+
+\smallskip
+\emph{(b) Intervals.} Number the words $1,\dots,V$ so that
+$l_1\leq\dots\leq l_V$. Lay intervals of the lengths $2^{-l_1},\dots,2^{-l_V}$ side by side from $0$: $I_i = [c_i, c_i + 2^{-l_i})$ with $c_i = \sum_{j<i}2^{-l_j}$. They are pairwise disjoint, and by (a) they are contained in $[0, 1)$.
+
+\smallskip
+\emph{(c) Strings of bits.} For $j < i$ we have $l_j\leq l_i$, so $2^{-l_j} = 2^{l_i - l_j}\cdot2^{-l_i}$ is an integer multiple of $2^{-l_i}$. Hence $c_i = m_i2^{-l_i}$ with an integer $m_i$, $0\leq m_i < 2^{l_i}$. Let $\beta_i$ be the number $m_i$ written with $l_i$ bits. Then $I_i = [m_i2^{-l_i}, (m_i + 1)2^{-l_i})$ is the set of
+the numbers of $[0, 1)$ whose binary expansion starts with $\beta_i$. If $\beta_i$ were the beginning of another string $\beta_j$, every number that starts with $\beta_j$ would start with $\beta_i$, that is $I_j\subset I_i$; this is impossible, since the intervals are disjoint. So no
+string is the beginning of another one.
+
+\smallskip
+\emph{(d) A tree.} Take as nodes all the beginnings of the strings
+$\beta_1,\dots,\beta_V$, the empty string (the root) included. The children
+of a node $\beta$ are those of the strings $\beta0$ and $\beta1$ that are
+nodes. By (c) the leaves of this binary tree are exactly the $\beta_i$. The leaf
+$\beta_i$ is at the depth $l_i$, and it is given the word $i$.
+
+\smallskip
+\emph{(e) Two children everywhere.} In this tree an internal node may have a
+single child. Remove every such node, and attach its child to its parent in
+its place (if the removed node was the root, the child becomes the root). No depth increases, and in the end every internal node has two children. So the result is a tree
+with
+$L(i)\leq l_i < -\log_2f_i + 1$, and
+\[
+  \bar L = \sum_if_iL(i) < \sum_if_i(-\log_2f_i + 1) = H(f) + 1 .
+\]
 
 \begin{figure}[ht]
 \centering
@@ -218,20 +293,21 @@ part $[\frac{11}{16}, 1)$ is not used. Bottom left: the tree whose nodes are
 the beginnings of the four strings; the two grey dashed nodes, $1$ and
 $101$, have a single child. Bottom right: the tree obtained by removing
 them. The depths go from $(2, 2, 3, 4)$ to $(2, 2, 2, 2)$, and
-$\bar L = 2 < H(f) + 1 = 2.846$.}
+$\bar L = 2 < H(f) + 1 = 2.846$. (The Huffman tree has $\bar L = 1.9$.)}
 \label{hierarchical-softmax:fig:shannon}
 \end{figure}
 
+\smallskip
 \emph{Step 4: in some minimizing tree, the two rarest words are siblings.}
 Let $x$ and $y$ be the two words that the algorithm joins first:
 $f_x\leq f_y\leq f_w$ for every other word $w$. There are finitely many trees,
-so some tree $T$ minimizes $\bar L$. Exchanging the positions of two words
+so some tree $T$ minimizes $\bar L$. We move $x$ and $y$ to the bottom of $T$ without increasing $\bar L$. Exchanging the positions of two words
 $w$ and $w'$ in a tree changes $\bar L$ by
 \[
   f_wL(w') + f_{w'}L(w) - f_wL(w) - f_{w'}L(w')
   = (f_w - f_{w'})\bigl(L(w') - L(w)\bigr).
 \]
-Let $a$ be a leaf of $T$ of maximal depth. Its sibling is a leaf too, since
+Let $a$ be a leaf of $T$ of maximal depth. The sibling of $a$ (the other child of its parent) is a leaf too, since
 an internal sibling would have children deeper than $a$. If $x\neq a$,
 exchange $x$ and $a$: the change is $(f_x - f_a)(L(a) - L(x))\leq0$, because
 $f_x\leq f_a$ and $L(x)\leq L(a)$. Now $x$ is at maximal depth; let $b$ be its
@@ -240,16 +316,16 @@ $(f_y - f_b)(L(b) - L(y))\leq0$, because $b\neq x$ gives $f_y\leq f_b$, and
 $L(b)$ is maximal. Since $T$ was minimizing, the new tree is minimizing too,
 and $x$ and $y$ are siblings in it.
 
+\smallskip
 \emph{Step 5: the Huffman tree is minimizing.} Steps 4 and 5 do not use
-$\sum_wf_w = 1$: the $f_w$ may be any positive weights. We argue by induction
+$\sum_wf_w = 1$: the $f_w$ may be any positive weights, and we need this freedom for the counts of the algorithm and for the induction. We argue by induction
 on $V$. For $V = 2$ there is a single tree, up to the exchange of left and
 right. Let $V\geq3$ and assume the claim
 for $V - 1$ words. Replace $x$ and $y$ by one new word $z$ of weight
 $f_x + f_y$. If $x$ and $y$ are siblings in a tree $T$, removing them and
-making their parent the leaf $z$ gives a tree $T'$ on the new set of words,
-and, $x$ and $y$ being one level below $z$,
+making their parent the leaf $z$ gives a tree $T'$ on the new set of words. In $T$ the words $x$ and $y$ are at the depth $L(z) + 1$, where $L(z)$ is the depth of $z$ in $T'$, and all the other words have the same depth in both trees. Hence
 \[
-  \bar L(T) = \bar L(T') + f_x + f_y .
+  \bar L(T) - \bar L(T') = (f_x + f_y)\bigl(L(z) + 1\bigr) - (f_x + f_y)L(z) = f_x + f_y .
 \]
 After its first step, Huffman's algorithm continues exactly as it would on
 the new set of words, so the Huffman tree $T_{\mathrm H}$ is obtained from a
@@ -261,23 +337,21 @@ $\bar L(T'_{\mathrm H})\leq\bar L(T')$, so
   \bar L(T_{\mathrm H}) = \bar L(T'_{\mathrm H}) + f_x + f_y
   \leq\bar L(T') + f_x + f_y = \bar L(T) .
 \]
+Since $T$ is minimizing, so is $T_{\mathrm H}$.
 
+\smallskip
 \emph{Conclusion.} The Huffman tree satisfies $\bar L\geq H(f)$ by step 2,
 and its $\bar L$ is at most that of the tree of step 3, which is smaller
 than $H(f) + 1$.
 \end{proof}
 
-A balanced tree has depth at most
-$\lceil\log_2V\rceil$ for every word, and $H(f)\leq\log_2V$: for the skewed frequencies of natural language, the
-Huffman tree is shorter on average. The worst case, however, can be much longer than $\log_2V$
-(up to $V - 1$ for a word of very low frequency), so the claim that hierarchical softmax costs
-$O(\log V)$ is a statement about the average cost.
+The theorem is illustrated on eight words.
 
 \begin{figure}[ht]
 \centering
 \begin{forest}
-for tree={circle, draw=bookaccent, thick, fill=bookaccent!8, font=\scriptsize, minimum size=3.2em, inner sep=1pt,
-  s sep=12pt, l sep=6pt, align=center},
+for tree={circle, draw=bookaccent, thick, fill=bookaccent!8, font=\scriptsize, minimum size=2.9em, inner sep=1pt,
+  s sep=10pt, l sep=3pt, align=center},
 where n children=0{fill=bookexample!20, draw=bookexample!80!black}{}
 [39
   [17
@@ -310,9 +384,13 @@ merges are $1 + 2$, $3 + 3$, $4 + 5$, $6 + 6$, $8 + 9$, $10 + 12$, $17 + 22$; in
 \begin{example}[Average path length]\label{hierarchical-softmax:ex:huffman}
 In \cref{hierarchical-softmax:fig:huffman}, the depths are $2$ for cat and dog, $3$ for apple, banana and elephant, $4$ for zebra and
 $5$ for giraffe and lion. With $f_w = \text{count}/39$, $\bar L = (2\cdot18 + 3\cdot15 + 4\cdot3 + 5\cdot3)/39 = 108/39 = 2.769$, against $3$ for the
-balanced tree with $8$ leaves, and the entropy is $H = 2.745$ bits: $H\leq\bar L < H + 1$, and here $\bar L$ is within $0.03$ bit
-of the bound. The rarest words pay with a depth of $5$.
+balanced tree with $8$ leaves, and the entropy is $H = 2.745$ bits. The theorem says $2.745\leq\bar L < 3.745$, and here $\bar L$ is within $0.03$ bit
+of the lower bound. The rarest words pay with a depth of $5$.
 \end{example}
+
+\paragraph{Average and worst case.} The entropy of a distribution on $V$ words is at most $\log_2V$, with equality for the uniform one. So the theorem gives $\bar L < \log_2V + 1$ for the Huffman tree, whatever the frequencies, and much less when the frequencies are very unequal, as in natural language. A \emph{balanced} tree, in which every word has the depth $\lceil\log_2V\rceil$ or less, has about the depth $\log_2V$ for all the words and does not profit from unequal frequencies. But one word can be much deeper than $\log_2V$ in a Huffman tree
+(up to $V - 1$ for a word of very low frequency, \cref{hierarchical-softmax:exr:4}). So the claim that hierarchical softmax costs
+$O(\log V)$ is a statement about the average cost.
 
 \section{Hierarchical softmax in word2vec}\label{hierarchical-softmax:sec:word2vec}
 
@@ -366,24 +444,28 @@ binary decisions easier.
 \begin{exercise}\label{hierarchical-softmax:exr:1}
 In \cref{hierarchical-softmax:ex:four}, compute the gradients for the target ``apple'', and check that
 $\nabla_{u_A}\ell = 0$.
+\hint{which nodes are on the path to ``apple'', and with which labels $t_k$?}
 \solutionlink{hierarchical-softmax:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{hierarchical-softmax:exr:2}
 Show that a binary tree with $V$ leaves in which every internal node has two children has exactly $V - 1$
 internal nodes.
+\hint{count the edges of the tree in two ways: from the nodes above them and from the nodes below them.}
 \solutionlink{hierarchical-softmax:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{hierarchical-softmax:exr:3}
 Build the Huffman tree for the counts $a: 45$, $b: 13$, $c: 12$, $d: 16$, $e: 9$, $f: 5$, give the depth of each word and $\bar L$, and
 compare with $H$ and with a balanced tree.
+\hint{at each step join the two smallest weights, those of the joined trees included.}
 \solutionlink{hierarchical-softmax:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{hierarchical-softmax:exr:4}
 For $V$ words with counts $2^{V-2}, 2^{V-3},\dots,2, 1, 1$, show that the Huffman tree is a ``caterpillar'' in which the two
 rarest words have depth $V - 1$, and compute $\bar L$ and $H$.
+\hint{draw the case $V = 4$, with the counts $4, 2, 1, 1$, first.}
 \solutionlink{hierarchical-softmax:exr:4}
 \end{exercise}
 \end{notechapter}
