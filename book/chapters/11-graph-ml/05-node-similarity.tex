@@ -12,11 +12,11 @@
 \forgetcs\bv\newcommand{\bv}{\mathbf{v}}
 \forgetcs\bx\newcommand{\bx}{\mathbf{x}}
 % -----------------------------------
-\chapter{Node Similarity: Path Counts and Random Walks}\label{ch:node-similarity}
+\chapter[Node Similarity: Path Counts and Random Walks]{Node Similarity:\texorpdfstring{\\}{ } Path Counts and Random Walks}\label{ch:node-similarity}
 \chaptersubtitle{Katz, Leicht--Holme--Newman and personalized PageRank}
 
 \begin{chapterintro}
-Many graph tasks, link prediction first among them, need a number $S[u,v]$ that says how similar two nodes are. Local measures such as the number of common neighbours only look at paths of length two. The \emph{global} measures of this chapter look at paths of every length. The Katz index counts them, discounted geometrically; the Leicht--Holme--Newman (LHN) index divides each count by its expected value under a random graph with the same degrees; personalized PageRank replaces counts by the probabilities of a random walk that restarts at the source. All three are entries of the inverse of a matrix of the form $\bI - \gamma\bM$, and they differ in how they treat node degrees, which is the main theme of the chapter. We follow Hamilton (\emph{Graph Representation Learning}, 2020, Section~2.2). You will learn
+Many graph tasks, link prediction first among them, need a number $S[u,v]$ that says how similar two nodes are. Local measures such as the number of common neighbours only look at paths of length two. The \emph{global} measures of this chapter look at paths of every length. The Katz index counts them, discounted geometrically; the Leicht--Holme--Newman (LHN) index divides each count by an approximation of its expected value under a random graph with the same degrees; personalized PageRank replaces counts by the probabilities of a random walk that restarts at the source. All three are read from the inverse of a matrix of the form $\bI - \gamma\bM$, and they differ in how they treat node degrees, which is the main theme of the chapter. We follow Hamilton (\emph{Graph Representation Learning}, 2020, Section~2.2). You will learn
 \begin{itemize}[nosep]
   \item the Katz index, its closed form $(\bI - \beta\bA)^{-1} - \bI$, and its bias towards high-degree nodes;
   \item the configuration model, the expected path counts under it, and the LHN index with its closed form;
@@ -29,8 +29,8 @@ Many graph tasks, link prediction first among them, need a number $S[u,v]$ that 
 
 \section{A running example}\label{node-similarity:sec:running}
 
-\paragraph{Notation.} Throughout, $G = (V, E)$ is an undirected graph
-without self-loops, with $n$ nodes and $m$ edges; $\bA$ is its adjacency
+\paragraph{Notation.} Throughout, $G = (V, E)$ is an undirected, unweighted graph
+without self-loops, with $n$ nodes and $m \ge 1$ edges; $\bA$ is its adjacency
 matrix (matrices and vectors are bold in this chapter), $d_u$ is the
 degree of node $u$, $\bD$ the diagonal matrix of the degrees, $\be_u$
 the $u$-th standard basis vector and $\mathbf 1$ the all-ones vector.
@@ -42,7 +42,7 @@ eigenvalues of the Laplacian, which \cref{ch:dft-to-gnn} lists in
 increasing order starting from $\lambda_0$ (for a graph with $N$ nodes
 and adjacency matrix written $A$).
 
-We compare the measures on the graph of \cref{node-similarity:fig:running}. Node $0$ is a hub of degree $6$. Nodes $1$ and $2$ have degree $2$ and the same two neighbours, $3$ and $4$, which are adjacent to each other and to the hub; nodes $5$ to $8$ are leaves of the hub. So $n = 9$, $m = 11$ and the degrees are $d = (6, 2, 2, 4, 4, 1, 1, 1, 1)$. The largest eigenvalue of $\bA$ is $\lambda_1 = 1 + \sqrt5 \approx 3.236$. Intuitively, $1$ and $2$ are structurally equivalent and should be the most similar pair involving node $1$; we will compare the pair $(1, 2)$ with the pair $(1, 0)$ (node $1$ and the hub) and the pair $(1, 5)$ (node $1$ and a leaf of the hub).
+We compare the measures on the graph of \cref{node-similarity:fig:running}. Node $0$ is a hub of degree $6$. Nodes $1$ and $2$ have degree $2$ and the same two neighbours, $3$ and $4$, which are adjacent to each other and to the hub; nodes $5$ to $8$ are leaves of the hub. So $n = 9$, $m = 11$ and the degrees are $d = (6, 2, 2, 4, 4, 1, 1, 1, 1)$. The largest eigenvalue of $\bA$ is $\lambda_1 = 1 + \sqrt5 \approx 3.236$. Nodes $1$ and $2$ are structurally equivalent (they have the same neighbours), so among the nodes that are \emph{not} adjacent to $1$ we would like node $2$ to be the most similar to it. (The neighbours $3$ and $4$ are a different matter: the edge itself is a path of length $1$ and gives them a high score.) We will compare the pair $(1, 2)$ with the pair $(1, 0)$ (node $1$ and the hub) and the pair $(1, 5)$ (node $1$ and a leaf of the hub).
 
 \begin{figure}[H]
 \centering
@@ -89,6 +89,12 @@ $\norm{\beta\bA}_2 < 1$ and the Neumann series
 \sum_{i\ge0}\beta^i\bA^i$. Subtract the $i = 0$ term.
 \end{proof}
 
+The condition on $\beta$ cannot be dropped: for a larger $\beta$ the inverse can exist
+and have nothing to do with path counts. On the triangle, $\lambda_1 = 2$; for $\beta =
+1$ the matrix $\bI - \bA$ is invertible, with
+$(\bI - \bA)^{-1} = \frac12\begin{bsmallmatrix}0&-1&-1\\-1&0&-1\\-1&-1&0\end{bsmallmatrix}$,
+while $\sum_i\bA^i$ diverges and has no negative term.
+
 \begin{pitfall}[Degree bias]
 High-degree nodes lie on many paths, so the Katz index favours them regardless of any special relation. In the running example, with $\beta = 0.5/\lambda_1$, $S_{\text{Katz}}[1,0] = 0.0757 > S_{\text{Katz}}[1,2] = 0.0685$: the hub beats the structurally equivalent node $2$. The two pairs have the same numbers of paths of lengths $2$ and $3$; the difference comes from longer paths, which run through the hub's many edges. The leaf pair gets $S_{\text{Katz}}[1,5] = 0.0117$.
 \end{pitfall}
@@ -106,7 +112,7 @@ Given a degree sequence $(d_1, \ldots, d_n)$ with $\sum_u d_u = 2m$, the \emph{c
 \end{definition}
 
 Every node of the random graph $G'$ has the same degree as in the
-observed graph $G$, but the wiring is random
+observed graph $G$ (a self-loop uses two stubs and counts twice), but the wiring is random
 (\cref{node-similarity:fig:stubs}). Self-loops and multiple edges can
 occur; their expected number stays bounded as $m$ grows with bounded
 degrees (\cref{node-similarity:rem:loops} below), and they are ignored
@@ -290,7 +296,7 @@ $d_u = 3$, $d_w = 4$ and $d_v = 2$.}
 \label{node-similarity:fig:path2}
 \end{figure}
 
-The factor $\sum_w d_w(d_w - 1)/(2m)$ is the mean excess degree: the expected number of further edges at the end of a randomly chosen edge. For paths of length $i\ge3$ an exact computation must track repeated nodes and correlations between pairings, and Leicht, Holme and Newman do not attempt it. They use instead the growth rate of path counts.
+The factor $\sum_w d_w(d_w - 1)/(2m)$ is the mean excess degree: the expected number of further edges at the end of a randomly chosen edge. For paths of length $i\ge3$ an exact computation must track repeated nodes and correlations between pairings. Leicht, Holme and Newman use instead the growth rate of path counts.
 
 \subsection{Spectral approximation for long paths}
 
@@ -307,7 +313,7 @@ to each other node. Further, $\bp_3 = (2, 3, 3)$ and $\bp_4 = (6, 5,
 \end{example}
 
 \begin{theorem}[Asymptotic path growth]\label{node-similarity:thm:path-growth}
-Let $G$ be connected and not bipartite, with eigenvalues $\lambda_1 > \lambda_2 \ge \cdots \ge \lambda_n$ of $\bA$ and unit eigenvector $\bv_1$ for $\lambda_1$. Then $\bp_i/\lambda_1^i \to \bv_1[u]\,\bv_1$, so $\bp_i \approx \lambda_1\bp_{i-1}$ for large $i$.
+Let $G$ be connected and not bipartite, with eigenvalues $\lambda_1 > \lambda_2 \ge \cdots \ge \lambda_n$ of $\bA$ and unit eigenvector $\bv_1$ for $\lambda_1$. Then $\bp_i/\lambda_1^i \to \bv_1[u]\,\bv_1$, a vector without zero entry, so $\bp_i[v]/\bp_{i-1}[v] \to \lambda_1$ for every node $v$: for large $i$, $\bp_i \approx \lambda_1\bp_{i-1}$.
 \end{theorem}
 
 \begin{proof}
@@ -324,9 +330,9 @@ sum.
 \end{proof}
 
 On a connected bipartite graph $\lambda_n = -\lambda_1$
-(\cref{node-similarity:prop:adjacency-spectrum}, part~(iii)) and the counts
-alternate between the two sides, so the ratio $\bp_i[v]/\bp_{i-1}[v]$ does not
-converge. Leicht, Holme and Newman combine the theorem with
+(\cref{node-similarity:prop:adjacency-spectrum}, part~(iii)) and the walks from $u$
+alternate between the two sides: $\bp_i[v] = 0$ for every other $i$, so the ratio
+$\bp_i[v]/\bp_{i-1}[v]$ is not even defined. Leicht, Holme and Newman combine the theorem with
 \cref{node-similarity:prop:expected-edge}: the expected number of paths of
 length $1$ is $d_ud_v/2m$, and each further step multiplies counts by about
 $\lambda_1$. This gives the heuristic
@@ -336,12 +342,12 @@ $\lambda_1$. This gives the heuristic
 \end{equation}
 
 \begin{remark}
-\Cref{node-similarity:eq:expected-path-approx} is an approximation, not a theorem: it applies the growth rate of the \emph{observed} graph to the expected counts in the \emph{random} graph. For $i = 2$ it replaces the mean excess degree of \cref{node-similarity:prop:expected-path2} by $\lambda_1$. In the running example the mean excess degree is $\sum_w d_w(d_w-1)/2m = 58/22 \approx 2.64$, against $\lambda_1 \approx 3.24$; the approximation is of the right order, which is all the index needs.
+\Cref{node-similarity:eq:expected-path-approx} is an approximation, not a theorem: it applies the growth rate of the \emph{observed} graph to the expected counts in the \emph{random} graph. For $i = 2$ it replaces the mean excess degree of \cref{node-similarity:prop:expected-path2} by $\lambda_1$. In the running example the mean excess degree is $\sum_w d_w(d_w-1)/2m = 58/22 \approx 2.64$, against $\lambda_1 \approx 3.24$. What matters for the index is that the error is the same for all pairs: if $\rho$ is another growth rate, then $\beta^i\rho^{1-i} = \frac{\rho}{\lambda_1}\,\beta'^{\,i}\lambda_1^{1-i}$ with $\beta' = \beta\lambda_1/\rho$, so using $\lambda_1$ instead of $\rho$ in the index below amounts to changing $\beta$ and a global factor; the correction $d_ud_v$ for the degrees is not affected.
 \end{remark}
 
 \subsection{The LHN index}
 
-Divide each path count by its approximate expectation and weight the ratios as in the Katz index:
+Let $G$ have no isolated node, so that every $d_u > 0$. Divide each path count by its approximate expectation and weight the ratios as in the Katz index:
 \[
 \frac{\bA^i[u,v]}{\E[\bA_{G'}^i[u,v]]} \approx \frac{2m}{d_ud_v}\,\lambda_1^{1-i}\,\bA^i[u,v],
 \qquad
@@ -350,7 +356,7 @@ S_{\text{LHN}}[u,v] = \frac{2m}{d_ud_v}\sum_{i=0}^\infty\beta^i\lambda_1^{1-i}\b
 The $i = 0$ term affects only the diagonal $u = v$. Some authors drop it and add the identity instead, which changes nothing for distinct nodes.
 
 \begin{theorem}[Closed form of the LHN index]\label{node-similarity:thm:lhn-closed}
-For $0 < \beta < 1$,
+If $G$ has no isolated node and $0 < \beta < 1$, then
 \begin{equation}
 \bS_{\text{LHN}} = 2m\lambda_1\,\bD^{-1}\left(\bI - \frac{\beta}{\lambda_1}\bA\right)^{-1}\bD^{-1}.
 \label{node-similarity:eq:lhn-closed}
@@ -364,7 +370,9 @@ Write $\beta^i\lambda_1^{1-i} = \lambda_1(\beta/\lambda_1)^i$. The matrix $\frac
 Note the convergence condition: $\beta < 1$, not $\beta < 1/\lambda_1$, because the powers of $\bA$ are already divided by $\lambda_1^i$. Hamilton (2020) writes \cref{node-similarity:eq:lhn-closed} with a different constant in front; a global constant does not affect rankings. Large $\beta$ (close to $1$) gives weight to long paths, small $\beta$ to short ones.
 
 \begin{example}[LHN on the running example]
-With $\beta = 0.5$, \cref{node-similarity:eq:lhn-closed} gives $S_{\text{LHN}}[1,2] = 1.219$, $S_{\text{LHN}}[1,0] = 0.449$ and $S_{\text{LHN}}[1,5] = 0.416$. The ranking is reversed compared with Katz: the hub is no longer favoured, because its paths to node $1$ are about as many as its degree predicts. With $\beta = 0.9$ the values are $14.61$, $7.05$ and $11.76$: node $2$ is still first, but the leaf $5$ now beats the hub. The factor $1/(d_ud_v)$ boosts low-degree nodes, and for $\beta$ close to $1$ long paths through the hub reach the leaf in large numbers; LHN with large $\beta$ can overcorrect.
+With $\beta = 0.5$, \cref{node-similarity:eq:lhn-closed} gives $S_{\text{LHN}}[1,2] = 1.219$, $S_{\text{LHN}}[1,0] = 0.449$ and $S_{\text{LHN}}[1,5] = 0.416$. Compared with Katz, node $2$ now comes before the hub. The values can be read against a reference: for $u \ne v$, if every count $\bA^i[u,v]$, $i \ge 1$, were equal to its approximate expectation, the index would be $\sum_{i\ge1}\beta^i = \beta/(1-\beta) = 1$. So node $1$ has more paths to node $2$ than the degrees predict ($1.219 > 1$), and fewer to the hub.
+
+With $\beta = 0.9$ the values are $14.61$, $7.05$ and $11.76$ (reference $0.9/0.1 = 9$): node $2$ is still first, but the leaf $5$ now beats the hub. The reason is the limit $\beta \to 1$: the long paths dominate, and by \cref{node-similarity:thm:path-growth} their numbers are proportional to $\bv_1[u]\bv_1[v]$, so the scores of the pairs $(1, v)$ become proportional to $\bv_1[v]/d_v$. Here $\bv_1$ is proportional to the vector with entry $1$ at nodes $0, 3, 4$, entry $2/\lambda_1 = 0.618$ at nodes $1, 2$ and entry $1/\lambda_1 = 0.309$ at the leaves. Dividing by the degrees gives $0.309$ for node $2$, $0.167$ for the hub and $0.309$ for the leaf: with large $\beta$ the index loses the difference between the equivalent node and a leaf. It overcorrects in favour of low-degree nodes.
 \end{example}
 
 \section{Random walks with restart: personalized PageRank}
@@ -384,8 +392,8 @@ Each column of $\bP$ sums to $1$ ($\bP$ is \emph{column-stochastic}), and if
 $\bq$ is the distribution of the walker's position, $\bP\bq$ is the
 distribution one step later. The distribution $\pi_v = d_v/2m$ is
 \emph{stationary}: with
-$\boldsymbol\pi = \bD\mathbf1/2m$,
-$\bP\boldsymbol\pi = \bA\bD^{-1}\bD\mathbf1/2m = \bA\mathbf1/2m =
+$\boldsymbol\pi = \frac{1}{2m}\bD\mathbf1$,
+$\bP\boldsymbol\pi = \frac{1}{2m}\bA\bD^{-1}\bD\mathbf1 = \frac{1}{2m}\bA\mathbf1 = \frac{1}{2m}\bD\mathbf1 =
 \boldsymbol\pi$.
 On a connected non-bipartite graph the walk converges to it from any
 starting point, $\bP^k\bq \to \boldsymbol\pi$
@@ -394,6 +402,19 @@ convergence theorem for irreducible aperiodic Markov chains, Levin and
 Peres, \emph{Markov Chains and Mixing Times}, 2nd edition, 2017,
 Theorem~4.9). This limit does not depend on the starting node, so it carries
 no information about pairs. Restarts fix that.
+
+\begin{remark}[Directed graphs and dangling nodes]
+\label{node-similarity:rem:dangling}
+On a directed graph with an edge $u \to v$ when $\bA[v,u] = 1$, the same formula
+$\bP[v,u] = \bA[v,u]/d_u$, with $d_u$ the out-degree, defines a walk, but a node
+without outgoing edge (a \emph{dangling} node, such as a web page without links)
+has a column of zeros in $\bA$ and $d_u = 0$. This column of $\bP$ must be chosen,
+for instance as a fixed probability vector: the walker jumps from a dangling node
+to a random node. Once every column of $\bP$ sums to $1$,
+\cref{node-similarity:prop:ppr-closed} below holds unchanged. The formula
+$\pi_v = d_v/2m$, the symmetry of \cref{node-similarity:prop:reversibility} and the
+limits of \cref{node-similarity:prop:rw-limits} are proved for undirected graphs only.
+\end{remark}
 
 \subsection{Personalized PageRank}
 
@@ -404,7 +425,7 @@ Consider a walker that, at each step, follows a random edge with probability $c$
 \end{equation}
 
 \begin{definition}[Personalized PageRank]\label{node-similarity:def:ppr}
-For a source node $u$ and damping factor $c\in(0,1)$, the \emph{personalized PageRank vector} $\bq_u$ is the solution of
+For a source node $u$ and damping factor $c\in(0,1)$, the \emph{personalized PageRank vector} $\bq_u$ is the solution, unique by \cref{node-similarity:prop:ppr-closed}, of
 \begin{equation}
 \bq_u = c\bP\bq_u + (1-c)\be_u .
 \label{node-similarity:eq:ppr-recurrence}
@@ -434,14 +455,14 @@ iteration, subtracting \eqref{node-similarity:eq:ppr-recurrence} from
 \end{proof}
 
 \begin{pitfall}[The spectral norm of $\bP$ can exceed $1$]
-The proof uses the $1$-norm on purpose. Although every eigenvalue of $\bP$ has modulus at most $1$ (\cref{node-similarity:prop:eigenvalue-bound}), $\bP$ is not symmetric and its spectral norm $\norm{\bP}_2$ can be larger than $1$: for the running example, $\norm{\bP}_2 \approx 2.03$. (Take $\bx$ equal to $1$ on the leaves $5, \ldots, 8$: $\bP\bx$ puts mass $4$ on the hub, so $\norm{\bP\bx}_2 = 4 > \norm{\bx}_2 = 2$.) An argument via $\norm{c\bP}_2 < 1$ is therefore wrong; the $1$-norm, in which $\bP$ is a contraction of probability vectors, is the natural one.
+The proof uses the $1$-norm on purpose. Although every eigenvalue of $\bP$ has modulus at most $1$ (\cref{node-similarity:prop:eigenvalue-bound}), $\bP$ is not symmetric and its spectral norm $\norm{\bP}_2$ can be larger than $1$: for the running example, $\norm{\bP}_2 \approx 2.03$. (Take $\bx$ equal to $1$ on the leaves $5, \ldots, 8$: $\bP\bx$ puts mass $4$ on the hub, so $\norm{\bP\bx}_2 = 4 > \norm{\bx}_2 = 2$.) An argument via $\norm{c\bP}_2 < 1$ is therefore wrong in general; the $1$-norm, in which $\bP$ never increases a distance and $c\bP$ divides it by at least $1/c$, is the natural one.
 \end{pitfall}
 
 The series \eqref{node-similarity:eq:ppr-closed} says that personalized
 PageRank is an average of the $k$-step distributions $\bP^k\be_u$ with
 geometric weights $(1-c)c^k$: the walk length $K$ before the first restart is
 geometric, $P(K = k) = (1-c)c^k$, and $\bq_u$ is the distribution of the
-position after $K$ steps. Its mean is $\E[K] = \sum_k k(1-c)c^k = c/(1-c)$,
+position of the walk without restart after $K$ steps. Its mean is $\E[K] = \sum_k k(1-c)c^k = c/(1-c)$,
 using $\sum_k kc^k = c/(1-c)^2$ (differentiate the geometric series). For the
 classical choice $c = 0.85$ of PageRank (Page et al., \emph{The PageRank
 Citation Ranking: Bringing Order to the Web}, 1999) this is $5.67$ steps;
@@ -460,7 +481,7 @@ The \emph{random-walk similarity} of $u$ and $v$ is $S_{\text{RW}}[u,v] = \bq_u[
 The sum is symmetric by construction, while $\bq_u[v]$ and $\bq_v[u]$ differ in general. On an undirected graph the difference has a simple form.
 
 \begin{proposition}[Reversibility]\label{node-similarity:prop:reversibility}
-On an undirected graph, $\bq_u[v]/d_v = \bq_v[u]/d_u$ for all $u, v$. Consequently
+On an undirected graph without isolated nodes, $\bq_u[v]/d_v = \bq_v[u]/d_u$ for all $u, v$. Consequently
 \[
 S_{\text{RW}}[u,v] = (d_u + d_v)\,R[u,v], \qquad R[u,v] = \frac{\bq_u[v]}{d_v} = (1-c)\bigl[(\bD - c\bA)^{-1}\bigr]_{uv},
 \]
@@ -471,10 +492,10 @@ where $R$ is a symmetric matrix.
 $\bI - c\bA\bD^{-1} = (\bD - c\bA)\bD^{-1}$, so $(\bI - c\bP)^{-1} = \bD(\bD - c\bA)^{-1}$ and $\bq_u[v] = (1-c)[\bD(\bD - c\bA)^{-1}]_{vu} = (1-c)\,d_v\,[(\bD - c\bA)^{-1}]_{vu}$. The matrix $\bD - c\bA$ is symmetric, hence so is its inverse.
 \end{proof}
 
-So personalized PageRank divides out the degree of the \emph{source} (the walker leaves $u$ along one of $d_u$ edges) but not that of the \emph{target}: $\bq_u[v]$ is proportional to $d_v$, just as the stationary distribution is. Hubs collect probability.
+So personalized PageRank divides out the degree of the \emph{source} (the walker leaves $u$ along one of $d_u$ edges) but not that of the \emph{target}: $\bq_u[v] = d_v\,R[u,v]$ with $R$ symmetric, so the degree of the target remains as a factor, as in the stationary distribution $\pi_v = d_v/2m$. Hubs collect probability.
 
 \begin{example}[Personalized PageRank on the running example]
-With $c = 0.85$: $\bq_1[2] = \bq_2[1] = 0.0874$, so $S_{\text{RW}}[1,2] = 0.175$; $\bq_1[0] = 0.169$ and $\bq_0[1] = 0.056$, so $S_{\text{RW}}[1,0] = 0.225$; and $S_{\text{RW}}[1,5] = 0.072$. As for Katz, the hub comes first. The degree-free part $R[u,v]$ of \cref{node-similarity:prop:reversibility} gives $R[1,2] = 0.0437 > R[1,0] = 0.0281 > R[1,5] = 0.0239$, the same order as LHN with $\beta = 0.5$. The two asymmetric scores also obey the proposition: $0.169/6 = 0.056/2 = 0.0281$.
+With $c = 0.85$: $\bq_1[2] = \bq_2[1] = 0.0874$, so $S_{\text{RW}}[1,2] = 0.175$; $\bq_1[0] = 0.169$ and $\bq_0[1] = 0.056$, so $S_{\text{RW}}[1,0] = 0.225$; and $S_{\text{RW}}[1,5] = 0.072$. As for Katz, the hub comes first. The degree-normalized part $R[u,v]$ of \cref{node-similarity:prop:reversibility} gives $R[1,2] = 0.0437 > R[1,0] = 0.0281 > R[1,5] = 0.0239$, the same order as LHN with $\beta = 0.5$. The two asymmetric scores also obey the proposition: $0.169/6 = 0.056/2 = 0.0281$.
 \end{example}
 
 \section{Comparison}
@@ -495,16 +516,16 @@ Degree effect & favours hubs & divides by $d_ud_v$ & divides by $d_u$, keeps $d_
 \end{center}
 
 \begin{keyidea}
-All three measures are resolvents, inverses of $\bI - \gamma\bM$ for a suitably normalized $\bM$, and hence weighted sums over paths of all lengths. They differ in how they normalize by degree: Katz not at all, personalized PageRank by the degree of the node the walk leaves, and LHN by the degrees of both endpoints together with the growth rate $\lambda_1$.
+All three measures are, up to a diagonal scaling and the term of length $0$, resolvents, that is inverses of $\bI - \gamma\bM$ for a suitably normalized $\bM$, and hence weighted sums over paths of all lengths. They differ in how they normalize by degree: Katz not at all, personalized PageRank by the degree of the node the walk leaves, and LHN by the degrees of both endpoints together with the growth rate $\lambda_1$.
 \end{keyidea}
 
-\paragraph{Computation.} Each measure requires a linear solve per source node: $O(n^3)$ for all pairs by dense inversion, and for one source a sparse iterative solve, power iteration (which converges at rate $c$ for personalized PageRank by \cref{node-similarity:prop:ppr-closed}), or a local ``push'' algorithm that only touches nodes with non-negligible scores. LHN also needs $\lambda_1$, which power iteration on $\bA$ provides in $O(\abs{E})$ per iteration. The choice of measure depends on whether degree is informative: Katz when popularity itself predicts links, LHN or the degree-normalized random-walk score when one looks for structural similarity between nodes of different degrees.
+\paragraph{Computation.} Each measure requires a linear solve per source node: $O(n^3)$ for all pairs by dense inversion, and for one source a sparse iterative solve, power iteration (which converges at rate $c$ for personalized PageRank by \cref{node-similarity:prop:ppr-closed}), or a local ``push'' algorithm that only touches nodes with non-negligible scores. LHN also needs $\lambda_1$, which power iteration provides in $O(\abs{E})$ per iteration (on $\bA + \bI$ if the graph is bipartite, because then $-\lambda_1$ is an eigenvalue of $\bA$ too and the iteration on $\bA$ oscillates). The choice of measure depends on whether degree is informative: Katz when popularity itself predicts links, LHN or the degree-normalized random-walk score when one looks for structural similarity between nodes of different degrees.
 
 \begin{chaptersummary}
 \begin{itemize}
 \item The Katz index $\sum_{i\ge1}\beta^i\bA^i = (\bI - \beta\bA)^{-1} - \bI$ ($\beta < 1/\lambda_1$) counts paths of all lengths with geometric weights; it favours high-degree nodes.
 \item Under the configuration model (random pairing of stubs, degrees fixed), $\E[\bA_{G'}[u,v]] = d_ud_v/(2m-1)$ and $\E[\bA_{G'}^2[u,v]] \approx d_ud_v\sum_wd_w(d_w-1)/(2m)^2$; longer paths are approximated by $d_ud_v\lambda_1^{i-1}/2m$, using the growth rate $\lambda_1$ of path counts on a connected non-bipartite graph.
-\item The LHN index divides observed by expected counts; its closed form is $2m\lambda_1\bD^{-1}(\bI - \frac{\beta}{\lambda_1}\bA)^{-1}\bD^{-1}$, convergent for $\beta < 1$. It removes the hub bias, and can overcorrect towards low-degree nodes for $\beta$ near $1$.
+\item The LHN index divides observed by expected counts; its closed form is $2m\lambda_1\bD^{-1}(\bI - \frac{\beta}{\lambda_1}\bA)^{-1}\bD^{-1}$, convergent for $\beta < 1$. It corrects the bias towards hubs, and can overcorrect towards low-degree nodes for $\beta$ near $1$.
 \item Personalized PageRank $\bq_u = (1-c)(\bI - c\bP)^{-1}\be_u$, with $\bP = \bA\bD^{-1}$, is the position of a random walk after a geometric number of steps. The Neumann series converges in the $1$-norm, in which $\norm{\bP}_1 = 1$; the spectral norm of $\bP$ can exceed $1$.
 \item On undirected graphs $\bq_u[v]/d_v$ is symmetric in $u, v$: personalized PageRank normalizes the source degree but keeps the target degree, so $S_{\text{RW}} = \bq_u[v] + \bq_v[u]$ still favours hubs.
 \end{itemize}
@@ -682,14 +703,16 @@ $\lambda_j \ge \lambda_n > -\lambda_1$ by (i) and the equivalence just
 proved.
 \end{proof}
 
-Parts (ii) and (iii) are the symmetric case of the Perron--Frobenius
+Part (ii) is the symmetric case of the Perron--Frobenius
 theorem for irreducible non-negative matrices (Meyer, \emph{Matrix
-Analysis and Applied Linear Algebra}, 2000, Section~8.3, p.~673).
+Analysis and Applied Linear Algebra}, 2000, Section~8.3, p.~673). Part (iii)
+says when a second eigenvalue has the modulus $\lambda_1$, which Meyer treats in the
+same section under the name of imprimitive matrices.
 
 \begin{proposition}[Limits of the random walk]
 \label{node-similarity:prop:rw-limits}
 Let $G$ be connected with $n \ge 2$ nodes, $\bP = \bA\bD^{-1}$ and
-$\boldsymbol\pi = \bD\mathbf1/2m$, that is $\pi_v = d_v/2m$.
+$\boldsymbol\pi = \frac{1}{2m}\bD\mathbf1$, that is $\pi_v = d_v/2m$.
 \begin{enumerate}[nosep]
 \item[(i)] If $G$ is not bipartite, then
   $\bP^k\bq \to \boldsymbol\pi$ as $k \to \infty$ for every probability
@@ -770,7 +793,7 @@ On the star with centre $0$ and leaves $1, 2, 3$, compute the personalized PageR
 \end{exercise}
 
 \begin{exercise}\label{node-similarity:exr:4}
-Show that for a $k$-regular connected graph (all degrees $k$) the three measures induce the same ranking of pairs: $S_{\text{Katz}}$ with parameter $\beta$, $S_{\text{LHN}}$ with parameter $\beta k$, and $S_{\text{RW}}$ with $c = \beta k$ are, off the diagonal, positive multiples of one another.
+Show that for a $k$-regular connected graph (all degrees $k \ge 1$) and $0 < \beta < 1/k$ the three measures induce the same ranking of pairs: $S_{\text{Katz}}$ with parameter $\beta$, $S_{\text{LHN}}$ with parameter $\beta k$, and $S_{\text{RW}}$ with $c = \beta k$ are, off the diagonal, positive multiples of one another.
 \solutionlink{node-similarity:exr:4}
 \end{exercise}
 
