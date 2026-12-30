@@ -18,186 +18,321 @@ subject of \cref{ch:gradient-boosting}. You will learn
   \item AdaBoost, derived as forward stagewise minimization of the exponential loss;
   \item AdaBoost's training-error bound, and what it estimates.
 \end{itemize}
-\prerequisites{\cref{ch:decision-trees}; the bootstrap (\cref{ch:stats-and-proba});
+\prerequisites{\cref{ch:decision-trees}; bias and variance of a predictor (\cref{ch:erm});
+the law of large numbers and conditional expectation; the bootstrap
+(\cref{ch:stats-and-proba});
 \cref{ch:surrogate-losses} for the exponential loss.}
 \end{chapterintro}
 
 \section{Why averaging helps}\label{ensemble-methods:sec:averaging}
 
-Let $f_1,\dots,f_B$ be regression functions obtained from random perturbations of the
-training procedure, and $\bar f = \frac1B\sum_bf_b$. At a fixed input $x$, suppose that the $f_b(x)$ have the same mean and the same
-variance $\sigma^2$, and that any two have correlation $\rho$; the randomness is that of the training set and of the perturbations. Then
-\[
-  \Var\bigl(\bar f(x)\bigr) = \frac1{B^2}\Bigl(\sum_b\Var f_b + \sum_{b\neq b'}\Cov(f_b, f_{b'})\Bigr)
-  = \frac1{B^2}\bigl(B\sigma^2 + B(B - 1)\rho\sigma^2\bigr)
-  = \rho\sigma^2 + \frac{1 - \rho}B\sigma^2 .
-\]
-The second term vanishes as $B$ grows; the first does not. Averaging removes the part of
-the variance that the models do not share, and the shared part $\rho\sigma^2$ is a floor. (Here $\rho\geq0$: if the perturbations are
-independent and have the same distribution given the training set $D$, then for $b\neq b'$, $\rho\sigma^2 = \Cov(f_b(x), f_{b'}(x)) = \Var(\E[f_b(x)\mid D])$.) The bias
-is that of one perturbed model: $\E[\bar f(x)] = \E[f_b(x)]$. Ensembles of this kind therefore want models with low bias
-(deep trees) and \emph{low correlation}; a high variance of each model is tolerated, since averaging reduces it.
+\paragraph{Regression.} Let $f_1,\dots,f_B$ be regression functions obtained from random
+perturbations of the
+training procedure, and $\bar f = \frac1B\sum_bf_b$ their average. We fix an input $x$ and
+ask how much $\bar f(x)$ varies. Two things are random: the training set $D$, and the
+perturbations.
 
-For classification by majority vote the effect can be dramatic, if the votes are
-independent: $B$ classifiers that are each right with probability $0.6$, independently, give
-a majority that is right with probability $0.683$ for $B = 5$, $0.846$ for $B = 25$ and $0.979$ for
-$B = 101$ (the tail of a binomial distribution). With probability $0.4$ instead of $0.6$, the majority is right with probability $0.317$, $0.154$ and
-$0.021$: voting amplifies whatever the majority of the models does, right or wrong. And real models trained on the same data are
-far from independent, which is the main difficulty.
+\begin{proposition}[Variance of an average of correlated
+models]\label{ensemble-methods:prop:variance}
+Suppose that the $f_b(x)$ have the same mean and the same
+variance $\sigma^2$, and that any two of them have the correlation $\rho$. Then $\E[\bar
+f(x)] = \E[f_1(x)]$ and
+\[
+  \Var\bigl(\bar f(x)\bigr) = \rho\sigma^2 + \frac{1 - \rho}B\,\sigma^2 .
+\]
+\end{proposition}
+
+\begin{proof}
+The mean is linear, which gives the first formula. For the second, $\Cov(f_b(x), f_{b'}(x))
+= \rho\sigma^2$ for $b\neq b'$, and there are $B(B - 1)$ ordered pairs $b\neq b'$. So
+\begin{align*}
+  \Var\bigl(\bar f(x)\bigr) &= \frac1{B^2}\Bigl(\sum_b\Var f_b(x) + \sum_{b\neq
+  b'}\Cov\bigl(f_b(x), f_{b'}(x)\bigr)\Bigr)
+  = \frac1{B^2}\bigl(B\sigma^2 + B(B - 1)\rho\sigma^2\bigr)\\
+  &= \frac{\sigma^2}B + \rho\sigma^2 - \frac{\rho\sigma^2}B
+  = \rho\sigma^2 + \frac{1 - \rho}B\,\sigma^2 . \qedhere
+\end{align*}
+\end{proof}
+
+With $\sigma^2 = 1$ and $\rho = 0.3$ the variance is $1$ for one model, $0.3 + 0.07 = 0.37$
+for $B = 10$ and $0.307$ for $B = 100$ (\cref{ensemble-methods:fig:averaging}, left). The
+second term vanishes as $B$ grows; the first does not. Averaging removes the part of
+the variance that the models do not share, and the shared part $\rho\sigma^2$ is a floor. The bias
+does not change: the average has the mean of one perturbed model. Ensembles of this kind
+therefore want models with low bias
+(deep trees) and \emph{low correlation}; a high variance of each model is tolerated, since
+averaging reduces it.
+
+What is the shared part? Suppose that the perturbations are
+independent and have the same distribution given the training set $D$, as below. Given $D$,
+two models are then independent and have the same mean $\E[f_1(x)\mid D]$, and the
+decomposition of a covariance by conditioning gives
+\[
+  \begin{aligned}
+  \rho\sigma^2 = \Cov\bigl(f_b(x), f_{b'}(x)\bigr)
+  &= \underbrace{\E\bigl[\Cov(f_b(x), f_{b'}(x)\mid D)\bigr]}_{=\,0}
+  + \Cov\bigl(\E[f_b(x)\mid D],\, \E[f_{b'}(x)\mid D]\bigr)\\
+  &= \Var\bigl(\E[f_1(x)\mid D]\bigr) .
+  \end{aligned}
+\]
+So $\rho\geq0$, and the floor is the variance that comes from the training set. The variance
+that comes from the perturbations disappears by averaging.
+
+\begin{figure}[ht]
+\noindent
+\begin{tikzpicture}
+\begin{axis}[width=0.5\textwidth, height=5.4cm, xmin=0, xmax=50, ymin=0, ymax=1.05, xlabel={number of models $B$}, title={variance of $\bar f(x)$}, title style={font=\small, yshift=-4pt},
+  tick label style={font=\scriptsize}, label style={font=\small}, grid=major, grid style={gray!15}]
+  \addplot[very thick, bookaccent, domain=1:50, samples=99] {0.3+0.7/x};
+  \addplot[thick, bookaccent, densely dotted] coordinates {(0,0.3) (50,0.3)};
+  \addplot[very thick, bookexample, dashed, domain=1:50, samples=99] {1/x};
+  \node[font=\scriptsize, bookaccent, anchor=south] at (axis cs:32,0.34) {$\rho = 0.3$};
+  \node[font=\scriptsize, bookexample, anchor=south] at (axis cs:32,0.04) {$\rho = 0$};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.5\textwidth, height=5.4cm, xmin=0, xmax=102, ymin=0, ymax=1.05, xlabel={number of votes $B$}, title={probability that the majority is right}, title style={font=\small, yshift=-4pt},
+  tick label style={font=\scriptsize}, label style={font=\small}, grid=major, grid style={gray!15}]
+  \addplot[very thick, bookaccent] coordinates {(1,0.6000) (3,0.6480) (5,0.6826) (7,0.7102) (9,0.7334) (11,0.7535) (13,0.7712) (15,0.7869) (17,0.8011) (19,0.8139) (21,0.8256) (23,0.8364) (25,0.8462) (27,0.8553) (29,0.8638) (31,0.8716) (33,0.8789) (35,0.8857) (37,0.8920) (39,0.8979) (41,0.9035) (45,0.9135) (49,0.9224) (53,0.9303) (57,0.9373) (61,0.9435) (65,0.9490) (69,0.9539) (73,0.9584) (77,0.9624) (81,0.9659) (85,0.9691) (89,0.9720) (93,0.9746) (97,0.9770) (101,0.9791)};
+  \addplot[very thick, gray, densely dotted] coordinates {(1,0.5) (101,0.5)};
+  \addplot[very thick, bookpitfall, dashed] coordinates {(1,0.4000) (3,0.3520) (5,0.3174) (7,0.2898) (9,0.2666) (11,0.2465) (13,0.2288) (15,0.2131) (17,0.1989) (19,0.1861) (21,0.1744) (23,0.1636) (25,0.1538) (27,0.1447) (29,0.1362) (31,0.1284) (33,0.1211) (35,0.1143) (37,0.1080) (39,0.1021) (41,0.0965) (45,0.0865) (49,0.0776) (53,0.0697) (57,0.0627) (61,0.0565) (65,0.0510) (69,0.0461) (73,0.0416) (77,0.0376) (81,0.0341) (85,0.0309) (89,0.0280) (93,0.0254) (97,0.0230) (101,0.0209)};
+  \node[font=\scriptsize, bookaccent, anchor=north] at (axis cs:60,0.9) {$p = 0.6$};
+  \node[font=\scriptsize, gray, anchor=south] at (axis cs:60,0.5) {$p = 0.5$};
+  \node[font=\scriptsize, bookpitfall, anchor=south] at (axis cs:60,0.09) {$p = 0.4$};
+\end{axis}
+\end{tikzpicture}
+\caption{Left: the variance $\rho\sigma^2 + (1 - \rho)\sigma^2/B$ for $\sigma^2 = 1$; for $\rho = 0.3$ (blue) it decreases to the floor $0.3$ (dotted), for $\rho = 0$ (orange, dashed) to $0$. Right: the
+probability that the majority of $B$ independent votes is right ($B$ odd), when each vote is
+right with the probability $p$.}
+\label{ensemble-methods:fig:averaging}
+\end{figure}
+
+\paragraph{Classification.} An ensemble of classifiers votes. Suppose first that $B$
+classifiers, $B$ odd, are each right with the probability $p$, \emph{independently}. The
+number of right votes has the binomial distribution, and the majority is right with the
+probability
+\[
+  \sum_{j>B/2}\binom Bjp^j(1 - p)^{B - j} .
+\]
+For $B = 5$ and $p = 0.6$ this is $10\cdot0.6^3\cdot0.4^2 + 5\cdot0.6^4\cdot0.4 +
+0.6^5\approx0.346 + 0.259 + 0.078 = 0.683$: better than one vote. It is $0.846$ for $B = 25$
+and $0.979$ for
+$B = 101$. But with $p = 0.4$ the majority is wrong with these probabilities, and right with
+the probabilities $0.317$, $0.154$ and
+$0.021$ (\cref{ensemble-methods:fig:averaging}, right). Voting amplifies whatever most of
+the models do, right or wrong.
+
+Real models are trained on the same data and are far from independent. But given the
+training set, models with independent perturbations \emph{are} independent, and this tells
+what happens when their number grows.
+
+\begin{proposition}[The error of a vote with many voters]\label{ensemble-methods:prop:vote}
+Let the classes be $-1$ and $1$. Given the training set $D$, let $f_1, f_2,\dots$ be
+independent classifiers with the same distribution, and let $(X, Y)$ be a new point,
+independent of them. Let
+$p(x, y) = \Prob(f_1(x) = y\mid D)$ be the proportion of the possible models that give the
+label $y$ at $x$. For $B$ odd, the probability given $D$ that the majority of
+$f_1(X),\dots,f_B(X)$ differs from $Y$ tends, when $B\to\infty$, to
+\[
+  \Prob\bigl(p(X, Y)<\tfrac12\mid D\bigr) + \tfrac12\,\Prob\bigl(p(X, Y) = \tfrac12\mid D\bigr) .
+\]
+\end{proposition}
+
+\begin{proof}
+Fix $D$ and $(X, Y) = (x, y)$. The indicators $\bbone[f_b(x) = y]$ are independent with the
+mean $p(x, y)$, and by the law of large numbers their average tends to $p(x, y)$ almost
+surely. If $p(x, y)>\frac12$ the majority is right for all large $B$, so the probability of
+a wrong
+majority tends to $0$; if $p(x, y)<\frac12$ it tends to $1$. If $p(x, y) = \frac12$, right
+and wrong majorities have the same probability by symmetry, so it is $\frac12$ for every odd
+$B$. These conditional probabilities are at most $1$; by dominated convergence their mean
+over $(X, Y)$ tends to the mean of the limit,
+which is the formula.
+\end{proof}
+
+So the error does not explode when $B$ grows: it converges. But the convergence need not be
+from above. Suppose that at $70\%$ of the points the models are right with the probability
+$0.99$, and at the other $30\%$ with the probability $0.4$. One model has the error rate
+$0.7\cdot0.01 + 0.3\cdot0.6 = 0.187$. The
+vote removes the errors at the first points and makes them systematic at the others: the
+limit is $0.3$.
 
 \section{Bagging}\label{ensemble-methods:sec:bagging}
 
-Bagging (``bootstrap aggregating'') is due to Breiman (\emph{Bagging
-predictors}, Machine Learning 24, 1996).
+We have one training set, and we need many different models. Where can they come from? The
+bootstrap (\cref{ch:stats-and-proba}) produces as many perturbed training sets as we want by
+drawing from the only one that we have. The method is due to Breiman (\emph{Bagging
+predictors}, Machine Learning 24, 1996); its name stands for ``bootstrap aggregating''.
 
-\begin{definition}[Bagging (Breiman, 1996)]
+\begin{definition}[Bagging (Breiman, 1996)]\label{ensemble-methods:def:bagging}
 For $b = 1,\dots,B$: draw a \emph{bootstrap sample} of $n$ points from the training set uniformly
 \emph{with replacement}, and fit a model $f_b$ to it. Predict with the average $\frac1B\sum_bf_b(x)$
 (regression) or the majority vote (classification).
 \end{definition}
 
-A given point is absent from a bootstrap sample with probability $(1 - \frac1n)^n\to e^{-1}\approx0.368$ (for
-$n = 100$ it is $0.366$). For large $n$, a bootstrap sample therefore contains on average about $63.2\%$ of the distinct
+A given point is missed by one draw with the probability $1 - \frac1n$, and by the $n$
+independent draws with the probability $(1 - \frac1n)^n$. This is $0.366$ for
+$n = 100$ and tends to $e^{-1}\approx0.368$. For large $n$, a bootstrap sample therefore
+contains on average about $63.2\%$ of the distinct
 training points, some of them several times. The models differ because their samples
-differ; for an unstable procedure such as a deep tree, the differences are large and
+differ. For an unstable procedure such as a deep tree, the differences are large and
 bagging reduces the variance substantially. For a stable procedure (linear regression,
 $k$-nearest neighbours with large $k$), the models are nearly identical and bagging does
 little.
 
-\paragraph{Out-of-bag error.} The roughly $36.8\%$ of points left out of sample $b$ are a free
-validation set for $f_b$. For each training point $i$, average (or vote) the predictions of
-the models whose sample did not contain $i$, about $0.368B$ of them, and compare with $y_i$. The
-resulting \emph{out-of-bag error} estimates the test error of the ensemble without a
+\Needspace{14\baselineskip}
+\paragraph{Out-of-bag error.} The points left out of the sample $b$, roughly $36.8\%$ of
+them, are new for the model $f_b$: they are a free
+validation set. Take $n = 5$ points and $B = 4$ samples:
+\begin{center}
+\begin{tabular}{@{}cll@{}}
+\toprule
+$b$ & bootstrap sample (numbers of the points) & points left out \\
+\midrule
+1 & $2, 5, 2, 1, 4$ & $3$ \\
+2 & $3, 3, 1, 5, 1$ & $2, 4$ \\
+3 & $4, 2, 3, 3, 5$ & $1$ \\
+4 & $5, 1, 1, 4, 5$ & $2, 3$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The point $3$ is predicted by the average (or the vote) of $f_1$ and $f_4$ only, the point
+$2$ by $f_2$ and $f_4$, the point $1$ by $f_3$, and the point $4$ by $f_2$. (The point $5$
+is in all the samples; this does not happen when $B$ is large.) Each prediction is compared
+with the target of the point, and the
+average loss is the \emph{out-of-bag error}. It estimates the test error of the ensemble without a
 separate validation set, much like cross-validation, and is used to choose
 hyperparameters and to compute permutation importances
-(\cref{decision-trees:sec:importance}). It is the error of ensembles of about $0.368B$ models, so $B$ must be large enough for these to
+(\cref{decision-trees:sec:importance}). It is the error of ensembles of about $0.368B$
+models, so $B$ must be large enough for these to
 behave like the whole ensemble.
 
 \section{Random forests}\label{ensemble-methods:sec:rf}
 
 Bagged trees are strongly correlated: if one feature is much better than the others, it
-is chosen at the root of almost every tree, and the trees look alike. Random forests
+is chosen at the root of almost every tree, and the trees look alike. By
+\cref{ensemble-methods:prop:variance} their average then keeps most of the variance. Random
+forests
 (Breiman, \emph{Random forests}, Machine Learning 45, 2001) lower the
 correlation $\rho$ by randomizing the splits as well.
 
-\begin{definition}[Random forest]
-Bagging of fully grown (or nearly so) decision trees, in which each split is chosen
-among a random subset of $m$ of the $p$ features, drawn anew at each node.
+\begin{definition}[Random forest]\label{ensemble-methods:def:rf}
+A \emph{random forest} is the bagging of fully grown (or nearly so) decision trees, in which
+each split is chosen
+among a random subset of $m$ of the $d$ features, drawn anew at each node.
 \end{definition}
 
-With $m = p$ this is bagging. Smaller $m$ decorrelates the trees, at the price of a larger bias of each
-tree, which chooses its splits among fewer features. The values recommended by the inventors are $m = \lfloor\sqrt p\rfloor$ for
-classification and $m = \lfloor p/3\rfloor$ for regression (Hastie, Tibshirani and Friedman, \emph{The Elements of Statistical
-Learning}, 2nd ed., Section~15.3; libraries can have other defaults), and the number of trees $B$ is simply taken large
-enough for the out-of-bag error to stabilize. For regression, by the formula of
-\cref{ensemble-methods:sec:averaging}, adding trees leaves the bias unchanged and never increases the variance, so a random
-forest does not overfit by having too many trees (it can overfit through deep trees on
-noisy data). For classification by vote, the error converges to a limit as $B\to\infty$ (Breiman, 2001, Theorem~1.2), but it can approach
-this limit from below: where most trees are wrong, more trees make the vote worse, as in \cref{ensemble-methods:sec:averaging}. Random forests need little tuning, handle mixed feature types, and give
-importance measures; their main costs are memory and the loss of the single tree's
+With $m = d$ this is bagging. Smaller $m$ decorrelates the trees, at the price of a larger
+bias of each
+tree, which chooses its splits among fewer features. The values recommended by the inventors
+are $m = \lfloor\sqrt d\rfloor$ for
+classification and $m = \lfloor d/3\rfloor$ for regression, so $5$ and $10$ features out of
+$d = 30$ (Hastie, Tibshirani and Friedman, \emph{The Elements of Statistical
+Learning}, 2nd ed., Section~15.3; libraries can have other defaults).
+
+\paragraph{How many trees?} The number $B$ is simply taken large
+enough for the out-of-bag error to stabilize. Can there be too many trees? For regression,
+by \cref{ensemble-methods:prop:variance}, adding trees leaves the bias unchanged and never
+increases the variance: too many trees cost time, not accuracy. For classification by vote,
+the error converges to a limit (\cref{ensemble-methods:prop:vote}; for more classes,
+Breiman, 2001, Theorem~1.2), but we have seen that it can approach
+this limit from below. In both cases the limit itself can be bad: a forest can overfit
+through deep trees on
+noisy data.
+
+Random forests need little tuning, accept numerical and categorical features, and give
+importance measures. Their main costs are memory and the loss of the single tree's
 readability.
 
 \section{AdaBoost}\label{ensemble-methods:sec:adaboost}
 
-Boosting asks whether \emph{weak learners}, each only slightly better than chance, can be
+Bagging does nothing against bias: where nearly all the models are wrong,
+their vote is wrong too. Boosting asks whether \emph{weak learners}, each only
+slightly better than chance, can nevertheless be
 combined into an arbitrarily accurate classifier. Schapire (\emph{The strength of weak
 learnability}, Machine Learning 5, 1990) proved that they can. AdaBoost (Freund and
 Schapire, \emph{A decision-theoretic generalization of on-line learning and
 an application to boosting}, Journal of Computer and System Sciences 55,
-1997) does it with a simple reweighting scheme.
+1997) does it with a simple idea: after each weak learner, give more weight to the points
+that it misclassifies, so that the next one attends to them.
 
 \begin{definition}[AdaBoost]\label{ensemble-methods:def:adaboost}
-Labels $y_i\in\{-1, +1\}$, weak learners $h$ with values in $\{-1, +1\}$. Start with weights $w_i = \frac1n$. For
+The labels are $y_i\in\{-1, +1\}$, and the weak learners are classifiers $h$ with values in
+$\{-1, +1\}$, from a given class. Each training point has a weight, $w_i = \frac1n$ at the
+start. For
 $t = 1,\dots,T$:
 \begin{enumerate}[nosep]
-  \item fit $h_t$ to the weighted data, and compute its weighted error $\varepsilon_t = \sum_iw_i\bbone[h_t(x_i)\neq y_i]$;
+  \item choose a weak learner $h_t$ with a small weighted error (the smallest one, if
+  possible) $\varepsilon_t = \sum_iw_i\bbone[h_t(x_i)\neq y_i]$;
   \item set $\alpha_t = \frac12\log\frac{1 - \varepsilon_t}{\varepsilon_t}$;
-  \item update $w_i\leftarrow w_i\,e^{-\alpha_ty_ih_t(x_i)}$ and normalize the weights to sum to $1$.
+  \item update $w_i\leftarrow w_i\,e^{-\alpha_ty_ih_t(x_i)}$ and normalize the weights to
+  sum to $1$.
 \end{enumerate}
 Predict $\sign F_T(x)$, with $F_T = \sum_{t=1}^T\alpha_th_t$.
 \end{definition}
 
-The number $\alpha_t$ is defined when $0<\varepsilon_t<1$; \cref{ensemble-methods:exr:3} treats $\varepsilon_t = 0$ and $\varepsilon_t>\frac12$. If the
-best weak learner has $\varepsilon_t = \frac12$, then $\alpha_t = 0$, the weights do not change, and the algorithm stops progressing.
+The number $\alpha_t$ is defined when $0<\varepsilon_t<1$; \cref{ensemble-methods:exr:3}
+treats $\varepsilon_t = 0$ and $\varepsilon_t>\frac12$. If the
+best weak learner has $\varepsilon_t = \frac12$, then $\alpha_t = 0$, the weights do not
+change, and the algorithm stops progressing.
 
-For $0<\varepsilon_t<1$, the update multiplies the weights of misclassified points by $e^{\alpha_t}$ and those of correctly
-classified points by $e^{-\alpha_t}$. After normalization, the misclassified points carry exactly
-half of the total weight (\cref{ensemble-methods:exr:2}): $h_t$ is no better than chance on the new
-weights, and the next learner, if it is better than chance, is a different one. The weight $\alpha_t$ is positive iff
-$\varepsilon_t<\frac12$, and large when $\varepsilon_t$ is small.
-
-\paragraph{Where AdaBoost comes from.} Friedman, Hastie and Tibshirani (\emph{Additive
-Logistic Regression}, Annals of Statistics, 2000) showed that AdaBoost is \emph{forward
-stagewise additive modelling} with the exponential loss $L(y, F) = e^{-yF}$: at each step, add
-the term $\alpha h$ that most decreases the loss, without revising the earlier terms. Given
-$F_{t-1}$,
-\[
-  \sum_ie^{-y_i(F_{t-1}(x_i) + \alpha h(x_i))} = \sum_iw_i^{(t)}e^{-\alpha y_ih(x_i)},\qquad w_i^{(t)} = e^{-y_iF_{t-1}(x_i)} .
-\]
-The current loss of each point acts as its weight. With the weights normalized and
-$\varepsilon = \sum_iw_i\bbone[h(x_i)\neq y_i]$, the sum is
-\[
-  e^{-\alpha}(1 - \varepsilon) + e^{\alpha}\varepsilon .
-\]
-Suppose that with $h$ the class of weak learners contains $-h$: then $\alpha\geq0$ is enough, since $\alpha h = (-\alpha)(-h)$.
-For any $\alpha>0$ the sum is increasing in $\varepsilon$, so the best $h$ minimizes the weighted error: step 1.
-The sum is a convex function of $\alpha$; setting its derivative to zero, $-e^{-\alpha}(1 - \varepsilon) + e^\alpha\varepsilon = 0$, gives $\alpha = \frac12\log\frac{1 - \varepsilon}\varepsilon$: step 2. The
-new weights $e^{-y_iF_t(x_i)} = w_i^{(t)}e^{-\alpha_ty_ih_t(x_i)}$ are step 3. By \cref{surrogate-losses:sec:conditional}, the
-population minimizer of the exponential loss is $F^* = \frac12\log\frac\eta{1 - \eta}$ (where $0<\eta<1$), so $F_T$ is an estimate of half
-the log-odds, and $\sigma(2F_T(x))$ one of $P(Y = 1\mid x)$, with $\sigma$ the sigmoid. This estimate is poor after many rounds: when the
-exponential loss on the training set tends to $0$, $\sigma(2F_T)$ tends to $0$ or $1$ at every training point, even where the two
-classes overlap.
-
-\begin{theorem}[Training error of AdaBoost]\label{ensemble-methods:thm:training}
-Assume $0<\varepsilon_t<1$ for all $t$, so that every $\alpha_t$ is defined.
-With $\varepsilon_t = \frac12 - \gamma_t$,
-\[
-  \frac1n\sum_{i=1}^n\bbone[y_iF_T(x_i)\leq0]\ \leq\ \prod_{t=1}^T2\sqrt{\varepsilon_t(1 - \varepsilon_t)}
-  = \prod_{t=1}^T\sqrt{1 - 4\gamma_t^2}\ \leq\ \exp\Bigl(-2\sum_{t=1}^T\gamma_t^2\Bigr).
-\]
-\end{theorem}
-
-\begin{proof}
-Since $\bbone[m\leq0]\leq e^{-m}$, the training error is at most $\frac1n\sum_ie^{-y_iF_T(x_i)}$. Let $Z_t$ be the
-normalizing constant of step 3. Unrolling the updates,
-$w_i^{(T+1)} = \frac1n e^{-y_iF_T(x_i)}/\prod_tZ_t$; summing over $i$, $\frac1n\sum_ie^{-y_iF_T(x_i)} = \prod_tZ_t$. With the optimal $\alpha_t$,
-$Z_t = e^{-\alpha_t}(1 - \varepsilon_t) + e^{\alpha_t}\varepsilon_t =
-2\sqrt{\varepsilon_t(1 - \varepsilon_t)}$. Finally
-$\varepsilon_t(1 - \varepsilon_t) = \frac14 - \gamma_t^2$ gives the middle
-equality, and $1 - u\leq e^{-u}$ with $u = 4\gamma_t^2$ gives
-$\sqrt{1 - 4\gamma_t^2}\leq e^{-2\gamma_t^2}$, the last inequality.
-\end{proof}
-
-If every weak learner has an edge $\gamma_t\geq\gamma>0$ over chance, the training error is at most $e^{-2\gamma^2T}$. It is
-a multiple of $\frac1n$, so it is zero as soon as $e^{-2\gamma^2T}<\frac1n$, that is $T>\log n/(2\gamma^2)$.
+The number $\alpha_t$ is the weight of $h_t$ in the final vote. It is positive iff
+$\varepsilon_t<\frac12$, and large when $\varepsilon_t$ is small: $\alpha_t\approx0.42$ for
+$\varepsilon_t = 0.3$ and $\alpha_t\approx1.10$ for $\varepsilon_t = 0.1$.
+In step 3, $y_ih_t(x_i)$ is $1$ for a correctly classified point and $-1$ for a
+misclassified one: the weights of the misclassified points are multiplied by $e^{\alpha_t}$
+and those of the others
+by $e^{-\alpha_t}$. After normalization, the misclassified points carry exactly
+half of the total weight (\cref{ensemble-methods:exr:2}). So $h_t$ is no better than chance
+on the new
+weights, and the next learner, if it is better than chance, is a different one.
 
 \begin{example}[Three stumps]\label{ensemble-methods:ex:adaboost}
-Ten points $x = 1,\dots,10$ with labels $(+, +, +, -, -, -, +, +, +, -)$, and decision stumps
-$h(x) = \pm\sign(s - x)$ as weak learners. No single stump fits: the classes alternate in four
-blocks.
+Take ten points $x = 1,\dots,10$ with the labels $(+, +, +, -, -, -, +, +, +, -)$, and decision stumps (trees with one split) as
+weak learners: $h(x) = \pm1$ on one side of a threshold and $\mp1$ on the other. No
+single stump fits, because the classes alternate in four
+blocks: $\{1, 2, 3\}$, $\{4, 5, 6\}$, $\{7, 8, 9\}$, $\{10\}$. At each round we take the
+stump with the smallest weighted error. The weights of a point in each block, before each
+round, are
 \begin{center}
-\begin{tabular}{@{}clcccc@{}}
+\begin{tabular}{@{}ccccclcc@{}}
 \toprule
-$t$ & stump & $\varepsilon_t$ & $\alpha_t$ & $Z_t$ & training error of $\sign F_t$ \\
+& \multicolumn{4}{c}{weight of a point} & & & \\
+\cmidrule(lr){2-5}
+$t$ & $1$--$3$ & $4$--$6$ & $7$--$9$ & $10$ & stump $h_t$ & errs on & $\varepsilon_t$ \\
 \midrule
-1 & $+1$ if $x\leq3.5$ & $0.300$ & $0.424$ & $0.917$ & $0.3$ \\
-2 & $+1$ if $x\leq9.5$ & $0.214$ & $0.650$ & $0.821$ & $0.3$ \\
-3 & $-1$ if $x\leq6.5$ & $0.182$ & $0.752$ & $0.771$ & $0$ \\
+1 & $\frac1{10}$ & $\frac1{10}$ & $\frac1{10}$ & $\frac1{10}$ & $+1$ if $x\leq3.5$, else $-1$ & $7, 8, 9$ & $\frac3{10}$ \\[3pt]
+2 & $\frac1{14}$ & $\frac1{14}$ & $\frac16$ & $\frac1{14}$ & $+1$ if $x\leq9.5$, else $-1$ & $4, 5, 6$ & $\frac3{14}$ \\[3pt]
+3 & $\frac1{22}$ & $\frac16$ & $\frac7{66}$ & $\frac1{22}$ & $-1$ if $x\leq6.5$, else $+1$ & $1, 2, 3, 10$ & $\frac4{22}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-(In round 1 the threshold $9.5$ gives the same error $0.3$; we take the smaller one.)
-After round 1, the three misclassified points $x = 7, 8, 9$ carry half the weight ($\frac16$ each,
-against $\frac1{14}$ for the others), so round 2 chooses a stump that gets them right, at the
-cost of $x = 4, 5, 6$. After round 3,
-\[
-  F_3 = 0.424h_1 + 0.650h_2 + 0.752h_3\ \text{takes the values}\ 0.321,\ -0.526,\ 0.978,\ -0.321
-\]
-on the four blocks (computed with the unrounded $\alpha_t$), with the right signs. The bound $\prod_tZ_t\approx0.580$ is the average exponential
-loss; the training error is already $0$. Continuing the rounds keeps decreasing the
-exponential loss, and with it the smallest of the margins $y_iF_T(x_i)$ ends up growing: $e^{-y_iF_T(x_i)}\leq n\prod_tZ_t$ for each $i$, so
-every margin is at least $-\log(n\prod_tZ_t)$, which tends to infinity when $\prod_tZ_t\to0$. (From one round to the next, some margins can decrease.)
-\Cref{ensemble-methods:fig:adaboost} shows the three stumps and $F_3$.
+(In round 1 the threshold $9.5$ gives the same error $\frac3{10}$; we take the smaller one.)
+The new weights are easy to compute: the misclassified points must share the total $\frac12$
+and the others the other half, in the old proportions. After round 1 the three
+misclassified points have the weight $\frac12\cdot\frac13 = \frac16$ and the seven others
+$\frac12\cdot\frac17 = \frac1{14}$. So round 2 chooses a stump that gets $7, 8, 9$ right, at
+the
+cost of $4, 5, 6$.
+
+The weights of the stumps in the vote are $\alpha_1 = \frac12\log\frac73\approx0.424$,
+$\alpha_2 = \frac12\log\frac{11}3\approx0.650$ and $\alpha_3 =
+\frac12\log\frac{18}4\approx0.752$. On the four blocks
+$F_3 = \alpha_1h_1 + \alpha_2h_2 + \alpha_3h_3$ is
+\begin{center}
+\begin{tabular}{@{}cll@{}}
+\toprule
+block & $F_3$ & label \\
+\midrule
+$1$--$3$ & $+\alpha_1 + \alpha_2 - \alpha_3\approx+0.321$ & $+$ \\
+$4$--$6$ & $-\alpha_1 + \alpha_2 - \alpha_3\approx-0.526$ & $-$ \\
+$7$--$9$ & $-\alpha_1 + \alpha_2 + \alpha_3\approx+0.978$ & $+$ \\
+$10$ & $-\alpha_1 - \alpha_2 + \alpha_3\approx-0.321$ & $-$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The signs are right everywhere: the vote of three stumps, which have $3$, $3$ and $4$
+errors, has none (\cref{ensemble-methods:fig:adaboost}).
 \end{example}
 
 \begin{figure}[ht]
@@ -228,34 +363,178 @@ vertical lines), and the combination $F_3 = \sum_t\alpha_th_t$ (thick
 piecewise-constant curve), which jumps at each threshold. Its values
 $0.321$, $-0.526$, $0.978$, $-0.321$ on the four blocks are positive on the
 discs and negative on the squares: $\sign F_3$ makes no training error,
-although each stump alone makes at least three.}
+although each of the three stumps makes at least three errors.}
 \label{ensemble-methods:fig:adaboost}
 \end{figure}
+\paragraph{Where AdaBoost comes from.} The formulas for $\alpha_t$ and for the weights look
+arbitrary. Friedman, Hastie and Tibshirani (\emph{Additive
+Logistic Regression}, Annals of Statistics, 2000) showed that they follow from one
+principle, \emph{forward
+stagewise additive modelling}: build a sum $F = \sum_t\alpha_th_t$ one term at a time, where
+each new term is the one that most decreases a loss, without revising the earlier terms. The
+loss is the exponential loss $L(y, F) = e^{-yF}$.
+
+\begin{proposition}[AdaBoost minimizes the exponential loss stage by
+stage]\label{ensemble-methods:prop:stagewise}
+Let the class of weak learners contain $-h$ with every $h$. Let $F_{t-1}$ be the sum after
+$t - 1$ rounds, and suppose that no weak learner classifies all the training points
+correctly. The pairs $(\alpha, h)$ that minimize
+\[
+  \sum_{i=1}^ne^{-y_i(F_{t-1}(x_i) + \alpha h(x_i))}
+\]
+with $\alpha\geq0$ are those of AdaBoost: $h$ has the smallest weighted error $\varepsilon$
+for the weights $w_i$ proportional to $e^{-y_iF_{t-1}(x_i)}$, and $\alpha =
+\frac12\log\frac{1 - \varepsilon}\varepsilon$ (if $\varepsilon = \frac12$, then $\alpha = 0$
+and every $h$ gives the same sum).
+\end{proposition}
+
+(The condition $\alpha\geq0$ is no restriction, since $\alpha h = (-\alpha)(-h)$.)
+
+\begin{proof}
+Let $W = \sum_ie^{-y_iF_{t-1}(x_i)}$ and $w_i = e^{-y_iF_{t-1}(x_i)}/W$: the current loss of
+a point acts as its weight. The sum is
+\[
+  W\sum_iw_i\,e^{-\alpha y_ih(x_i)} = W\bigl[e^{-\alpha}(1 - \varepsilon) +
+  e^{\alpha}\varepsilon\bigr],\qquad\varepsilon = \sum_iw_i\bbone[h(x_i)\neq y_i],
+\]
+because $e^{-\alpha y_ih(x_i)}$ is $e^{-\alpha}$ on the well classified points, of total
+weight $1 - \varepsilon$, and $e^\alpha$ on the others.
+
+\emph{The best $h$ (step 1).} The bracket is $e^{-\alpha} + (e^\alpha -
+e^{-\alpha})\varepsilon$. For every $\alpha>0$ it increases with $\varepsilon$, so the best
+$h$ has the smallest weighted error. This error is positive by hypothesis, and at most
+$\frac12$ because the errors of $h$ and $-h$ add up to $1$.
+
+\emph{The best $\alpha$ (step 2).} The bracket is a convex function of $\alpha$. Its
+derivative $-e^{-\alpha}(1 - \varepsilon) + e^\alpha\varepsilon$ is zero when $e^{2\alpha} =
+\frac{1 - \varepsilon}\varepsilon$, that is, for $\alpha = \frac12\log\frac{1 -
+\varepsilon}\varepsilon\geq0$.
+
+\emph{The weights (step 3).} After the round, $F_t = F_{t-1} + \alpha_th_t$, and
+$e^{-y_iF_t(x_i)} = e^{-y_iF_{t-1}(x_i)}\,e^{-\alpha_ty_ih_t(x_i)}$: the weights of the next
+round are the old ones multiplied by $e^{-\alpha_ty_ih_t(x_i)}$, then normalized. At the
+start $F_0 = 0$ and all the weights are $\frac1n$.
+\end{proof}
+
+\paragraph{What $F_T$ estimates.} Let $\eta(x) = P(Y = 1\mid X = x)$. By
+\cref{surrogate-losses:prop:minimizers}, the
+population minimizer of the exponential loss is $F^*(x) = \frac12\log\frac{\eta(x)}{1 -
+\eta(x)}$ (where $0<\eta(x)<1$). So $F_T$ is an estimate of half
+the log-odds, and $\sigma(2F_T(x))$ an estimate of $\eta(x)$, with $\sigma$ the sigmoid.
+This estimate is poor after many rounds: when the
+exponential loss on the training set tends to $0$, $\sigma(2F_T)$ tends to $0$ or $1$ at
+every training point, even where the two
+classes overlap.
+
+\paragraph{The training error.} How fast does it decrease? Only the errors $\varepsilon_t$ matter.
+
+\begin{theorem}[Training error of AdaBoost]\label{ensemble-methods:thm:training}
+Assume $0<\varepsilon_t<1$ for all $t$, so that every $\alpha_t$ is defined.
+With $\varepsilon_t = \frac12 - \gamma_t$,
+\[
+  \frac1n\sum_{i=1}^n\bbone[y_iF_T(x_i)\leq0]\ \leq\ \prod_{t=1}^T2\sqrt{\varepsilon_t(1 -
+  \varepsilon_t)}
+  = \prod_{t=1}^T\sqrt{1 - 4\gamma_t^2}\ \leq\ \exp\Bigl(-2\sum_{t=1}^T\gamma_t^2\Bigr).
+\]
+\end{theorem}
+
+\begin{proof}
+\emph{Path.} The training error is at most the average exponential loss, and this loss is
+exactly the product of the normalizing constants.
+
+\emph{Step 1.} Since $\bbone[u\leq0]\leq e^{-u}$ for every real $u$, the training error is
+at most $\frac1n\sum_ie^{-y_iF_T(x_i)}$.
+
+\emph{Step 2.} Let $w_i^{(t)}$ be the weights before round $t$, and $Z_t =
+\sum_iw_i^{(t)}e^{-\alpha_ty_ih_t(x_i)}$ the
+normalizing constant of step 3 of the algorithm, so that $w_i^{(t+1)} =
+w_i^{(t)}e^{-\alpha_ty_ih_t(x_i)}/Z_t$. Starting from $w_i^{(1)} = \frac1n$ and multiplying
+these equalities for $t = 1,\dots,T$,
+\[
+  w_i^{(T+1)} = \frac1n\cdot\frac{e^{-y_i\sum_t\alpha_th_t(x_i)}}{\prod_tZ_t} =
+  \frac1n\cdot\frac{e^{-y_iF_T(x_i)}}{\prod_tZ_t} .
+\]
+The weights on the left sum to $1$; hence $\frac1n\sum_ie^{-y_iF_T(x_i)} = \prod_tZ_t$.
+
+\emph{Step 3.} As in the proof of \cref{ensemble-methods:prop:stagewise}, $Z_t =
+e^{-\alpha_t}(1 - \varepsilon_t) + e^{\alpha_t}\varepsilon_t$. With $e^{\alpha_t} = \sqrt{(1
+- \varepsilon_t)/\varepsilon_t}$ both terms are equal to $\sqrt{\varepsilon_t(1 -
+\varepsilon_t)}$, so
+$Z_t = 2\sqrt{\varepsilon_t(1 - \varepsilon_t)}$.
+
+\emph{Step 4.} $\varepsilon_t(1 - \varepsilon_t) = (\frac12 - \gamma_t)(\frac12 + \gamma_t)
+= \frac14 - \gamma_t^2$ gives the
+equality of the statement, and $1 - u\leq e^{-u}$ with $u = 4\gamma_t^2$ gives
+$\sqrt{1 - 4\gamma_t^2}\leq e^{-2\gamma_t^2}$, the last inequality.
+\end{proof}
+
+The number $\gamma_t$ is the \emph{edge} of $h_t$ over chance. If every edge is at least
+$\gamma>0$, the training error is at most $e^{-2\gamma^2T}$. The training error is
+a multiple of $\frac1n$, so it is zero as soon as $e^{-2\gamma^2T}<\frac1n$, that is $T>\log
+n/(2\gamma^2)$. For $n = 1000$ points and learners with $40\%$ of errors ($\gamma = 0.1$),
+$T = 346$ rounds are enough: this is the sense in which weak learners can be made strong, on
+the training set.
+
+In \cref{ensemble-methods:ex:adaboost}, $Z_1 = 2\sqrt{0.3\cdot0.7}\approx0.917$,
+$Z_2\approx0.821$, $Z_3\approx0.771$: the bounds $\prod_{t\leq T}Z_t$ for $T = 1, 2, 3$ are
+$0.917$, $0.752$, $0.580$, and the training errors of $\sign F_T$ are $0.3$, $0.3$, $0$.
+
+\paragraph{After the training error is zero.} The algorithm need not stop there, because the
+exponential loss continues to decrease. What changes then is the size of the margins
+$y_iF_T(x_i)$.
+
+\begin{proposition}[All the margins grow in the end]\label{ensemble-methods:prop:margins}
+For every $T$ and every training point, $y_iF_T(x_i)\geq-\log\Bigl(n\prod_{t=1}^TZ_t\Bigr)$.
+If $\prod_{t=1}^TZ_t\to0$ when $T\to\infty$, all the margins tend to infinity.
+\end{proposition}
+
+\begin{proof}
+By step 2 of the previous proof $\sum_je^{-y_jF_T(x_j)} = n\prod_tZ_t$. Each term of this
+sum of positive numbers is at most the sum: $e^{-y_iF_T(x_i)}\leq n\prod_tZ_t$. Taking
+logarithms gives the bound, which tends to infinity when the product tends to $0$.
+\end{proof}
+
+From one round to the next, a margin can decrease. In the example the smallest margin is
+$0.321$ after $3$ rounds, $0.267$ after $4$, $0.511$ after $5$ and $2.48$ after $12$; the
+bound of the proposition is then $-\log(10\cdot0.0669)\approx0.40$.
 
 \paragraph{Strengths and weaknesses.} AdaBoost with stumps or small trees is simple and
 often accurate, and its test error has often been seen to decrease after the training error
 has reached zero. Schapire, Freund, Bartlett and Lee
 (\emph{Boosting the margin: a new explanation for the effectiveness of voting
-methods}, Annals of Statistics 26, 1998) relate this to the growth of the normalized margins $y_iF_T(x_i)/\sum_t\abs{\alpha_t}$. It is not a
+methods}, Annals of Statistics 26, 1998) relate this to the normalized margins
+$y_iF_T(x_i)/\sum_t\abs{\alpha_t}$, which lie between $-1$ and $1$ and can continue to grow.
+(The margins themselves grow also because more terms are added.) It is not a
 rule: AdaBoost can overfit, in particular on noisy data.
-The exponential loss is its weak point: a
-point with margin $m = y_iF(x_i)$ costs $e^{-m}$, so mislabelled points, whose margins are very negative, receive very large
-weights and can dominate the later rounds. Losses that grow only linearly when $m\to-\infty$, such as
-the logistic loss, are more robust; gradient boosting works with them
+
+The exponential loss is its weak point. A
+point with the margin $-3$ has the loss $e^3\approx20$, and one with the margin $-6$ the
+loss $e^6\approx403$. So mislabelled points, whose margins are very negative, receive very
+large
+weights and can dominate the later rounds. Losses that grow only linearly when the margin
+tends to $-\infty$ are more robust: the logistic loss $\log(1 + e^{-m})$ is $3.05$ and
+$6.00$ for these two margins. Gradient boosting works with them
 (\cref{ch:gradient-boosting}).
 
 \begin{chaptersummary}
 \begin{itemize}[nosep]
   \item Averaging $B$ models with variance $\sigma^2$ and correlation $\rho$ gives variance
-        $\rho\sigma^2 + (1 - \rho)\sigma^2/B$: averaging reduces variance, not bias, down to the floor $\rho\sigma^2$.
+        $\rho\sigma^2 + (1 - \rho)\sigma^2/B$: averaging reduces variance, not bias, down to
+        the floor $\rho\sigma^2$. The error of a vote converges when $B$ grows, not always
+        from above.
   \item Bagging fits models to bootstrap samples, each containing about $63.2\%$ of the points;
         the rest give the out-of-bag error.
   \item Random forests also restrict each split to $m$ random features, lowering the
-        correlation between trees. In regression, more trees never increase the expected squared error.
+        correlation between trees. In regression, more trees never increase the expected
+        squared error.
   \item AdaBoost is forward stagewise minimization of $e^{-yF}$: weights are the current losses,
-        each learner minimizes the weighted error, $\alpha_t = \frac12\log\frac{1 - \varepsilon_t}{\varepsilon_t}$. The population minimizer of this loss is half the
+        each learner minimizes the weighted error $\varepsilon_t$, $\alpha_t =
+        \frac12\log\frac{1 - \varepsilon_t}{\varepsilon_t}$. The population minimizer of
+        this loss is half the
         log-odds.
-  \item The training error is at most $\prod_t2\sqrt{\varepsilon_t(1 - \varepsilon_t)}\leq e^{-2\sum\gamma_t^2}$; label noise is its weakness.
+  \item The training error is at most $\prod_t2\sqrt{\varepsilon_t(1 - \varepsilon_t)}\leq
+  e^{-2\sum_t\gamma_t^2}$, with $\gamma_t = \frac12 - \varepsilon_t$; label noise is the
+  weakness of AdaBoost.
 \end{itemize}
 \end{chaptersummary}
 
@@ -263,26 +542,36 @@ the logistic loss, are more robust; gradient boosting works with them
 \addcontentsline{toc}{section}{Exercises}
 
 \begin{exercise}\label{ensemble-methods:exr:1}
-A random forest's trees have variance $\sigma^2 = 1$ at some $x$ and pairwise correlation $\rho = 0.3$.
-How many trees are needed for the variance of the forest to be within $10\%$ of its limit?
+The trees of a random forest have the variance $\sigma^2 = 1$ at some $x$ and the pairwise
+correlation $\rho = 0.3$.
+How many trees are needed for the variance of the forest to be at most $10\%$ above its
+limit for $B\to\infty$?
+\hint{write the excess over the limit as a function of $B$.}
 \solutionlink{ensemble-methods:exr:1}
 \end{exercise}
 
 \begin{exercise}\label{ensemble-methods:exr:2}
 Show that after the update of step 3 and normalization, the points misclassified by $h_t$
-carry total weight exactly $\frac12$.
+carry the total weight $\frac12$ exactly.
+\hint{compute the total weights of the misclassified and of the other points before the
+normalization.}
 \solutionlink{ensemble-methods:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{ensemble-methods:exr:3}
-What does AdaBoost do if a weak learner has $\varepsilon_t = 0$? If $\varepsilon_t>\frac12$? Show that in the second
-case using $-h_t$ instead gives the same $F_t$.
+What does AdaBoost do if a weak learner has $\varepsilon_t = 0$? If $\varepsilon_t>\frac12$?
+Show that in the second
+case using $-h_t$ instead gives the same $F_t$ and the same weights.
+\hint{what are the error and the coefficient of $-h_t$?}
 \solutionlink{ensemble-methods:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{ensemble-methods:exr:4}
-Check the weights after round 1 of \cref{ensemble-methods:ex:adaboost}, and the value
-$\varepsilon_2 = 0.214$ for the stump chosen in round 2.
+Check the weights after rounds 1 and 2 of \cref{ensemble-methods:ex:adaboost} with the
+formula of step 3, and the
+errors $\varepsilon_2$ and $\varepsilon_3$ of the stumps chosen in rounds 2 and 3.
+\hint{$Z_t = 2\sqrt{\varepsilon_t(1 - \varepsilon_t)}$, and $e^{\alpha_t}/Z_t =
+\frac1{2\varepsilon_t}$.}
 \solutionlink{ensemble-methods:exr:4}
 \end{exercise}
 \end{notechapter}
