@@ -18,7 +18,7 @@ when that approximation is exact. You will learn
         in PyTorch without the usual mistakes.
 \end{itemize}
 \prerequisites{\cref{ch:feedforward-networks}; ridge regression and bias--variance
-(\cref{ch:erm}); Bayesian inference and the ELBO for the last section
+(\cref{ch:erm}); Bayesian inference and the ELBO for one paragraph of \cref{dropout:sec:inference}
 (\cref{ch:bayesian-reasoning,ch:em-algorithm}).}
 \end{chapterintro}
 
@@ -37,6 +37,9 @@ independent coordinates $m_j\sim\mathrm{Bernoulli}(q)$, independently for each e
 At test time standard dropout outputs $qa$ and inverted dropout outputs $a$.
 \end{definition}
 
+For instance, with $q = \frac12$, $a = (1, 2, -1, 0.5)$ and the mask $m = (1, 0, 1, 1)$: standard dropout outputs $(1, 0, -1, 0.5)$, inverted dropout $(2, 0, -2, 1)$. The second unit is \emph{dropped}: for this example and this step, the network works as if the unit
+did not exist (\cref{dropout:fig:masks}). The backward pass uses the same mask: dropout multiplies the coordinate $j$ by the number $m_j$ (or $m_j/q$), so it multiplies the gradient of this coordinate by the same number, and a dropped unit receives no gradient.
+
 \begin{center}
 \begin{tabular}{lcc}
 \toprule
@@ -48,20 +51,66 @@ inverted dropout & $m\odot a/q$ & $a$ \\
 \end{tabular}
 \end{center}
 
+\begin{figure}[ht]
+\noindent
+\begin{tikzpicture}[x=2.2cm, y=0.85cm, >=Stealth,
+  unit/.style={circle, draw=bookaccent, thick, minimum size=6mm, inner sep=0pt, fill=bookaccent!12, font=\scriptsize}]
+  \foreach \i/\y in {1/1,2/0,3/-1} \node[unit] (x\i) at (0,\y) {$x_{\i}$};
+  \foreach \i/\y in {1/1.5,2/0.5,3/-0.5,4/-1.5} \node[unit] (h\i) at (1,\y) {$a_{\i}$};
+  \node[unit] (o) at (2,0) {$\hat y$};
+  \foreach \i in {1,2,3} \foreach \j in {1,2,3,4} \draw[->, gray] (x\i) -- (h\j);
+  \foreach \j in {1,2,3,4} \draw[->, gray] (h\j) -- (o);
+  \node[font=\small] at (1,2.4) {whole network};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[x=2.2cm, y=0.85cm, >=Stealth,
+  unit/.style={circle, draw=bookaccent, thick, minimum size=6mm, inner sep=0pt, fill=bookaccent!12, font=\scriptsize},
+  off/.style={circle, draw=gray, dashed, minimum size=6mm, inner sep=0pt, font=\scriptsize, text=gray}]
+  \foreach \i/\y in {1/1,2/0,3/-1} \node[unit] (x\i) at (0,\y) {$x_{\i}$};
+  \foreach \i/\y in {1/1.5,3/-0.5,4/-1.5} \node[unit] (h\i) at (1,\y) {$a_{\i}$};
+  \node[off] (h2) at (1,0.5) {$a_2$};
+  \node[unit] (o) at (2,0) {$\hat y$};
+  \foreach \i in {1,2,3} \foreach \j in {1,3,4} \draw[->, gray] (x\i) -- (h\j);
+  \foreach \j in {1,3,4} \draw[->, gray] (h\j) -- (o);
+  \node[font=\small] at (1,2.4) {mask $m = (1,0,1,1)$};
+\end{tikzpicture}
+\caption{Dropout on a hidden layer of four units. Left: the whole network, used at test time. Right: the sub-network selected by the mask $m = (1, 0, 1, 1)$; the
+unit $a_2$ (dashed) and its arrows are absent for this training example.}
+\label{dropout:fig:masks}
+\end{figure}
+
+What does dropout do to the mean and to the variance of an activation? Here $a$ is given and only the mask is random.
+
 \begin{proposition}[Moments]\label{dropout:prop:moments}
 For fixed $a$, inverted dropout gives $\E[\tilde a_j] = a_j$ and $\Var(\tilde a_j) = \frac pqa_j^2$; standard dropout gives
 $\E[\tilde a_j] = qa_j$ and $\Var(\tilde a_j) = pq\,a_j^2$.
 \end{proposition}
 
 \begin{proof}
-$\E[m_j] = q$ and $\Var(m_j) = q(1 - q) = pq$; for inverted dropout divide the mean by $q$ and the variance by $q^2$.
+The variable $m_j$ is $1$ with probability $q$ and $0$ with probability $p$, so $\E[m_j] = q$, $\E[m_j^2] = q$ and $\Var(m_j) = q - q^2 = q(1 - q) = pq$. For standard dropout $\tilde a_j = a_jm_j$ with a fixed number $a_j$: the mean is $a_jq$ and the variance $a_j^2pq$. For inverted dropout $\tilde a_j = \frac{a_j}qm_j$: the
+mean is $\frac{a_j}qq = a_j$ and the variance $\frac{a_j^2}{q^2}pq = \frac pqa_j^2$.
 \end{proof}
 
 Both versions make the test-time output equal to the training-time \emph{mean} of each unit.
-They define the same model up to a rescaling of the next layer's weights by $q$; inverted
-dropout, which leaves the test-time network untouched, is what libraries implement. For
-$p = 0.5$ the training-time output of a unit is $0$ or $2a_j$, and its standard deviation $\abs{a_j}$ is as large as its
+They define the same model up to a rescaling of the next layer's weights by $q$ (\cref{dropout:exr:5}); inverted
+dropout, which leaves the test-time network untouched, is what libraries implement. The size of the noise is given by the factor $p/q$ (\cref{dropout:fig:factor}). For
+$p = 0.5$ the training-time output of a unit is $0$ or $2a_j$, and its standard deviation $\abs{a_j}$ is as large as the absolute value of its
 mean: dropout is a strong multiplicative noise.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=9cm, height=4.6cm, xmin=0, xmax=0.9, ymin=0, ymax=4.2, xlabel={drop probability $p$}, ylabel={$p/q$}, font=\small]
+  \addplot[gray, dotted, thick] coordinates {(0,1) (0.5,1) (0.5,0)};
+  \addplot[very thick, bookaccent, domain=0:0.8, samples=81] {x/(1-x)};
+  \addplot[only marks, mark=*, bookpitfall] coordinates {(0.1,0.1111) (0.2,0.25) (0.5,1)};
+  \node[font=\scriptsize, anchor=south east] at (axis cs:0.5,1.05) {$p = 0.5$: $1$};
+  \node[font=\scriptsize, anchor=north west, inner sep=1pt] at (axis cs:0.225,0.42) {$p = 0.2$: $0.25$};
+\end{axis}
+\end{tikzpicture}
+\caption{The factor $p/q = p/(1 - p)$, the variance of inverted dropout for a unit of activation $1$. Red dots: $p = 0.1$ (value $0.11$), $0.2$ and
+$0.5$. The factor tends to infinity as $p\to1$.}
+\label{dropout:fig:factor}
+\end{figure}
 
 \section{Why it regularizes}\label{dropout:sec:why}
 
@@ -81,44 +130,60 @@ Dropout trains an exponentially large ensemble with parameter sharing (most of i
 test time one would like to average their predictions (\cref{ch:ensemble-methods}).
 
 \paragraph{An exact case: linear regression.} The regularizing effect can be computed when
-the model is linear.
+the model is linear: the noise that dropout adds to the prediction costs more when the weights are large, so training prefers small weights. In the next statement $x\in\R^d$, $w\in\R^d$ and the target $y\in\R$ are fixed, and $\E_m$ is the expectation over the mask.
 
 \begin{proposition}[Dropout on the inputs of a linear model]\label{dropout:prop:ridge}
-Let $\hat y = \sum_jw_j\tilde x_j$ with inverted dropout on the inputs, $\tilde x_j = m_jx_j/q$. Then
+Let $\hat y = \sum_{j=1}^dw_j\tilde x_j$ with inverted dropout on the inputs, $\tilde x_j = m_jx_j/q$. Then
 \[
   \E_m\bigl[(y - \hat y)^2\bigr] = (y - w^\top x)^2 + \frac pq\sum_jw_j^2x_j^2 .
 \]
-Over a dataset with design matrix $X$, the expected dropout loss is
+For a dataset with the targets $y = (y_1,\dots,y_n)$ and the design matrix $X\in\R^{n\times d}$, whose rows are the $x_i^\top$, the expected dropout loss is
 $\norm{y - Xw}^2 + \frac pq\,w^\top\diag(X^\top X)\,w$, where $\diag(X^\top X)$ is the diagonal matrix with the diagonal of $X^\top X$: ridge regression with a penalty coefficient for each $w_j$ proportional to
 $\sum_ix_{ij}^2$.
 \end{proposition}
 
 \begin{proof}
-$\E[\hat y] = w^\top x$, and $\E[(y - \hat y)^2] = (y - \E\hat y)^2 + \Var(\hat y)$. The terms $w_j\tilde x_j$ are independent with variances
-$w_j^2x_j^2\,p/q$ by \cref{dropout:prop:moments}. Summing over examples gives the matrix form.
+\emph{One example.} By \cref{dropout:prop:moments}, $\E[\tilde x_j] = x_j$ and $\Var(\tilde x_j) = \frac pqx_j^2$. Hence $\E[\hat y] = \sum_jw_jx_j = w^\top x$, and since the $m_j$ are independent, $\Var(\hat y) = \sum_jw_j^2\Var(\tilde x_j) = \frac pq\sum_jw_j^2x_j^2$. The mean of the square of the variable $y - \hat y$ is the square of its mean plus its variance:
+\[
+  \E_m\bigl[(y - \hat y)^2\bigr] = (y - \E[\hat y])^2 + \Var(\hat y) = (y - w^\top x)^2 + \frac pq\sum_jw_j^2x_j^2 .
+\]
+
+\emph{The dataset.} Summing over the examples, the first terms give $\norm{y - Xw}^2$, and the second ones $\frac pq\sum_jw_j^2\sum_ix_{ij}^2$. The number $\sum_ix_{ij}^2$ is the $j$-th diagonal entry of $X^\top X$; therefore the second sum is $\frac pq\,w^\top\diag(X^\top X)\,w$.
 \end{proof}
+
+\Needspace{7\baselineskip}
+\begin{example}[Four masks]\label{dropout:ex:ridge}
+Let $x = (2, 1)$, $w = (1, 3)$, $y = 4$ and $p = \frac12$. Then $\hat y = 1\cdot4m_1 + 3\cdot2m_2$. The four masks $(1,1)$, $(1,0)$, $(0,1)$, $(0,0)$, each of probability $\frac14$, give $\hat y = 10, 4, 6, 0$ and the squared errors $36, 0, 4, 16$, whose mean is $14$. The proposition gives the
+same number: $(4 - 5)^2 + 1\cdot(1\cdot4 + 9\cdot1) = 1 + 13 = 14$.
+\end{example}
 
 This is Section 9.1 of Srivastava et al.\ (2014); Wager, Wang and Liang (\emph{Dropout Training
 as Adaptive Regularization}, NeurIPS, 2013) extend it, to second order, to generalized
 linear models, where the penalty also depends on the predicted variances. The penalty grows
 with $p/q$: from $0$ for $p = 0$ to $1$ for $p = \frac12$ and $\infty$ as $p\to1$. Unlike plain ridge, it is scaled per feature
-by the feature's magnitude, which makes it invariant to rescaling the inputs.
+by the feature's magnitude, which makes it invariant to rescaling the inputs: measuring a feature in other units changes neither the predictions nor the penalty, if its weight is changed accordingly (\cref{dropout:exr:2}).
 
 \section{Inference}\label{dropout:sec:inference}
 
-The ideal prediction averages over masks, $\E_m[f(x; m)]$, a sum with $2^n$ terms for one dropout layer of $n$ units.
-The \emph{weight-scaling rule} replaces each mask by its expectation, that is, uses the
+Let $f(x; m)$ be the output of the network for the input $x$ and the mask $m$. Which output should be used at test time?
+The ideal prediction averages over masks, $\E_m[f(x; m)]$, a sum with $2^n$ terms for one dropout layer of $n$ units: too many. The \emph{weight-scaling rule} replaces each mask by its expectation, that is, uses the
 deterministic network (inverted dropout) or the network with activations multiplied by $q$
-(standard dropout). With several dropout layers, every mask is replaced.
+(standard dropout). With several dropout layers, every mask is replaced. So the rule computes $f(x; \E[m])$ instead of $\E_m[f(x; m)]$. Are the two equal?
 
-\paragraph{Exact for linear maps.} If the output is an affine function of the dropped activations,
-expectation and network commute and the rule is exact. This covers dropout on the last hidden layer only, when the output is
-the pre-activation of the last layer: a regression output, or the logits of a classifier. It does not cover the probabilities $\softmax(\text{logits})$.
+\paragraph{Exact for affine maps.} Suppose that the output is an affine function of the dropped activations $\tilde a$, $f = W\tilde a + b$. By linearity of the expectation,
+\[
+  \E_m[W\tilde a + b] = W\,\E_m[\tilde a] + b,
+\]
+which is the output of the rule: $Wa + b$ for inverted dropout, $W(qa) + b$ for standard dropout. This covers a network with dropout on the last hidden layer only, when we look at
+the pre-activation of the last layer: a regression output, or the logits of a classifier.
 
-\paragraph{Exact as a geometric mean for a softmax output.}
+It does not cover the probabilities $\softmax(\text{logits})$: the average of the softmax over the masks is not the softmax of the average logits. In \cref{dropout:exr:3}, for two classes, the average probability of the first class is $0.595$, whereas the average logits $(1, 0.5)$ give the probability $0.622$.
 
-\begin{proposition}\label{dropout:prop:geometric}
-Let $P_m(y\mid x) = \softmax\bigl(W(m\odot x)\bigr)_y$ with standard dropout on $x$, and let $\Prob(m)$ be the probability of the mask $m$. The weighted geometric mean of
+\paragraph{Exact as a geometric mean for a softmax output.} For the probabilities the rule is still exact in another sense. The \emph{geometric mean} of positive numbers $t_m$ with the weights $\Prob(m)$, $\sum_m\Prob(m) = 1$, is the product $\prod_mt_m^{\Prob(m)}$, whose logarithm is the
+weighted arithmetic mean of the $\log t_m$.
+
+\begin{proposition}[Geometric mean of the sub-networks]\label{dropout:prop:geometric}
+Let $P_m(y\mid x) = \softmax\bigl(W(m\odot x)\bigr)_y$ be the probability of the class $y$ with standard dropout on $x$, and let $\Prob(m)$ be the probability of the mask $m$. The weighted geometric mean of
 these distributions over masks, renormalized,
 \[
   \tilde P(y\mid x)\ \propto\ \prod_mP_m(y\mid x)^{\Prob(m)},
@@ -127,9 +192,16 @@ equals $\softmax\bigl(W(qx)\bigr)_y$, the prediction of the weight-scaled networ
 \end{proposition}
 
 \begin{proof}
-Let $w_y^\top$ be the row $y$ of $W$. Then $\log P_m(y\mid x) = w_y^\top(m\odot x) - \log Z_m$, where $Z_m = \sum_{y'}\exp\bigl(w_{y'}^\top(m\odot x)\bigr)$ does not depend on $y$. Taking the expectation over $m$,
-$\sum_m\Prob(m)\log P_m(y\mid x) = w_y^\top(qx) - c$ with $c$ independent of $y$. Exponentiating and normalizing
-over $y$ gives $\softmax(W(qx))$.
+The idea is that the logarithm of a softmax is linear in the logits, up to a term that is the same for all classes. Let $w_y^\top$ be the row $y$ of $W$. By definition of the softmax,
+\[
+  \log P_m(y\mid x) = w_y^\top(m\odot x) - \log Z_m,\qquad Z_m = \sum_{y'}\exp\bigl(w_{y'}^\top(m\odot x)\bigr),
+\]
+where $Z_m$ does not depend on the class $y$. The logarithm of the product is the expectation of these logarithms over $m$. Since $\E[m\odot x] = qx$,
+\[
+  \sum_m\Prob(m)\log P_m(y\mid x) = w_y^\top(qx) - c,\qquad c = \sum_m\Prob(m)\log Z_m .
+\]
+So the product is $e^{-c}\exp\bigl(w_y^\top(qx)\bigr)$. Dividing by its sum over the classes removes the factor $e^{-c}$, which is the same for all classes, and leaves
+$\exp\bigl(w_y^\top(qx)\bigr)/\sum_{y'}\exp\bigl(w_{y'}^\top(qx)\bigr) = \softmax\bigl(W(qx)\bigr)_y$.
 \end{proof}
 
 Hinton et al.\ (2012, cited in \cref{dropout:sec:why}) note this for one hidden
@@ -138,24 +210,34 @@ arithmetic, mean of the ensemble; and with hidden nonlinearities between dropout
 output, the equality fails in general.
 
 \begin{example}[The rule can fail]\label{dropout:ex:counter}
-A ReLU unit receives two inputs $x = (1,1)$ with weights $w = (1,-1)$, with inverted dropout, $p = \frac12$:
-$h = \mathrm{ReLU}(2m_1 - 2m_2)$. The four masks, each of probability $\frac14$, give $h = 0, 2, 0, 0$ for
-$(m_1,m_2) = (1,1), (1,0), (0,1), (0,0)$, so $\E[h] = 0.5$. The deterministic network gives $\mathrm{ReLU}(1 - 1) = 0$. In
+A ReLU unit receives two inputs $x = (1,1)$ with weights $w = (1,-1)$, with inverted dropout, $p = \frac12$. Its pre-activation is $Z = 2m_1 - 2m_2$ and its output $h = \mathrm{ReLU}(Z)$. The four masks have the probability $\frac14$ each:
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+mask $(m_1, m_2)$ & $(1,1)$ & $(1,0)$ & $(0,1)$ & $(0,0)$ \\
+\midrule
+$Z$ & $0$ & $2$ & $-2$ & $0$ \\
+$h$ & $0$ & $2$ & $0$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+So $\E[h] = \frac24 = 0.5$. The deterministic network gives $\mathrm{ReLU}(1 - 1) = 0 = \mathrm{ReLU}(\E[Z])$. In
 general $\E[\phi(Z)]\neq\phi(\E[Z])$ for a nonlinear $\phi$, and the rule only approximates the average over masks; it is used because it costs one pass and has worked well in experiments.
 \end{example}
 
-\paragraph{Monte Carlo dropout.} Keeping dropout active at test time and averaging $K$
-stochastic forward passes,
+\paragraph{Monte Carlo dropout.} The average over the masks can also be estimated by sampling. Keep dropout active at test time, draw $K$ independent masks $m^{(1)},\dots,m^{(K)}$, and average the $K$
+outputs:
 \[
-  \hat f(x) = \frac1K\sum_{k=1}^Kf(x; m^{(k)}),
+  \hat f(x) = \frac1K\sum_{k=1}^Kf(x; m^{(k)}) .
 \]
-estimates $\E_m[f(x; m)]$ without bias, with a standard error decreasing like $1/\sqrt K$. The spread of the
-$K$ outputs measures how much the prediction depends on the mask. Gal and Ghahramani
+This estimates $\E_m[f(x; m)]$ without bias. If $\sigma$ is the standard deviation of one output over the masks, the standard error of the average is $\sigma/\sqrt K$. In \cref{dropout:ex:counter}, $\sigma = \sqrt{0.75}\approx0.87$ (\cref{dropout:exr:4}), and $K = 100$ passes estimate $\E[h] = 0.5$ with a standard error of $0.087$. The spread of the
+$K$ outputs measures how much the prediction depends on the mask.
+
+\paragraph{The Bayesian reading.} Gal and Ghahramani
 (\emph{Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep
 Learning}, ICML, 2016) showed that training with dropout before every weight layer and weight decay can be read as
 approximate variational inference (maximization of an ELBO, \cref{ch:em-algorithm}) in a
-Bayesian neural network, that is, a network whose weights are random variables with a prior,
-with an approximate posterior over weights given by the random masks. Under this reading, Monte
+Bayesian neural network, that is, a network whose weights are random variables with a prior. In this reading the approximate posterior distribution of the weights is that of the learned weights multiplied by the random masks: dropping an input of a layer sets a column of the weight matrix of this layer to $0$. Monte
 Carlo dropout approximates the posterior predictive distribution, and its spread is an
 estimate of model uncertainty (the variance of the observation noise comes in addition). The variational family is very restricted, so this
 uncertainty is a rough approximation of the Bayesian one, not a sample from the true
@@ -166,7 +248,7 @@ posterior.
 \paragraph{Values.} $p = 0.5$ for large fully connected hidden layers and $p\approx0.2$ for inputs were the
 original recommendations (Srivastava et al.\ 2014); transformers use $p = 0.1$ (Vaswani et al.,
 \emph{Attention Is All You Need}, NeurIPS, 2017). Dropout is usually not applied to the
-output layer. Its gradients are noisier, and networks with dropout usually need
+output layer. The gradients computed with random masks are noisier, and networks with dropout usually need
 more epochs.
 
 \paragraph{Variants.} In convolutional layers, neighbouring activations are strongly
@@ -210,17 +292,18 @@ def mc_dropout(model, x, K=50):                 # Monte Carlo dropout
 Calling \texttt{model.train()} to keep dropout active at test time also puts batch
 normalization layers in training mode: they then normalize with the statistics of the test
 batch and update their running averages with test data. Activate the dropout modules only,
-as in \texttt{mc\_dropout} above (which finds \texttt{nn.Dropout} only: \texttt{nn.Dropout2d} is another class, to add to the test).
+as in \texttt{mc\_dropout} above (which does not find the class \texttt{nn.Dropout2d}).
 \end{pitfall}
 
+\Needspace{17\baselineskip}
 \begin{chaptersummary}
 \begin{itemize}[nosep]
   \item Dropout multiplies activations by independent $\mathrm{Bernoulli}(q)$ masks, $q = 1 - p$. Inverted dropout divides by
         $q$ during training, so that the test-time network is unchanged; the noise has variance $\frac pqa^2$.
   \item It samples from $2^n$ weight-sharing sub-networks and discourages co-adaptation. For linear
         regression it is, in expectation, a ridge penalty $\frac pq\sum_jw_j^2\sum_ix_{ij}^2$.
-  \item The weight-scaling rule is exact for affine maps, and for a softmax output in the sense
-        of the normalized geometric mean; with hidden nonlinearities it is in general an approximation.
+  \item The weight-scaling rule is exact for affine maps (the logits, when only the last hidden layer has dropout), and for a softmax output in the sense
+        of the normalized geometric mean, not of the average probability; with hidden nonlinearities it is in general an approximation.
   \item Monte Carlo dropout averages stochastic passes; it estimates the mean over masks and,
         under the variational interpretation, a crude model uncertainty. Enable only the dropout
         modules when doing it.
@@ -239,7 +322,7 @@ which $p$ does the standard deviation equal the mean?
 \begin{exercise}\label{dropout:exr:2}
 Two features $x_1, x_2$ with $\sum_ix_{i1}^2 = 100$ and $\sum_ix_{i2}^2 = 1$. With $p = 0.5$ on the inputs, write the expected
 dropout objective of \cref{dropout:prop:ridge}. If the second feature is multiplied by $10$ and $w_2$ divided
-by $10$, does the penalty change? Compare with ordinary ridge.
+by $10$, does the penalty change? Compare with ordinary ridge. (Here $x_1$, $x_2$ are the two coordinates of an input, and $x_{i1}$, $x_{i2}$ their values for the example $i$.)
 \solutionlink{dropout:exr:2}
 \end{exercise}
 
@@ -247,12 +330,14 @@ by $10$, does the penalty change? Compare with ordinary ridge.
 In \cref{dropout:prop:geometric}, take two classes, $x = (2,1)$, $W = \begin{bmatrix}1&0\\0&1\end{bmatrix}$, $q = \frac12$. Compute the four
 distributions $P_m$, their arithmetic mean, their normalized geometric mean, and
 $\softmax(W(qx))$.
+\hint{with $W = I$ the logits are the two coordinates of $m\odot x$.}
 \solutionlink{dropout:exr:3}
 \end{exercise}
 
 \begin{exercise}\label{dropout:exr:4}
 In \cref{dropout:ex:counter}, compute the variance of $h$ over the masks, and the number $K$ of Monte
 Carlo passes needed for a standard error below $0.05$.
+\hint{the average of $K$ independent copies of $h$ has the variance $\Var(h)/K$.}
 \solutionlink{dropout:exr:4}
 \end{exercise}
 
@@ -260,6 +345,7 @@ Carlo passes needed for a standard error below $0.05$.
 Show that standard dropout followed at test time by multiplication by $q$ and inverted
 dropout define the same family of predictors, by relating the weights of the next layer
 in the two versions.
+\hint{let the next layer compute $W\tilde a + b$, and compare $W(m\odot a)$ with $W'(m\odot a)/q$.}
 \solutionlink{dropout:exr:5}
 \end{exercise}
 \end{notechapter}
