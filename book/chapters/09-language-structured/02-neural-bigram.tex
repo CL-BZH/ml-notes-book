@@ -7,8 +7,8 @@ The softmax regression of \cref{ch:bigram-models} has one free row of logits per
 cannot transfer anything it learns about the word ``cat'' to the word ``dog''. Inserting a
 hidden layer of $D\ll V$ units between the one-hot input and the softmax changes this. The first
 layer becomes a table of $D$-dimensional vectors, one per word, the \emph{embeddings}; the second
-layer must predict the next word from these vectors only, so words that are followed by
-similar words are pushed towards similar vectors. This chapter derives the gradients of
+layer must predict the next word from these vectors only, which pushes words that are followed by
+similar words towards similar vectors. This chapter derives the gradients of
 the model, works a numerical example in full, and makes precise what the
 bottleneck
 constrains. You will learn
@@ -30,8 +30,7 @@ and $b_2\in\R^V$,
   a = W_1^\top x + b_1,\qquad h = \tanh(a),\qquad z = W_2^\top h + b_2,\qquad p = \softmax(z),
 \]
 and the loss of the bigram $(i, j)$ is $\ell = -\log p_j$. As in \cref{ch:bigram-models} the weights multiply their
-input transposed, $W^\top x$ (the row-vector convention \texttt{x @ W} of
-the code below).
+input transposed, $W^\top x$ (the convention of the code \texttt{x @ W}, where \texttt{x} is a row).
 
 \begin{figure}[ht]
 \centering
@@ -59,8 +58,8 @@ the \emph{embedding} of the word, and the one-hot product only retrieves it. Thi
 \texttt{nn.Embedding(V, D)} in PyTorch, which stores the $V\times D$ matrix and indexes it, so that
 the $V\times D$ product with a one-hot vector is never computed. As before, $b_1$ is redundant with a one-hot
 input ($W_1 + \mathbf 1b_1^\top$ absorbs it). The second-layer bias $b_2$ is not: it adds the same vector to the
-logits of every context, which the rows of $W_2^\top h$ can do only if some combination of hidden units is
-constant across words.
+logits of every context. Without $b_2$ the network can do this only by spending a hidden unit (or a combination of
+hidden units) whose value is the same for all the words.
 
 \paragraph{Parameters.} The model has $VD + D + DV + V$ parameters, against $V^2$ for the table of
 \cref{ch:bigram-models}. For $V = 10^4$ and $D = 100$: about $2\times10^6$ instead of $10^8$.
@@ -83,7 +82,7 @@ contexts.
 
 \begin{pitfall}[Shapes and the factor $1 - h^2$]
 Two mistakes are common in hand-written backward passes for this model. The first is a shape error: writing $\nabla_{W_2}\ell = \bar z\,h^\top$ ($V\times D$)
-for a matrix $W_2$ of shape $D\times V$; the update $W_2 - \eta\nabla_{W_2}\ell$ is then not even defined, and a hand calculation
+for a matrix $W_2$ of shape $D\times V$; the update $W_2 - \eta\nabla_{W_2}\ell$ is then not even defined (for $V\neq D$), and a hand calculation
 silently mixes entries. The second is applying the derivative of $\tanh$ twice, once in $\bar a$ and
 again in $\nabla_{W_1}\ell$. Checking every gradient's shape against its parameter, and comparing with
 automatic differentiation, catches both.
@@ -121,13 +120,13 @@ $\bar a = (0.0101,\ 0.0090)$, and
 \[
   \nabla_{W_1}\ell = x\,\bar a^\top = \begin{bmatrix}0.0101 & 0.0090\\ 0 & 0\\ 0 & 0\end{bmatrix},\qquad\nabla_{b_1}\ell = \bar a .
 \]
-\emph{Update} with $\eta = 0.1$: only row ``cat'' of $W_1$ changes, to $(0.0990, 0.1991)$; $b_1$ becomes $(0.0990, 0.1991)$,
+\emph{Update} with $\eta = 0.1$: only the row ``cat'' of $W_1$ changes, to $\begin{bmatrix}0.0990 & 0.1991\end{bmatrix}$; $b_1$ becomes $(0.0990, 0.1991)$,
 $b_2 = (0.2718, 0.4669, 0.4613)$ and
 \[
   W_2 = \begin{bmatrix}0.6944 & 0.8132 & 0.8924\\ 0.9893 & 1.1254 & 1.1853\end{bmatrix}:
 \]
-the column of ``dog'' grows, the two others shrink. The hidden gradient $\bar h$ is small because the
-three columns of $W_2$ are nearly equal: the hidden layer has little influence on which word
+the entries of the column of ``dog'' grow, those of the two others shrink. The hidden gradient $\bar h = W_2\bar z$ is small because the
+three columns of $W_2$ are nearly equal and the entries of $\bar z$ sum to $0$, so that the three contributions nearly cancel: the hidden layer has little influence on which word
 wins, and almost all the learning happens in the output layer at this point.
 \end{example}
 
@@ -154,30 +153,36 @@ assert np.allclose(t["W1"].grad, dW1) and np.allclose(t["W2"].grad, dW2)
 
 \section{What the bottleneck does}\label{bigram-neural:sec:bottleneck}
 
-Stack the hidden vectors of all the words as the rows of $H = \tanh(W_1 + \mathbf 1b_1^\top)\in\R^{V\times D}$. The matrix of logits of all
+Let $H = \tanh(W_1 + \mathbf 1b_1^\top)\in\R^{V\times D}$, whose row $i$ contains the entries of the hidden vector of the word $i$. The matrix of logits of all
 contexts, row $i$ for the previous word $i$, is
 \[
-  Z = HW_2 + \mathbf 1b_2^\top,\qquad\rank Z\leq D + 1 .
+  Z = HW_2 + \mathbf 1b_2^\top,\qquad\rank Z\leq D + 1 ,
 \]
-The table model of \cref{ch:bigram-models} allows any $V\times V$ matrix of logits; the neural model only those
-of rank at most $D + 1$. This constraint is the point of the model.
+because $HW_2$ has rank at most $D$ and $\mathbf 1b_2^\top$ rank at most $1$ (\cref{bigram-neural:exr:3}).
+The table model of \cref{ch:bigram-models} allows any $V\times V$ matrix of logits; every matrix of logits of the neural model
+has rank at most $D + 1$. For $D\ll V$ this is a strong constraint, and it is the point of the model. (For $D\geq V - 2$ there is
+none: subtracting from each row of any $Z$ its last entry does not change the softmax, and then subtracting the first
+row from all the rows, which $b_2$ can restore, leaves a matrix with a row and a column of zeros, of
+rank at most $V - 2$. Such a matrix is a product $HW_2$ with $D = V - 2$, and the entries of $H$ can be taken in $(-1, 1)$, by
+dividing $H$ and multiplying $W_2$ by the same constant.)
 \begin{itemize}
-  \item \emph{It forces sharing.} Two words whose rows of $\hat p(\cdot\mid i)$ are similar can only be fitted
-        cheaply by giving them similar hidden vectors, since the same $W_2$ maps every $h$ to logits.
+  \item \emph{It forces sharing.} The same $W_2$ maps every $h$ to logits, so words with close hidden vectors
+        get close predictions, and each example changes the parameters used by all the contexts. Two words with similar
+        distributions $\hat p(\cdot\mid i)$ are fitted together by giving them close hidden vectors.
         The model then predicts similar continuations for them, including continuations
         that were observed after one and never after the other. This is how a neural
-        language model assigns non-zero probability to unseen bigrams without smoothing
+        language model can give an unseen bigram more than the negligible probability left by the table model, without smoothing
         (Bengio, Ducharme, Vincent and Jauvin, \emph{A Neural Probabilistic Language Model},
         2003).
-  \item \emph{It needs data to act.} If $D + 1$ is large enough to fit the empirical table, the model
-        can reproduce the counts and inherits their zeros, like the table model.
+  \item \emph{It needs data to act.} If $D$ is large enough to fit the empirical table, the model
+        can approach the counts as closely as wanted, zeros included, like the table model.
 \end{itemize}
 
 \begin{example}[The four-sentence corpus with $D = 2$]\label{bigram-neural:ex:corpus}
 Train the model with \texttt{nn.Embedding(8, 2)}, $\tanh$ and \texttt{nn.Linear(2, 8)} on the corpus of
 \cref{bigram-models:ex:corpus} (Adam, learning rate $0.05$, $3\,000$ steps; five random seeds). In every run the
-training perplexity is $1.462$, that of the count model: the empirical table of this tiny corpus
-is simple enough to be fitted with rank $3$. The hidden vectors show the sharing: ``sat'' and
+training perplexity is $1.462$, almost the $1.461$ of the count model: the empirical table of this tiny corpus
+is simple enough to be fitted with logits of rank at most $3$. The hidden vectors show the sharing: ``sat'' and
 ``ran'', which are both always followed by $\langle/s\rangle$, end with almost the same $h$ in every run (for
 instance $(0.99, 1.00)$ and $(1.00, 0.98)$). But the held-out sentence \emph{a dog ran} still has
 perplexity between $40$ and $54$, with $p(\text{dog}\mid\text{a})\approx0.001$: four sentences do not contain enough evidence
@@ -187,8 +192,8 @@ that ``a'' behaves like ``the''. Sharing generalizes only what the data make che
 \begin{intuition}
 The table model learns $V$ unrelated distributions. The neural model learns a map from a
 $D$-dimensional space of ``contexts'' to distributions, and places each word in that space.
-Words end up close when they predict similar continuations; their positions are the
-embeddings that \cref{ch:word-embeddings} studies for their own sake.
+Words end up close when they predict similar continuations; such positions are
+embeddings, which \cref{ch:word-embeddings} studies for their own sake.
 \end{intuition}
 
 \paragraph{Cost.} Each example costs $O(D)$ for the lookup but $O(DV)$ for the logits and the softmax: the
@@ -206,7 +211,7 @@ cost: hierarchical softmax (\cref{ch:hierarchical-softmax}) and negative samplin
         context word); every gradient has the shape of its parameter.
   \item The logits of all contexts form a matrix of rank at most $D + 1$; the constraint forces
         words with similar continuations to share their representation, which is how neural
-        language models generalize to unseen bigrams when there is enough data.
+        language models can generalize to unseen bigrams when there is enough data.
 \end{itemize}
 \end{chaptersummary}
 
@@ -227,7 +232,7 @@ the example.
 \end{exercise}
 
 \begin{exercise}\label{bigram-neural:exr:3}
-Show that $\rank(HW_2 + \mathbf 1b_2^\top)\leq D + 1$. With $D = 1$ and no biases, can the model represent a bigram table
+Show that $\rank(HW_2 + \mathbf 1b_2^\top)\leq D + 1$. With $V = 3$, $D = 1$ and no biases, can the model represent a bigram table
 in which word $1$ is always followed by word $2$ and word $2$ always by word $1$, while word $3$ is
 followed by each word with probability $1/3$?
 \solutionlink{bigram-neural:exr:3}
