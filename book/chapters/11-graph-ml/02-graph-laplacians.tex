@@ -23,9 +23,9 @@
 \begin{chapterintro}
 The graph Laplacian $\bL = \bD - \bA$ of \cref{ch:harmonic-functions} has a spectrum that reads like a summary of
 the graph. The multiplicity of its eigenvalue $0$ counts connected components; its next eigenvector
-approximately splits the graph along a weak cut; and its eigenvectors, ordered by eigenvalue, are the
-``frequencies'' of graph signal processing, from the smooth constant vector to signals that
-change sign across every edge. This chapter proves these facts and turns them into
+solves a relaxed version of the search for a weak, balanced cut; and its eigenvectors, ordered by eigenvalue, are the
+``frequencies'' of graph signal processing, from the constant vector to signals that
+vary strongly across the edges. This chapter proves these facts and turns them into
 algorithms: spectral clustering, Laplacian eigenmaps, and smoothing by Laplacian
 regularization. It follows Hamilton (\emph{Graph Representation Learning}, 2020, Chapter~2)
 and von Luxburg (\emph{A Tutorial on Spectral Clustering}, 2007). You will learn
@@ -33,7 +33,7 @@ and von Luxburg (\emph{A Tutorial on Spectral Clustering}, 2007). You will learn
   \item the quadratic form $\bx^\top\bL\bx = \sum_{(i,j)\in E}(x_i - x_j)^2$ and why it measures smoothness;
   \item why the kernel of $\bL$ is spanned by the indicators of the connected components;
   \item the normalized Laplacians $\bL_{\mathrm{sym}}$ and $\bL_{\mathrm{rw}}$, and why their spectra lie in $[0, 2]$;
-  \item RatioCut and its spectral relaxation, the Fiedler vector, and spectral clustering;
+  \item RatioCut, NCut and their spectral relaxations, the Fiedler vector, and spectral clustering;
   \item the graph Fourier transform, and frequencies as eigenvalues of a Laplacian;
   \item Laplacian eigenmaps and the link with random-walk embeddings.
 \end{itemize}
@@ -88,7 +88,7 @@ The dashed edge $(2,4)$ is the ``bridge'' connecting the two communities.
 
 \subsection{Basic definitions}
 
-Let $G = (V, E)$ be a \emph{simple} undirected graph with $n = |V|$
+Let $G = (V, E)$ be a \emph{simple} undirected graph with $n = |V| \geq 2$
 nodes: no weights, no self-loops, no multiple edges. An edge is an
 unordered pair of distinct nodes, written $(i,j)$ or $(j,i)$
 indifferently; a sum $\sum_{(i,j) \in E}$ has one term per edge, and
@@ -96,9 +96,10 @@ $\sum_{j : (i,j) \in E}$ runs over the neighbours $j$ of node $i$.
 Matrices are written in bold in this chapter: $\bA$, $\bD$, $\bL$, $\bP$
 are the matrices $A$, $D$, $L$, $P$ of \cref{ch:harmonic-functions} in
 the special case where every weight $A_{ij}$ is $0$ or $1$. Everything
-below extends to weights $A_{ij} \geq 0$, with $\sum_{(i,j) \in E}$
-replaced by $\frac12\sum_{i,j} A_{ij}$ as in
-\eqref{harmonic-functions:eq:laplacian_quadratic}.
+below extends to weights $A_{ij} = A_{ji} \geq 0$ with $A_{ii} = 0$: a sum
+$\sum_{(i,j) \in E}(\cdots)$ becomes $\frac12\sum_{i,j} A_{ij}(\cdots)$, as in
+\eqref{harmonic-functions:eq:laplacian_quadratic}, and the number of edges
+between two sets becomes the sum of their weights.
 
 \begin{definition}[Adjacency matrix]\label{graph-laplacians:def:adjacency}
 The \emph{adjacency matrix} $\bA \in \R^{n \times n}$ is defined by:
@@ -423,7 +424,7 @@ Since the $\bone_{C_k}$ are linearly independent (they have disjoint support), t
 
 \begin{keyidea}
 \emph{Comparing with general matrices:} For an arbitrary singular matrix $\bM$
-(with $\det(\bM) = 0$), the kernel can be any subspace --- there is no
+(with $\det(\bM) = 0$), the kernel can be any non-zero subspace --- there is no
 particular structure. But for the Laplacian:
 \begin{itemize}
     \item The kernel has dimension equal to the number of connected components.
@@ -451,7 +452,8 @@ Any vector in this kernel assigns one constant to Community A and another consta
 
 The eigenvalues tell us \emph{how many} connected components exist, but can we identify \emph{which nodes belong to which component}? Yes --- the eigenvectors reveal this information.
 
-\begin{keyidea}
+\begin{proposition}[Components from any basis of the kernel]
+\label{graph-laplacians:prop:components}
 For a graph with $K$ connected components, let
 $\bv^{(1)}, \ldots, \bv^{(K)}$ be \emph{any} basis of $\ker(\bL)$, the
 eigenspace of the eigenvalue $0$ (for instance the one returned by a
@@ -460,7 +462,7 @@ numerical eigensolver). Then:
 \emph{Two nodes $i$ and $j$ are in the same component if and only if
 $\bv^{(k)}[i] = \bv^{(k)}[j]$ for every $k = 1, \ldots, K$.}
 \end{center}
-\end{keyidea}
+\end{proposition}
 
 \begin{proof}
 Every $\bv^{(k)}$ is in $\ker(\bL)$, hence constant on each component
@@ -481,7 +483,7 @@ With our node numbering, a natural basis for $\ker(\bL)$ is:
 \bv^{(1)} = (1,1,1,0,0,0), \quad \bv^{(2)} = (0,0,0,1,1,1)
 \]
 
-Form the matrix $\bV = [\bv^{(1)} \mid \bv^{(2)}]$ and examine each node's row:
+Form the matrix $\bV = [\bv^{(1)} \mid \bv^{(2)}]$, whose columns are those of $\bv^{(1)}$ and $\bv^{(2)}$, and read each node's row as a point of $\R^2$:
 
 \begin{center}
 \begin{tabular}{c|cc|c}
@@ -506,13 +508,13 @@ The specific values in the eigenvectors depend on the node ordering and our choi
 \bv^{(1)} = (1,0,1,0,1,0), \quad \bv^{(2)} = (0,1,0,1,0,1)
 \]
 
-Moreover, eigenvectors are only unique up to linear combinations. Any basis for $\ker(\bL)$ works. We might instead have:
+Moreover, a basis of $\ker(\bL)$ is not unique, and any basis works. We might instead have:
 \[
 \tilde{\bv}^{(1)} = (3,5,3,5,3,5), \quad \tilde{\bv}^{(2)} = (2,-1,2,-1,2,-1)
 \]
 (where $\tilde{\bv}^{(1)} = 3\bv^{(1)} + 5\bv^{(2)}$ and $\tilde{\bv}^{(2)} = 2\bv^{(1)} - \bv^{(2)}$).
 
-The algorithm still works: nodes 1, 3, 5 all have row $(3, 2)$, and nodes 2, 4, 6 all have row $(5, -1)$. \emph{The key is that nodes in the same component have identical rows, regardless of which basis we choose.}
+The algorithm still works: nodes 1, 3, 5 all have row $(3, 2)$, and nodes 2, 4, 6 all have row $(5, -1)$. \emph{The key is that nodes in the same component have identical rows, and nodes in different components have different rows, whichever basis we choose} (\cref{graph-laplacians:prop:components}).
 \end{remark}
 
 \subsection{What about connected graphs?}
@@ -547,12 +549,18 @@ The \emph{symmetric normalized Laplacian} is:
 It requires every degree to be positive (no isolated nodes), as does $\bL_{\text{rw}}$ below.
 \end{definition}
 
+(Programs often replace $d_i^{-1/2}$ by $0$ at an isolated node. The two
+expressions of the definition then differ: at such a node the first has
+the diagonal entry $0$ and the second the entry $1$, and only the first one
+keeps the eigenvalue $0$ for this component.)
+
 \begin{theorem}[Properties of $\bL_{\text{sym}}$]\label{graph-laplacians:thm:sym-properties}
 The symmetric normalized Laplacian satisfies:
 \begin{enumerate}
     \item $\bL_{\text{sym}}$ is symmetric and positive semi-definite.
     \item All eigenvalues lie in $[0, 2]$.
-    \item $0$ is an eigenvalue with eigenvector $\bD^{1/2} \bone$.
+    \item $0$ is an eigenvalue with eigenvector $\bD^{1/2} \bone$, and its
+          multiplicity is the number of connected components, as for $\bL$.
     \item The quadratic form is:
     \begin{equation}
     \bx^\top \bL_{\text{sym}} \bx = \sum_{(i,j) \in E} \left( \frac{x_i}{\sqrt{d_i}} - \frac{x_j}{\sqrt{d_j}} \right)^2
@@ -569,7 +577,12 @@ since $\bL$ is positive semi-definite.
 
 (2) See \cref{graph-laplacians:app:eigenvalue-bound}.
 
-(3) $\bL_{\text{sym}} (\bD^{1/2}\bone) = \bD^{-1/2} \bL \bD^{-1/2} \bD^{1/2} \bone = \bD^{-1/2} \bL \bone = \bD^{-1/2} \cdot \mathbf{0} = \mathbf{0}$.
+(3) $\bL_{\text{sym}} (\bD^{1/2}\bone) = \bD^{-1/2} \bL \bD^{-1/2} \bD^{1/2} \bone = \bD^{-1/2} \bL \bone = \bD^{-1/2} \cdot \mathbf{0} = \mathbf{0}$. Moreover, since
+$\bD^{-1/2}$ is invertible, $\bL_{\text{sym}}\bx = \mathbf 0$ if and only if
+$\bL(\bD^{-1/2}\bx) = \mathbf 0$: the invertible map
+$\bx \mapsto \bD^{-1/2}\bx$ sends $\ker(\bL_{\text{sym}})$ onto $\ker(\bL)$.
+The two kernels therefore have the same dimension, the number of connected
+components (\cref{graph-laplacians:thm:kernel-structure}).
 
 (4) Let $\tilde{\bx} = \bD^{-1/2}\bx$, so $\tilde{x}_i = x_i / \sqrt{d_i}$. Then:
 \[
@@ -578,10 +591,10 @@ since $\bL$ is positive semi-definite.
 \end{proof}
 
 \begin{intuition}
-The normalized quadratic form divides each node's contribution by $\sqrt{d_i}$. This means:
+The normalized quadratic form divides the value at each node by $\sqrt{d_i}$. Compared with $\bx^\top\bL\bx$, this means:
 \begin{itemize}
-    \item High-degree nodes (``celebrities'') have their influence reduced.
-    \item Low-degree nodes have their influence increased.
+    \item High-degree nodes (``celebrities'') have their relative influence reduced.
+    \item Low-degree nodes have their relative influence increased.
     \item The resulting measure is more balanced across the graph.
 \end{itemize}
 The eigenvalue bound $[0,2]$ makes $\bL_{\text{sym}}$ easier to work with theoretically and allows comparison across graphs of different sizes.
@@ -639,8 +652,7 @@ The connection $\bL_{\text{rw}} = \bI - \bP$ links spectral methods to random wa
     \item The transition matrix $\bP = \bD^{-1}\bA$ governs random walk dynamics.
     \item The eigenvalues of $\bP$ are $1 - \lambda$ where $\lambda$ are eigenvalues of $\bL_{\text{rw}}$.
     \item Methods like DeepWalk that use random walks factorize a matrix
-          built from powers of $\bP$, hence from the spectrum of
-          $\bL_{\text{rw}}$ (the key idea that closes this chapter, after
+          built from powers of $\bP = \bI - \bL_{\text{rw}}$ (the key idea that closes this chapter, after
           \cref{graph-laplacians:thm:eigenmaps-optimal}, makes this
           precise).
 \end{itemize}
@@ -651,14 +663,17 @@ The connection $\bL_{\text{rw}} = \bI - \bP$ links spectral methods to random wa
 \begin{center}
 \begin{tabular}{lccc}
 \toprule
-Laplacian & Formula & Eigenvalues & Main use \\
+Laplacian & Formula & Eigenvalues in & Main use \\
 \midrule
-Unnormalized $\bL$ & $\bD - \bA$ & $[0, \infty)$ & Graph cuts, basic theory \\
+Unnormalized $\bL$ & $\bD - \bA$ & $[0, 2d_{\max}]$ & RatioCut, basic theory \\
 Symmetric $\bL_{\text{sym}}$ & $\bI - \bD^{-1/2}\bA\bD^{-1/2}$ & $[0, 2]$ & Spectral clustering \\
-Random walk $\bL_{\text{rw}}$ & $\bI - \bD^{-1}\bA$ & $[0, 2]$ & Random walks, PageRank \\
+Random walk $\bL_{\text{rw}}$ & $\bI - \bD^{-1}\bA$ & $[0, 2]$ & NCut, random walks \\
 \bottomrule
 \end{tabular}
 \end{center}
+
+Here $d_{\max}$ is the largest degree; the bounds are proved in
+\cref{graph-laplacians:app:eigenvalue-bound}.
 
 %=============================================================================
 \section{Spectral clustering}
@@ -677,7 +692,7 @@ Imagine you have a social network and want to find communities. Intuitively, a g
 
 The challenge: once ``few edges between'' is balanced against the sizes
 of the groups (the RatioCut and NCut criteria defined below), finding
-the best partition is an NP-hard combinatorial problem (stated in
+the best partition into two groups is an NP-hard combinatorial problem (stated in
 Hamilton, \emph{Graph Representation Learning}, 2020, Section~2.3.2; the
 proofs are in Wagner and Wagner, \emph{Between Min Cut and Graph
 Bisection}, 1993, for balanced cuts, and in Shi and Malik,
@@ -687,7 +702,7 @@ minimum cut has as many candidates and is solved in polynomial time
 (for instance by the algorithm of Stoer and Wagner, \emph{A Simple
 Min-Cut Algorithm}, 1997).
 
-\emph{The spectral method's key insight}: We can relax the discrete problem to a continuous one, solve it using linear algebra (eigenvalues), and then round back to a discrete solution.
+\emph{The spectral method's key insight}: We can relax the discrete problem to a continuous one, solve it using linear algebra (eigenvalues), and then round back to a partition, which need not be the best one.
 \end{intuition}
 
 \subsection{Graph cuts: measuring partition quality}
@@ -715,7 +730,7 @@ This cut is also small, but it is a terrible partition --- we just isolated one 
 \end{example}
 
 \begin{keyidea}
-Minimizing the cut alone does not work: it tends to cut off tiny pieces of the graph. We need to also encourage \emph{balanced} partitions.
+Minimizing the cut alone often fails: it tends to cut off tiny pieces of the graph. (On the running example it does not: the bridge is the smallest cut. But if a seventh node is attached to node $6$ by a single edge, cutting this node off costs $1$, as little as cutting the bridge.) We need to also encourage \emph{balanced} partitions.
 \end{keyidea}
 
 \begin{definition}[RatioCut and normalized cut]\label{graph-laplacians:def:balanced-cuts}
@@ -730,7 +745,8 @@ The \emph{Normalized Cut (NCut)} uses cluster volume (sum of degrees) instead:
 \text{NCut}(S, \bar{S}) = \frac{\cut(S, \bar{S})}{\vol(S)} + \frac{\cut(S,
 \bar{S})}{\vol(\bar{S})}
 \end{equation}
-where $\vol(S) = \sum_{u \in S} d_u$.
+where $\vol(S) = \sum_{u \in S} d_u$; it is used on graphs without isolated
+nodes, so that no volume is $0$.
 \end{definition}
 
 \begin{example}
@@ -815,10 +831,47 @@ Summing over all $\cut(S, \bar{S})$ cut edges:
 So minimizing $\mathbf{a}^\top \bL \mathbf{a}$ over the vectors of the
 form \eqref{graph-laplacians:eq:ratiocut-vector} is equivalent to
 minimizing RatioCut: the two objectives differ by the constant factor
-$n$, and the map from partitions to such vectors is one-to-one.
+$n$, and the vector $\mathbf a$ determines the partition, since
+$S = \{u : a_u > 0\}$.
 \end{proof}
 
+The same computation, with each node $u$ counted with the weight $d_u$, works
+for NCut.
+
+\begin{proposition}[NCut as a Laplacian problem]
+\label{graph-laplacians:prop:ncut}
+Let $G$ have no isolated node, let $\vol(G) = \sum_u d_u$, and let
+$(S, \bar S)$ be a partition of $V$ into two non-empty sets. The vector
+$\mathbf b$ with $b_u = +\sqrt{\vol(\bar S)/\vol(S)}$ for $u \in S$ and
+$b_u = -\sqrt{\vol(S)/\vol(\bar S)}$ for $u \in \bar S$ satisfies
+\[
+\mathbf b^\top\bD\bone = 0, \qquad \mathbf b^\top\bD\,\mathbf b = \vol(G),
+\qquad \mathbf b^\top\bL\,\mathbf b = \vol(G)\cdot\text{NCut}(S, \bar S).
+\]
+\end{proposition}
+
+\begin{proof}
+Write $s = \vol(S)$ and $\bar s = \vol(\bar S)$, so that
+$s + \bar s = \vol(G)$. First,
+$\mathbf b^\top\bD\bone = \sum_u d_ub_u = s\sqrt{\bar s/s} -
+\bar s\sqrt{s/\bar s} = \sqrt{s\bar s} - \sqrt{s\bar s} = 0$. Next,
+$\mathbf b^\top\bD\,\mathbf b = \sum_u d_ub_u^2 = s\cdot\frac{\bar s}{s} +
+\bar s\cdot\frac{s}{\bar s} = \bar s + s = \vol(G)$. Finally, only the cut
+edges contribute to $\mathbf b^\top\bL\,\mathbf b$, and each of them
+contributes $\bigl(\sqrt{\bar s/s} + \sqrt{s/\bar s}\bigr)^2 =
+\frac{\bar s}{s} + 2 + \frac{s}{\bar s} = \frac{(s + \bar s)^2}{s\bar s}$, so
+\[
+\mathbf b^\top\bL\,\mathbf b
+= \cut(S, \bar S)\,\frac{(s + \bar s)^2}{s\bar s}
+= \vol(G)\cdot\cut(S, \bar S)\Bigl(\frac1s + \frac1{\bar s}\Bigr)
+= \vol(G)\cdot\text{NCut}(S, \bar S). \qedhere
+\]
+\end{proof}
+
+\Needspace{12\baselineskip}
 \subsection{The relaxation: from discrete to continuous}
+
+The two-valued form is now dropped, for both criteria.
 
 \begin{keyidea}
 The constraint that $\mathbf{a}$ take only the two values of
@@ -836,7 +889,8 @@ connected, $\ker(\bL) = \mathrm{span}\{\bone\}$
 (\cref{graph-laplacians:thm:kernel-structure}), so
 $\be_1 = \pm\bone/\sqrt n$ and the constraint $\mathbf x \perp \bone$ is
 the constraint $\mathbf x \perp \be_1$ of the Rayleigh--Ritz theorem
-(\cref{graph-laplacians:thm:rayleigh-ritz} with $k = 2$), which gives
+(\cref{graph-laplacians:thm:rayleigh-ritz} with $k = 2$), which gives, for
+the vectors of norm $\sqrt n$,
 \[
 \min_{\substack{\mathbf{x} \perp \bone \\ \|\mathbf{x}\|^2 = n}}
   \mathbf{x}^\top \bL \mathbf{x} = n\,\lambda_2,
@@ -849,6 +903,14 @@ to its sign and $\pm\sqrt n\,\be_2$ are the only minimizers;
 otherwise every vector of norm $\sqrt n$ of the eigenspace of
 $\lambda_2$ is a minimizer, and each unit vector of that eigenspace
 is a Fiedler vector.
+
+For NCut, the relaxed problem is to minimize $\mathbf x^\top\bL\mathbf x$
+subject to $\mathbf x^\top\bD\bone = 0$ and
+$\mathbf x^\top\bD\,\mathbf x = \vol(G)$. On a connected graph it is solved by
+an eigenvector of $\bL_{\text{rw}}$ for its second-smallest eigenvalue: this
+is the case $q = 1$ of \cref{graph-laplacians:thm:eigenmaps-optimal} below, up to
+the factor $\sqrt{\vol(G)}$. This is the reason for using $\bL_{\text{rw}}$
+in the algorithm below.
 \end{keyidea}
 
 \begin{intuition}
@@ -871,7 +933,23 @@ The Fiedler vector $\be_2$ is a real-valued vector, not a partition. How do we g
 u \in S \text{ if } \be_2[u] \geq 0, \qquad u \in \bar{S} \text{ if }
 \be_2[u] < 0
 \]
+Neither set is empty: $\be_2 \neq \mathbf 0$ and its entries sum to $0$
+($\be_2 \perp \bone$), so it has positive and negative entries. (Where
+$\be_2[u] = 0$ the side is arbitrary.)
 \end{keyidea}
+
+\begin{pitfall}[No guarantee after rounding]
+What is proved is a lower bound: the relaxed minimum $n\lambda_2$ is at most
+$n$ times the best RatioCut. Nothing says that the partition obtained by
+rounding is the best one, or close to it. Take a ladder of two paths of $20$
+nodes each, $1, \ldots, 20$ and $1', \ldots, 20'$, joined by the ten rungs
+$(i, i')$, $i = 11, \ldots, 20$ (a ``cockroach'' graph: Guattery and Miller,
+\emph{On the Quality of Spectral Separators}, 1998; see also von Luxburg,
+2007, Section~5). The signs of $\be_2$ separate the two paths, which cuts the
+ten rungs: RatioCut $= \frac{10}{20} + \frac{10}{20} = 1$. Separating the
+$20$ nodes $1, \ldots, 10, 1', \ldots, 10'$ from the others cuts only two
+edges: RatioCut $= \frac2{20} + \frac2{20} = 0.2$.
+\end{pitfall}
 
 \begin{example}
 For our 6-node graph, the eigenvalues of $\bL$ are $0$, $\frac{5 - \sqrt{17}}2\approx0.438$, $3$ (three times) and $\frac{5 + \sqrt{17}}2\approx4.562$, and the
@@ -918,27 +996,31 @@ The spectral method perfectly recovers the two communities.
 \begin{enumerate}
     \item Compute the Laplacian $\bL$ (or $\bL_{\text{rw}}$; with $\bL_{\text{sym}}$, also normalize each row of $\bU$ to unit length before step 5).
     \item Find the $K$ eigenvectors $\be_1, \be_2, \ldots, \be_K$ for the $K$ smallest eigenvalues.
-    \item Form matrix $\bU \in \R^{n \times K}$ with these eigenvectors as columns.
-    \item Represent each node $u$ by row $\bU[u, :]$ (a $K$-dimensional vector).
+    \item Form the matrix $\bU \in \R^{n \times K}$ whose columns are those of these eigenvectors.
+    \item Represent each node $u$ by the point $(\be_1[u], \ldots, \be_K[u])$ of $\R^K$, read in the row $\bU[u, :]$.
     \item Run $K$-means clustering on these representations to get final clusters.
 \end{enumerate}
 \end{keyidea}
 
 \begin{intuition}
-Why does this work for $K > 2$ clusters?
+Why can this work for $K > 2$ clusters? If the $K$ clusters were not
+connected to each other at all, the $K$ first eigenvectors would be a basis of
+$\ker(\bL)$, and all the nodes of one cluster would be represented by the same
+point (\cref{graph-laplacians:prop:components}). With a few edges between the
+clusters, one hopes that the points stay close to this ideal case. On a
+connected graph:
 \begin{itemize}
-    \item The eigenvector $\be_1$ ($\lambda_1 = 0$) is constant on a
-          connected graph --- no cluster information.
+    \item The eigenvector $\be_1$ ($\lambda_1 = 0$) is constant --- no
+          cluster information.
     \item The next one, $\be_2$, solves the relaxed RatioCut problem,
           and its signs give an approximate split into 2 parts.
     \item The following one, $\be_3$, minimizes $\bx^\top\bL\bx$ among
           the unit vectors orthogonal to $\be_1$ and $\be_2$
           (\cref{graph-laplacians:thm:rayleigh-ritz} with $k = 3$): it
           provides the next best ``direction'' of separation.
-    \item Together, $K$ eigenvectors embed nodes so that cluster structure becomes apparent in Euclidean space.
 \end{itemize}
 
-Nodes in the same cluster end up with similar eigenvector coordinates, so $K$-means can find them.
+When the clusters are well separated, nodes of the same cluster have similar coordinates, and $K$-means can find them. This is a heuristic, not a theorem of this chapter.
 \end{intuition}
 
 \subsection{The big picture: from disconnected to connected}
@@ -956,9 +1038,9 @@ Eigenvalue & What it reveals \\
 $\lambda_1 = 0$ & Always (it says nothing about the graph) \\
 $\lambda_2 > 0$ & Graph is connected
   (\cref{graph-laplacians:thm:zero-eigenvalue}) \\
-$\lambda_2$ small & Graph is ``almost'' disconnected --- good 2-way
+$\lambda_2$ small & Graph is ``almost'' disconnected --- a sparse
   cut exists \\
-$\lambda_3$ small & Good 3-way partition exists \\
+$\lambda_3$ small & Three disjoint groups with few edges leaving them exist \\
 \vdots & \vdots \\
 \bottomrule
 \end{tabular}
@@ -978,20 +1060,20 @@ Consider what happens as we vary the bridge edge in our running example:
 \]
 Cluster identification is trivial: nodes with the same values are in the same component.
 
-\emph{Bridge present} (connected): Now $\lambda_1 = 0$ and $\lambda_2 = (5 - \sqrt{17})/2\approx0.438 > 0$ (small, because only one edge connects the communities). The Fiedler vector is \emph{almost} constant within each community:
+\emph{Bridge present} (connected): Now $\lambda_1 = 0$ and $\lambda_2 = (5 - \sqrt{17})/2\approx0.438 > 0$ (small, because only one edge connects the communities). The Fiedler vector varies less within each community than between the two:
 \[
 \be_2 \approx (0.465, 0.261, 0.465, -0.261, -0.465, -0.465)
 \]
-The values are not exactly equal within each community, but they are close --- and crucially, they have opposite signs across the cut. Thresholding at zero recovers the communities.
+The values are not equal within each community (the bridge nodes have a smaller magnitude), but crucially they have opposite signs across the cut. Thresholding at zero recovers the communities.
 
 \emph{Many bridges added}: As we add more edges between communities,
 $\lambda_2$ does not decrease, and in general grows. (Adding an edge
 $(u,v)$ adds to $\bx^\top\bL\bx$ the non-negative term $(x_u - x_v)^2$,
 for every $\bx$; the minimum of $\bx^\top\bL\bx$ over the unit vectors
 orthogonal to $\bone$, which is $\lambda_2$ for a connected graph by
-\cref{graph-laplacians:thm:rayleigh-ritz}, can therefore only increase.)
-The Fiedler vector becomes less ``clean'' --- the communities are harder to
-separate because they are more interconnected.
+\cref{graph-laplacians:thm:rayleigh-ritz}, therefore cannot decrease.)
+With many bridges the two communities are no longer visible in the graph, and
+the signs of the Fiedler vector need not recover them.
 \end{intuition}
 
 \begin{definition}[Algebraic connectivity]\label{graph-laplacians:def:algebraic-connectivity}
@@ -1022,16 +1104,32 @@ The name is justified by three facts.
           the sizes of the two sides.
     \item \emph{Conversely, a small $\lambda_2$ guarantees a sparse
           cut.} This direction is harder; it is Cheeger's inequality for
-          graphs (Chung, \emph{Spectral Graph Theory}, 1997). Its extension to
-          $k$ small eigenvalues and partitions
-          into $k$ parts is due to Lee, Oveis Gharan and Trevisan,
+          graphs (Chung, \emph{Spectral Graph Theory}, 1997). Let the graph
+          have no isolated node, let $\mu_2$ be the second-smallest
+          eigenvalue of $\bL_{\text{sym}}$, and let $h$ be the smallest
+          value of $\cut(S, \bar S)/\min(\vol(S), \vol(\bar S))$ over the
+          partitions. Then
+          \[
+          \tfrac12\,\mu_2 \leq h \leq \sqrt{2\mu_2} .
+          \]
+          For $\bL$, ``small'' means small compared with the smallest degree
+          $d_{\min}$, because $\mu_2 \leq \lambda_2/d_{\min}$. (On a
+          connected graph, let $\bx = \be_2$ and
+          $\by = \bx - c\bone$, with $c$ such that $\by^\top\bD\bone = 0$.
+          Then $\by^\top\bL\by = \bx^\top\bL\bx = \lambda_2$ and
+          $\by^\top\bD\by \geq d_{\min}\norm{\by}^2 \geq d_{\min}$, since
+          $\norm{\by}^2 = \norm{\bx}^2 + nc^2 \geq 1$; and
+          $\mu_2 \leq \by^\top\bL\by/\by^\top\bD\by$ by
+          \cref{graph-laplacians:thm:eigenmaps-optimal} with $q = 1$.)
+          The extension to $k$ small eigenvalues and $k$ disjoint sets with
+          sparse boundaries is due to Lee, Oveis Gharan and Trevisan,
           \emph{Multiway Spectral Partitioning and Higher-Order Cheeger
           Inequalities}, 2014. We do not prove these two results.
 \end{itemize}
 \end{remark}
 
 \begin{remark}
-This explains why spectral clustering works: we are looking for structure that is ``almost disconnected''. The smallest non-zero eigenvalues correspond to the weakest connections in the graph, and their eigenvectors reveal where to cut. Spectral clustering is really just a continuous relaxation of the problem of finding disconnected components.
+This is the motivation of spectral clustering: we are looking for structure that is ``almost disconnected''. Small non-zero eigenvalues signal weak connections in the graph, and their eigenvectors suggest where to cut. On a disconnected graph, with $K$ equal to the number of components, the rows of $\bU$ take exactly $K$ distinct values, one per component (\cref{graph-laplacians:prop:components}), and the clusters are the components; on a connected one it is the rounding of a relaxed balanced-cut problem.
 \end{remark}
 
 %=============================================================================
@@ -1080,24 +1178,25 @@ $\sum_k h(\lambda_k)\hat x_k\be_k$, the same for every choice of basis.
 The eigenvalues $\lambda_k$ act like ``frequencies'':
 \begin{itemize}
     \item \textbf{Small $\lambda_k$}: The eigenvector $\be_k$ is a smooth signal (low frequency). Connected nodes have similar values.
-    \item \textbf{Large $\lambda_k$}: The eigenvector $\be_k$ oscillates rapidly across edges (high frequency). Connected nodes have different values.
+    \item \textbf{Large $\lambda_k$}: The eigenvector $\be_k$ varies strongly across edges (high frequency). Many connected nodes have very different values.
 \end{itemize}
 This follows directly from the quadratic form: $\be_k^\top \bL \be_k = \lambda_k$ measures how much $\be_k$ varies across edges.
 
 On a connected graph, the eigenvector $\be_1$ with $\lambda_1 = 0$ is the
 constant signal $\bone/\sqrt n$ --- the smoothest possible signal, with
 zero variation. The eigenvector $\be_n$ with the largest eigenvalue is the
-``most oscillatory'' signal on the graph.
+``most oscillatory'' signal of unit norm on the graph: by
+\cref{graph-laplacians:thm:rayleigh-ritz} it maximizes $\bx^\top\bL\bx$.
 \end{intuition}
 
 \subsection{Frequencies as eigenvalues of a Laplacian}\label{graph-laplacians:sec:frequencies}
 
 The name ``Fourier transform'' is more than an analogy. The complex exponentials $e^{i\omega t}$ of classical
 Fourier analysis are eigenfunctions of the second derivative, $\frac{d^2}{dt^2}e^{i\omega t} = -\omega^2e^{i\omega t}$: the classical Fourier transform is
-the spectral decomposition of the one-dimensional Laplacian, and the frequency $\omega$ is read from the
-eigenvalue $-\omega^2$. On the real line or on a regular grid, translation invariance makes these eigenfunctions
+the spectral decomposition of the one-dimensional Laplacian, and the frequency $\abs\omega$ is read from the
+eigenvalue $-\omega^2$ (the two signs $\pm\omega$ share it). On the real line or on a regular grid, translation invariance makes these eigenfunctions
 the same for every problem, so the Laplacian that generates them is rarely mentioned; on a
-cycle graph, the eigenvectors of $\bL$ are exactly the discrete Fourier basis (\cref{ch:dft-to-gnn}). A general graph has no
+cycle graph, the vectors of the discrete Fourier basis are eigenvectors of $\bL$ (\cref{ch:dft-to-gnn}). A general graph has no
 translations, and its ``sines and cosines'' must be computed by diagonalizing its own $\bL$. In both
 cases, frequency is a rate of variation, measured by the eigenvalue: $\be_k^\top\bL\be_k = \lambda_k$ is the Dirichlet energy of the
 $k$-th basis signal.
@@ -1123,7 +1222,7 @@ shrinks each frequency by $1/(1 + \alpha\lambda_k)$.
 
 This framework underlies:
 \begin{itemize}
-    \item Label propagation for semi-supervised learning.
+    \item Label spreading for semi-supervised learning, with $\bL_{\text{sym}}$ in place of $\bL$; label propagation keeps the known labels fixed instead of fitting them (\cref{ch:semi-supervised-graphs}).
     \item Graph-based image denoising.
     \item Network regularization in machine learning.
 \end{itemize}
@@ -1175,8 +1274,10 @@ Representation}, 2003) is the matrix
 \bY = \bigl[\,\mathbf g_2 \mid \mathbf g_3 \mid \cdots \mid
 \mathbf g_{q+1}\,\bigr] \in \R^{n \times q} :
 \end{equation}
-node $u$ is embedded as the row
-$\bY[u,:] = (\mathbf g_2[u], \mathbf g_3[u], \ldots, \mathbf g_{q+1}[u])$.
+its columns are those of $\mathbf g_2, \ldots, \mathbf g_{q+1}$, and node $u$
+is embedded as the point
+$(\mathbf g_2[u], \mathbf g_3[u], \ldots, \mathbf g_{q+1}[u])$ of $\R^q$, read
+in the row $\bY[u,:]$.
 \end{definition}
 
 The constant vector $\mathbf g_1$ is left out, as in spectral clustering:
@@ -1199,11 +1300,15 @@ $\mu_2 + \mu_3 + \cdots + \mu_{q+1}$.
 \end{theorem}
 
 \begin{proof}
+We rewrite the objective as a trace, change the variable to turn $\bD$ into
+the identity, bound the trace from below, and show that the bound is attained.
+
 \emph{Step 1: the objective is $\tr(\bY^\top\bL\bY)$.} Let
-$\mathbf y^{(1)}, \ldots, \mathbf y^{(q)}$ be the columns of $\bY$. The
+$\mathbf y^{(1)}, \ldots, \mathbf y^{(q)}$ be the vectors of $\R^n$ whose
+columns are those of $\bY$. The
 diagonal entry number $c$ of $\bY^\top\bL\bY$ is
 $\mathbf y^{(c)\top}\bL\,\mathbf y^{(c)}$, so by
-\cref{graph-laplacians:thm:quadratic-form} applied to each column,
+\cref{graph-laplacians:thm:quadratic-form} applied to each $\mathbf y^{(c)}$,
 \[
 \tr(\bY^\top\bL\bY) = \sum_{c=1}^q \mathbf y^{(c)\top}\bL\,\mathbf y^{(c)}
 = \sum_{c=1}^q \sum_{(i,j)\in E} \bigl(\bY[i,c] - \bY[j,c]\bigr)^2
@@ -1216,17 +1321,17 @@ $n \times q$ matrices. Then $\bY^\top\bL\bY =
 \bZ^\top\bD^{-1/2}\bL\bD^{-1/2}\bZ = \bZ^\top\bL_{\text{sym}}\bZ$,
 $\bY^\top\bD\bY = \bZ^\top\bZ$ and
 $\bY^\top\bD\bone = \bZ^\top\bD^{1/2}\bone$. The problem becomes: minimize
-$\tr(\bZ^\top\bL_{\text{sym}}\bZ)$ over the matrices $\bZ$ whose columns
-$\mathbf z^{(1)}, \ldots, \mathbf z^{(q)}$ are orthonormal and orthogonal
+$\tr(\bZ^\top\bL_{\text{sym}}\bZ)$ over the matrices
+$\bZ = [\mathbf z^{(1)} \mid \cdots \mid \mathbf z^{(q)}]$ whose columns are
+those of orthonormal vectors $\mathbf z^{(c)}$ orthogonal
 to $\bD^{1/2}\bone$, that is, to $\mathbf w_1$.
 
-\emph{Step 3: a lower bound.} Let $\bZ$ be such a matrix. Each column is
+\emph{Step 3: a lower bound.} Let $\bZ$ be such a matrix. Each $\mathbf z^{(c)}$ is
 orthogonal to $\mathbf w_1$, so
 $\mathbf z^{(c)} = \sum_{k=2}^n (\mathbf w_k^\top\mathbf z^{(c)})
 \mathbf w_k$ and
 $\mathbf z^{(c)\top}\bL_{\text{sym}}\mathbf z^{(c)}
-= \sum_{k=2}^n \mu_k(\mathbf w_k^\top\mathbf z^{(c)})^2$. Summing over
-the columns,
+= \sum_{k=2}^n \mu_k(\mathbf w_k^\top\mathbf z^{(c)})^2$. Summing over $c$,
 \[
 \tr(\bZ^\top\bL_{\text{sym}}\bZ) = \sum_{k=2}^n \mu_k\,p_k,
 \qquad p_k = \sum_{c=1}^q (\mathbf w_k^\top\mathbf z^{(c)})^2 .
@@ -1253,8 +1358,8 @@ $k > q+1$ and $\mu_k \leq \mu_{q+1}$ for $k \leq q+1$,
 $\bZ = [\mathbf w_2 \mid \cdots \mid \mathbf w_{q+1}]$, which satisfies
 the constraints, $p_k = 1$ for $2 \leq k \leq q+1$ and $p_k = 0$
 otherwise, and the trace is $\mu_2 + \cdots + \mu_{q+1}$. The
-corresponding $\bY = \bD^{-1/2}\bZ$ has columns
-$\mathbf g_2, \ldots, \mathbf g_{q+1}$: it is the Laplacian Eigenmaps
+corresponding $\bY = \bD^{-1/2}\bZ$ is
+$[\mathbf g_2 \mid \cdots \mid \mathbf g_{q+1}]$: it is the Laplacian Eigenmaps
 matrix.
 \end{proof}
 
@@ -1274,25 +1379,28 @@ which does not change the distances between embedded nodes.
 
 \begin{intuition}
 The objective encourages connected nodes to have nearby embeddings. The
-constraint $\bY^\top\bD\bY = \bI$ prevents the trivial solution where all
-embeddings collapse to a single point, and $\bY^\top\bD\bone = \mathbf 0$
-excludes the constant coordinate $\mathbf g_1$, which separates
-nothing.
+constraint $\bY^\top\bD\bY = \bI$ excludes the trivial solution
+$\bY = \mathbf 0$ and coordinates that repeat each other. For $q = 1$ it is
+not enough: the constant $\bone/\sqrt{\vol(G)}$ satisfies it, with objective
+$0$, and puts all the nodes at the same point. The constraint
+$\bY^\top\bD\bone = \mathbf 0$ excludes this constant coordinate
+$\mathbf g_1$, which separates nothing.
 \end{intuition}
 
 \subsection{Connection to random walk methods}
 
-Methods like DeepWalk and node2vec use random walks to generate node embeddings. These are deeply connected to the Laplacian:
+Methods like DeepWalk and node2vec use random walks to generate node embeddings. For DeepWalk the link with the Laplacian can be written down:
 
 \begin{keyidea}
-With window size $T$ and $b$ negative samples, DeepWalk with negative sampling implicitly factorizes
-(Qiu et al., \emph{Network Embedding as Matrix Factorization}, 2018)
+On a connected, non-bipartite graph, with window size $T$ and $b$ negative samples, and in the limit of
+infinitely long walks, DeepWalk with negative sampling implicitly factorizes
+(Qiu et al., \emph{Network Embedding as Matrix Factorization}, 2018, Theorem~2.3)
 \begin{equation}
 \bM = \log\Bigl(\frac{\vol(G)}{bT}\Bigl(\sum_{t=1}^{T}\bP^t\Bigr)\bD^{-1}\Bigr),
 \end{equation}
-the logarithm being taken entrywise, where $\bP = \bD^{-1}\bA = \bI - \bL_{\text{rw}}$ is the random walk transition matrix and
-$\vol(G) = \sum_id_i$. The sum $\sum_t\bP^t$ is a polynomial in $\bL_{\text{rw}}$, with the same eigenvectors; the entrywise logarithm
-breaks this, so random-walk embeddings are close relatives of Laplacian eigenmaps, not the same
+the logarithm being taken entrywise ($-\infty$ for two nodes that no walk of at most $T$ steps joins), where $\bP = \bD^{-1}\bA = \bI - \bL_{\text{rw}}$ is the random walk transition matrix and
+$\vol(G) = \sum_id_i$. The sum $\sum_t\bP^t$ is a polynomial in $\bL_{\text{rw}}$, so every eigenvector of $\bL_{\text{rw}}$ is one of this sum; the factor
+$\bD^{-1}$ and the entrywise logarithm break this, so random-walk embeddings are close relatives of Laplacian eigenmaps, not the same
 method (\cref{ch:shallow-embeddings}).
 \end{keyidea}
 
@@ -1304,14 +1412,14 @@ method (\cref{ch:shallow-embeddings}).
         components.
   \item $\bL_{\text{sym}} = \bI - \bD^{-1/2}\bA\bD^{-1/2}$ and $\bL_{\text{rw}} = \bI - \bD^{-1}\bA$ are similar, with eigenvalues in $[0, 2]$; $\bL_{\text{rw}}$ is tied to random walks.
   \item RatioCut equals $\frac1n\mathbf a^\top\bL\mathbf a$ for a two-valued vector; relaxing the two values gives the Fiedler vector, the
-        eigenvector of the second-smallest eigenvalue, and spectral clustering runs $K$-means on the
-        $K$ eigenvectors with the smallest eigenvalues.
+        eigenvector of the second-smallest eigenvalue, whose signs give a partition without guarantee of quality; spectral clustering runs $K$-means on the
+        rows of the matrix of the $K$ eigenvectors with the smallest eigenvalues.
   \item The eigenvectors of $\bL$ are the graph Fourier basis, with eigenvalues as frequencies; Laplacian
         regularization $(\bI + \alpha\bL)^{-1}\by$ is a low-pass filter.
   \item Laplacian eigenmaps embed nodes with generalized eigenvectors
         $\bL\mathbf g = \mu\bD\mathbf g$, which minimize
         $\sum_{(i,j)\in E}\norm{\bY[i,:] - \bY[j,:]}^2$ under
-        $\bY^\top\bD\bY = \bI$; random-walk embeddings factorize a
+        $\bY^\top\bD\bY = \bI$ and $\bY^\top\bD\bone = \mathbf 0$; random-walk embeddings factorize a
         nonlinear function of powers of $\bP = \bI - \bL_{\text{rw}}$.
 \end{itemize}
 \end{chaptersummary}
@@ -1320,7 +1428,7 @@ method (\cref{ch:shallow-embeddings}).
 \section{Additional proofs}
 %=============================================================================
 
-\subsection{Eigenvalue bound for $\bL_{\text{sym}}$}
+\subsection{Eigenvalue bounds}
 \label{graph-laplacians:app:eigenvalue-bound}
 
 \begin{proposition}[Eigenvalue bound]\label{graph-laplacians:prop:eigenvalue-bound}
@@ -1361,6 +1469,11 @@ Since we proved $0 \leq \bx^\top \bL_{\text{sym}} \bx \leq 2$ for all unit vecto
 
 Therefore all eigenvalues lie in $[0, 2]$.
 \end{proof}
+
+The same inequality $(a - b)^2 \leq 2a^2 + 2b^2$, applied to $\bL$, gives
+$\bx^\top\bL\bx \leq 2\sum_i d_ix_i^2 \leq 2d_{\max}\norm{\bx}^2$, where
+$d_{\max}$ is the largest degree; hence, by Rayleigh--Ritz, the eigenvalues of
+$\bL$ lie in $[0, 2d_{\max}]$.
 
 \subsection{Rayleigh--Ritz theorem}
 
@@ -1446,7 +1559,7 @@ Show that $2$ is an eigenvalue of $\bL_{\text{sym}}$ for a connected graph if an
 \end{exercise}
 
 \begin{exercise}\label{graph-laplacians:exr:4}
-For the cycle with $n$ nodes, show that $\bv_k = (\cos(2\pi kj/n))_{j=0}^{n-1}$ is an eigenvector of $\bL$, with eigenvalue $2 - 2\cos(2\pi k/n)$.
+For the cycle with $n \geq 3$ nodes, show that $\bv_k = (\cos(2\pi kj/n))_{j=0}^{n-1}$ is an eigenvector of $\bL$, with eigenvalue $2 - 2\cos(2\pi k/n)$.
 \solutionlink{graph-laplacians:exr:4}
 \end{exercise}
 
