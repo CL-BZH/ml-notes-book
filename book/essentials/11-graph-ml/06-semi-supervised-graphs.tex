@@ -4,536 +4,692 @@ Graphs}{Only a few nodes carry labels; the others help because
 connected nodes tend to share labels (homophily). Label propagation
 solves a Dirichlet problem, label spreading and correct-and-smooth
 solve regularized least-squares problems, graph regularization adds
-the Laplacian quadratic form to a training loss, and a GNN uses the
-graph in its forward pass while its loss sees the labelled nodes only.
-The first three penalize explicitly the variation of a signal across
-the edges; the GNN averages over neighbourhoods.}
+the Laplacian quadratic form to a training loss, and a graph neural network (GNN) uses the
+graph in its forward pass while its loss sees the labelled nodes only.}
 
 \esssection{Setting and notation}
 
 \begin{essdef}[3]{Semi-supervised learning on a graph}%
 {semi-supervised-graphs:def:ssl_graph}
-A graph has nodes $V=\{v_1,\dots,v_n\}$, an adjacency matrix
-$A\in\R^{n\times n}$, possibly node features $X\in\R^{n\times d}$ (row
-$i$ contains the coordinates of the feature vector $x_i$ of node
-$v_i$), and labels $Y_L$ for a non-empty subset
-$\mathcal V_L\subset V$ of $l$ nodes, typically $l\ll n$. The goal is to predict the
-label of every node of $\mathcal V_U=V\setminus\mathcal V_L$ ($u=n-l$
-unlabelled nodes). The working assumption is \emph{homophily} (graph
-smoothness): connected nodes tend to share the same label, the more so
-the larger the weight $A_{ij}$. A method is \emph{transductive} when it
-predicts only for the unlabelled nodes known at training time, and
-\emph{inductive} when it learns a function $f_\theta$ that applies to
-any node, seen or not, from its features and local structure.
+A graph has the nodes $V=\{v_1,\dots,v_n\}$, the adjacency matrix $A$ with weights
+$A_{ij}\ge0$, and possibly a feature vector $x_i\in\R^d$ for each node $v_i$. Labels are known
+for a non-empty subset $\mathcal V_L\subset V$ of $l$ nodes, typically $l\ll n$. The goal is to
+predict the label of every node of $\mathcal V_U=V\setminus\mathcal V_L$.
+
+\emph{Assumption: homophily.} Connected nodes tend to share the same label, the more so the
+larger the weight $A_{ij}$.
+
+\emph{Transductive} method: it predicts only for the unlabelled nodes known at training time.
+\emph{Inductive} method: it learns a function that applies to any node, seen or not, from its
+features and its neighbourhood.
 \end{essdef}
 
-\begin{essdef}[2]{Standing assumptions, the matrices $S$ and $P$}%
+\begin{essdef}[2]{The matrices $P$ and $S$, label matrix, blocks}%
 {semi-supervised-graphs:def:standing}
-Unless stated otherwise the graph has at least two nodes and is
-undirected ($A=A^\top$), simple
-($A_{ii}=0$), connected and non-negatively weighted; then every degree
-$d_i=\sum_jA_{ij}$ is positive. $D=\diag(d_1,\dots,d_n)$, $L=D-A$, and
+In this chapter a graph is undirected, without self-loops, connected, with at least two nodes
+and non-negative weights. Every degree $d_i=\sum_jA_{ij}$ is then positive. With
+$D=\diag(d_1,\dots,d_n)$,
 \[
-  S=D^{-1/2}AD^{-1/2},\qquad P=D^{-1}A,\qquad
-  L_{\mathrm{sym}}=I-S,\qquad L_{\mathrm{rw}}=I-P .
+  P=D^{-1}A,\qquad S=D^{-1/2}AD^{-1/2},\qquad L=D-A,\qquad L_{\mathrm{sym}}=I-S .
 \]
-$P_{ij}=A_{ij}/d_i$ is the probability that a random walk at $v_i$
-steps to $v_j$; its rows sum to $1$. For $C$ classes, the \emph{label
-matrix} $Y\in\R^{n\times C}$ has a one-hot row for a labelled node and
-a zero row for an unlabelled one. Ordering the labelled nodes first
-splits the matrices into blocks:
-$Y=\begin{bsmallmatrix}Y_L\\Y_U\end{bsmallmatrix}$,
-$P=\begin{bsmallmatrix}P_{LL}&P_{LU}\\P_{UL}&P_{UU}
-\end{bsmallmatrix}$.
+$P_{ij}=A_{ij}/d_i$ is the probability that a random walk at $v_i$ steps to $v_j$; the rows of $P$ sum to
+$1$.
+
+\emph{Label matrix} for $C$ classes: $Y\in\R^{n\times C}$ has $Y_{ic}=1$ if $v_i$ is labelled with
+the class $c$, and $0$ otherwise. The row of an unlabelled node is $0$.
+
+\emph{Blocks.} With the $l$ labelled nodes first and the $u=n-l$ unlabelled ones after them,
+\[
+  Y=\begin{bmatrix}Y_L\\Y_U\end{bmatrix},\qquad
+  P=\begin{bmatrix}P_{LL}&P_{LU}\\P_{UL}&P_{UU}\end{bmatrix}.
+\]
+$P_{UL}$ contains the probabilities of the steps from an unlabelled node to a labelled one.
 \end{essdef}
 
 \begin{essthm}[3]{Laplacian quadratic form}%
 {semi-supervised-graphs:thm:laplacian_quadratic}
-For an undirected graph with non-negative weights and every
-$f\in\R^n$,
+Let $L=D-A$ be the Laplacian of an undirected graph with weights $A_{ij}\ge0$ and the set of edges
+$E$. For every $f\in\R^n$,
 \[
-  f^\top Lf=\frac12\sum_{i,j}A_{ij}(f_i-f_j)^2
-  =\sum_{\{i,j\}\in E}A_{ij}(f_i-f_j)^2 .
+  f^\top Lf=\frac12\sum_{i,j}A_{ij}(f_i-f_j)^2=\sum_{\{i,j\}\in E}A_{ij}(f_i-f_j)^2\ge0 .
 \]
-Consequently $L\succeq0$, $L\mathbf 1=\mathbf 0$, and on a connected
-graph the kernel of $L$ is spanned by $\mathbf 1$. Likewise
-$x^\top(D+A)x=\sum_{\{i,j\}\in E}A_{ij}(x_i+x_j)^2\ge0$ for every
-$x\in\R^n$. For a matrix
-$F\in\R^{n\times C}$ with rows $F_i$ (Proposition
-\bk{semi-supervised-graphs:rem:trace_form}),
-$\frac12\sum_{i,j}A_{ij}\norm{F_i-F_j}^2=\tr(F^\top LF)$.
-\esswords{the quadratic form measures how much a signal varies across
-edges; label propagation minimizes it with the labels held fixed, the
-other classical methods use it, or its normalized version, as a
+On a connected graph it is $0$ only for the constant signals. For a matrix $F$ with one row
+$F_i$ per node, $\tr(F^\top LF)=\frac12\sum_{i,j}A_{ij}\norm{F_i-F_j}^2$.
+\esswords{it measures how much a signal varies across the edges. Label propagation minimizes it
+with the labels held fixed; the other classical methods use it, or its normalized version, as a
 penalty.}
+
+\emph{Example.} On the path $v_1-v_2-v_3$ with weights $1$, the signals $(1,1,1)$, $(1,1,-1)$
+and $(1,-1,1)$ give $0$, $4$ and $8$.
 \end{essthm}
 
-\begin{essthm}[2]{Properties of $S$ and $P$; spectral radius}%
+\begin{essthm}[2]{Properties of $S$ and $P$}%
 {semi-supervised-graphs:prop:normalized_properties}
-For a connected undirected graph: $S$ is symmetric; $P$ is
-row-stochastic, and not symmetric unless the graph is regular;
-$P=D^{-1/2}SD^{1/2}$, so $S$ and $P$ have the same eigenvalues; these
-lie in $[-1,1]$, and $1$ is an eigenvalue of $S$ with eigenvector
-$D^{1/2}\mathbf 1$. Hence $L_{\mathrm{sym}}$ and
-$L_{\mathrm{rw}}$ have the same eigenvalues, all in $[0,2]$.
+Let a graph be connected and undirected, with the matrices $P=D^{-1}A$ and
+$S=D^{-1/2}AD^{-1/2}$.
+\begin{tight}
+  \item $S$ is symmetric. The rows of $P$ sum to $1$, and $P$ is not symmetric unless all the
+        degrees are equal.
+  \item $P=D^{-1/2}SD^{1/2}$: the two matrices have the same eigenvalues.
+  \item These eigenvalues lie in $[-1,1]$, and $1$ is an eigenvalue of $S$ with the eigenvector
+        $D^{1/2}\mathbf 1$.
+\end{tight}
+\emph{Example.} On the path $v_1-v_2-v_3$ the degrees are $1,2,1$ and
+\[\renewcommand{\arraystretch}{1.35}
+  S=\begin{bmatrix}0&\frac1{\sqrt2}&0\\\frac1{\sqrt2}&0&\frac1{\sqrt2}\\0&\frac1{\sqrt2}&0
+  \end{bmatrix},\qquad
+  P=\begin{bmatrix}0&1&0\\\frac12&0&\frac12\\0&1&0\end{bmatrix},
+\]
+both with the eigenvalues $1,0,-1$. The rows of $S$ sum to $0.71$, $1.41$, $0.71$.
+\end{essthm}
 
-The \emph{spectral radius} $\rho(M)$ of a square matrix $M$ is the
-largest modulus of its eigenvalues, and
-(Proposition~\bk{semi-supervised-graphs:prop:spectral_powers})
-$M^t\to0$ as $t\to\infty$ if and only if $\rho(M)<1$.
-\esswords{label propagation, label spreading and correct-and-smooth
-have an error of the form $M^te^{(0)}$; they converge because
-$\rho(M)<1$.}
+\begin{essthm}[3]{Powers of a matrix and spectral radius}%
+{semi-supervised-graphs:prop:spectral_powers}
+The \emph{spectral radius} $\rho(M)$ of a square matrix $M$ is the largest modulus of its
+eigenvalues. $M^t\to0$ as $t\to\infty$ if and only if $\rho(M)<1$.
+\esswords{the errors of label propagation, of label spreading and of correct-and-smooth after $t$
+iterations have the form $M^te^{(0)}$: these methods converge because $\rho(M)<1$.}
+
+\emph{Example.} $\begin{bsmallmatrix}0&1/2\\1/2&0\end{bsmallmatrix}$ has the eigenvalues
+$\pm\frac12$, and its powers tend to $0$. $\begin{bsmallmatrix}0&1\\1&0\end{bsmallmatrix}$ has the
+eigenvalues $\pm1$, and its powers oscillate.
 \end{essthm}
 
 \esssection{Label propagation}
 
-\begin{essmethod}[3]{label propagation (Zhu and Ghahramani)}
-Input: the graph, the labels $Y_L$; no features are used.
+\begin{essmethod}[3]{label propagation (Zhu and Ghahramani, 2002)}
+Input: a graph with the adjacency matrix $A$ and the degree matrix $D$, and the rows $Y_L$ of the
+labelled nodes (one column per class). No features are used. Output: a class for each unlabelled node.
 \begin{steps}
-  \item Initialize $Y_U^{(0)}=\mathbf 0$ and compute $P=D^{-1}A$.
-  \item \emph{Diffuse}: $Y^{(t)}=PY^{(t-1)}$ (each node takes the
-        weighted average of its neighbours).
-  \item \emph{Clamp}: reset the labelled rows, $Y_L^{(t)}=Y_L$.
-  \item Repeat 2--3 until $\norm{Y^{(t)}-Y^{(t-1)}}_F<\epsilon$;
-        predict $\hat y_i=\argmax_cY^{(t)}_{ic}$ for
-        $i\in\mathcal V_U$.
+  \item Compute $P=D^{-1}A$, and start from $Y^{(0)}$ with the rows $Y_L$ at the labelled nodes and $0$ at the
+        others.
+  \item \emph{Diffuse}: $Y^{(t)}=P\,Y^{(t-1)}$. Each node takes the weighted average of its
+        neighbours.
+  \item \emph{Clamp}: reset the rows of the labelled nodes to $Y_L$.
+  \item Repeat the steps 2 and 3 until the change is small. Predict
+        $\hat y_i=\argmax_cY_{ic}^{(t)}$.
 \end{steps}
-In blocks, steps 2--3 are
-$Y_U^{(t)}=P_{UL}Y_L+P_{UU}Y_U^{(t-1)}$. One iteration costs
-$O(\abs E\,C)$; the closed form below costs $O(u^3)$ with a dense
-matrix. Ties (a node that no label has reached, equal scores) need a
-convention.
+In blocks, the steps 2 and 3 are $Y_U^{(t)}=P_{UL}Y_L+P_{UU}Y_U^{(t-1)}$. One iteration costs
+$O(\abs E\,C)$ for $\abs E$ edges and $C$ classes.
+
+\emph{Why clamp?} Without it $Y^{(t)}=P^tY^{(0)}$, and on a connected non-bipartite graph all the
+rows tend to the same row: the information on the individual nodes is lost.
 \end{essmethod}
 
-\begin{essthm}[3]{Closed form, convergence, harmonic property}%
+\begin{essthm}[3]{Label propagation: closed form and convergence}%
 {semi-supervised-graphs:thm:lp_closed}
-Let $G$ be connected (with the standing assumptions) and have at least
-one labelled and one unlabelled node. Then $\rho(P_{UU})<1$,
-$I-P_{UU}$ is invertible, and
-label propagation converges, from any $Y_U^{(0)}$, to
+Let a graph be connected, with at least one labelled and at least one unlabelled node. Let
+$P_{UU}$ and $P_{UL}$ be the blocks of the transition matrix $P=D^{-1}A$ for the steps from an
+unlabelled node to an unlabelled, respectively a labelled, one, and $Y_L$ the matrix of the known
+labels. Then $\rho(P_{UU})<1$, the matrix $I-P_{UU}$ is invertible, and the iteration
+$Y_U^{(t)}=P_{UL}Y_L+P_{UU}Y_U^{(t-1)}$ converges, from any start, to
 \[
-  Y_U^*=(I-P_{UU})^{-1}P_{UL}Y_L ,
+  Y_U^*=(I-P_{UU})^{-1}P_{UL}Y_L .
 \]
-whose entries are non-negative and whose rows sum to $1$. (With several
-connected components, this holds as soon as each contains a labelled
-node.)
-A function $f:V\to\R$ is \emph{harmonic} at $v_i$ if
-$f(v_i)=\sum_jP_{ij}f(v_j)$, the weighted average over the neighbours.
-The solution $Y^*$ is, column by column, harmonic on $\mathcal V_U$
-with the boundary values $Y_L$ on $\mathcal V_L$: it solves the
-discrete Dirichlet problem, and it is its only solution
-(Proposition~\bk{semi-supervised-graphs:prop:harmonic}). It is also the
-unique minimizer of $\tr(F^\top LF)$ among the matrices $F$ with
-$F_L=Y_L$ (Proposition~\bk{semi-supervised-graphs:prop:lp_energy}).
-\esswords{three readings of the same matrix: the limit of
-average-and-clamp; the harmonic extension of the labels (equilibrium
-temperatures, or voltages of a resistor network with conductances
-$A_{ij}$); and the probability that a random walk started at an
-unlabelled node first hits a labelled node of class $c$. Started from
-$\mathbf 0$, the scores after $t$ iterations are the probabilities that
-this happens in at most $t$ steps
-(Proposition~\bk{semi-supervised-graphs:prop:walk}).}
+The entries of $Y_U^*$ are non-negative and each of its rows sums to $1$.
+
+\emph{Speed.} The error decreases like $\rho(P_{UU})^t$. On a path with $100$ unlabelled nodes
+between two labelled ends, $\rho(P_{UU})\approx0.9995$, and a factor $10$ takes about $4800$
+iterations.
 \end{essthm}
 
-\begin{essproof}[3]{Existence, fixed point, contraction}%
+\begin{essproof}[3]{Row sums, fixed point, error}%
 {semi-supervised-graphs:thm:lp_closed}
-(1) The rows of $P_{UU}$ sum to $1-q_i\le1$, where $q_i$ is the
-probability of stepping from $v_i$ directly into $\mathcal V_L$, and
-$q_i>0$ for a node adjacent to a labelled node, which exists by
-connectivity: $P_{UU}$ is
-\emph{sub-stochastic}. With connectivity this gives $\rho(P_{UU})<1$
-(next box), so $Y_U^*$ can be \emph{defined} by the formula. (2)
-Substituting shows that $Y_U^*$ is a fixed point of the update. (3)
-The error $e^{(t)}=Y_U^{(t)}-Y_U^*$ satisfies
-$e^{(t)}=P_{UU}e^{(t-1)}=P_{UU}^te^{(0)}\to0$: the terms $P_{UL}Y_L$
-cancel thanks to clamping. (4) Started from rows that are probability
-distributions, every iterate has such rows, and so has the limit.
+Let $P_{UU}$, $P_{UL}$ be the blocks of the transition matrix of a connected graph with
+labelled and unlabelled nodes.
+
+\emph{Spectral radius.} The row of $v_i$ in $P_{UU}$ sums to $1-q_i$, where $q_i\ge0$ is the
+probability of a step from $v_i$ to a labelled node. By connectivity probability is lost
+somewhere in every connected part of the unlabelled subgraph, and this gives $\rho(P_{UU})<1$. So
+$I-P_{UU}$ is invertible.
+
+\emph{Fixed point.} $Y_U^*=(I-P_{UU})^{-1}P_{UL}Y_L$ satisfies
+$Y_U^*=P_{UL}Y_L+P_{UU}Y_U^*$.
+
+\emph{Error.} Subtract this from the iteration: $e^{(t)}=Y_U^{(t)}-Y_U^*$ satisfies
+$e^{(t)}=P_{UU}e^{(t-1)}=P_{UU}^te^{(0)}\to0$.
+
+\emph{Rows.} If the rows of $Y_U^{(0)}$ are probability distributions, those of every iterate are
+too, and so are those of the limit.
 \end{essproof}
 
-\begin{essthm}[2]{Sub-stochastic and irreducible implies
-$\rho<1$}{semi-supervised-graphs:lem:substochastic}
-Let $B\in\R^{u\times u}$ be non-negative with row sums
-$s_i=\sum_jB_{ij}\le1$. If $s_{i_0}<1$ for at least one index $i_0$,
-and $B$ is \emph{irreducible} (for every pair $(i,j)$ there is an
-integer $t\ge0$ with $(B^t)_{ij}>0$, where $B^0=I$), then $\rho(B)<1$.
-\esswords{proof idea: at an entry of largest modulus of an eigenvector,
-$\abs\lambda\le s_m\le1$; if $\abs\lambda=1$, the set of such entries
-has $s_m=1$ and is closed under $B_{mj}>0$, so by irreducibility it
-contains $i_0$, a contradiction. $P_{UU}$ itself need not be
-irreducible: the lemma is applied to each connected component of the
-subgraph of unlabelled nodes, each of which touches a labelled node.}
+\begin{essthm}[3]{Three other readings of the solution}%
+{semi-supervised-graphs:prop:harmonic}
+Let a graph be connected, with labelled and unlabelled nodes, the transition matrix $P=D^{-1}A$
+and the Laplacian $L=D-A$. Let $Y^*$ be the limit of label propagation, with the known labels $Y_L$
+at the labelled nodes.
+\begin{tight}
+  \item \emph{Harmonic extension.} Each column of $Y^*$ is the only function with the given
+        values at the labelled nodes that is \emph{harmonic} at the others, that is, equal to
+        the weighted average of its neighbours, $f_i=\sum_jP_{ij}f_j$ (discrete Dirichlet problem).
+  \item \emph{Smallest variation.} $Y^*$ is the unique minimizer of $\tr(F^\top LF)$ among the
+        matrices $F$ with $F_L=Y_L$.
+  \item \emph{Random walk.} $Y^*_{ic}$ is the probability that a walk started at $v_i$ meets its
+        first labelled node in the class $c$. From the start $Y_U^{(0)}=0$, $Y_{ic}^{(t)}$ is the
+        probability that this happens in at most $t$ steps.
+\end{tight}
+\emph{Example.} $v_3$ is joined to $v_1$ (Red) with the weight $1$ and to $v_2$ (Green) with the
+weight $2$. Its scores are $\frac13(1,0)+\frac23(0,1)=(\frac13,\frac23)$: the predicted class is
+Green, and the first step of the walk goes to $v_2$ with the probability $\frac23$.
 \end{essthm}
 
+\begin{essex}[2]{Label propagation on a path}%
+{semi-supervised-graphs:ex:lp_path}
+Path $0-1-2-3-4$ with weights $1$; the node $0$ is Red, the node $4$ Green. With the rows and
+columns of the unlabelled nodes $1,2,3$, and the columns of $0$ and $4$ in $P_{UL}$,
+\[\renewcommand{\arraystretch}{1.35}
+  P_{UU}=\begin{bmatrix}0&\frac12&0\\\frac12&0&\frac12\\0&\frac12&0\end{bmatrix},\qquad
+  P_{UL}=\begin{bmatrix}\frac12&0\\0&0\\0&\frac12\end{bmatrix},\qquad
+  Y_U^*=\begin{bmatrix}\frac34&\frac14\\\frac12&\frac12\\\frac14&\frac34\end{bmatrix}.
+\]
+The Red scores are a linear interpolation; the node $2$ is tied.
+
+\emph{Spectral radius.} The row of the node $2$ in $P_{UU}$ sums to $1$, and yet
+$\rho(P_{UU})=\frac1{\sqrt2}<1$.
+
+\emph{Random walk.} From the node $1$ a walk of at most three steps meets the node $0$ first with
+the probability $\frac12+\frac18=\frac58$ (paths $1,0$ and $1,2,1,0$): this is the Red score after
+three iterations, and it rises to $\frac34$.
+\end{essex}
+
+\begin{essthm}[1]{A criterion for $\rho<1$}{semi-supervised-graphs:lem:substochastic}
+Let $B$ be a square matrix with non-negative entries whose row sums are at most $1$, one of them being
+smaller than $1$. Assume that $B$ is \emph{irreducible}: for every pair $(i,j)$ there is an integer
+$t\ge0$ with $(B^t)_{ij}>0$, where $B^0=I$. Then $\rho(B)<1$.
+\esswords{mass is lost at one index, and every index can reach it.}
+
+\emph{Use.} For label propagation $P_{UU}$ itself need not be irreducible. The lemma is applied to
+each connected component of the subgraph of the unlabelled nodes: on a connected graph each of them
+touches a labelled node.
+\end{essthm}
+
+\esssection{Label spreading}
+
+\begin{essdef}[3]{Label spreading (Zhou et al., 2004)}{semi-supervised-graphs:thm:ls_closed}
+Let a graph have the matrix $S=D^{-1/2}AD^{-1/2}$, and let $Y^{(0)}$ be the label matrix, with zero
+rows for the unlabelled nodes. For a parameter $\alpha\in(0,1)$ label spreading iterates
+\[
+  Y^{(t)}=\alpha\,S\,Y^{(t-1)}+(1-\alpha)\,Y^{(0)} .
+\]
+The matrix $I-\alpha S$ is invertible, and the iteration converges to
+\[
+  Y^*=(1-\alpha)(I-\alpha S)^{-1}Y^{(0)} .
+\]
+\esswords{soft clamping. The labelled nodes are updated too, and at each step every node is pulled
+back towards its initial value, so a wrong label can be corrected by its neighbours. A large $\alpha$ trusts the graph, a
+small one the labels.}
+
+\emph{Example.} One edge, $v_1$ labelled and $v_2$ not, scores $(1,0)$ at the start. The limit is
+$\bigl(\frac1{1+\alpha},\frac\alpha{1+\alpha}\bigr)$: $(\frac23,\frac13)$ for $\alpha=\frac12$. Label
+propagation gives $(1,1)$.
+\end{essdef}
+
 \esstikz{\begin{tikzpicture}
-\begin{axis}[width=0.6\linewidth, height=4.8cm, xmin=-0.3, xmax=3.3,
+\begin{axis}[width=0.62\linewidth, height=5cm, xmin=-0.3, xmax=3.3,
   ymin=-1.25, ymax=1.25, xtick={0,1,2,3}, ytick={-1,0,1},
   xlabel={node of the path $0-1-2-3$}, ylabel={score},
-  tick label style={font=\scriptsize}, label style={font=\small},
-  legend pos=outer north east, legend style={font=\scriptsize},
+  tick label style={font=\footnotesize}, label style={font=\small},
+  legend pos=outer north east, legend style={font=\footnotesize, cells={anchor=west}},
   extra y ticks={0}, extra y tick labels={},
   extra y tick style={grid=major}]
   \addplot[thick, bookaccent, mark=*] coordinates
     {(0,1) (1,0.3333) (2,-0.3333) (3,-1)};
   \addlegendentry{label propagation}
-  \addplot[thick, bookpitfall, dashed, mark=square*] coordinates
+  \addplot[thick, bookpitfall, dashed, mark=square*,
+    mark options={solid}] coordinates
     {(0,0.5556) (1,0.1571) (2,-0.1571) (3,-0.5556)};
   \addlegendentry{label spreading, $\alpha=0.5$}
 \end{axis}
 \end{tikzpicture}}{Hard and soft clamping on the path $0-1-2-3$, with
-node $0$ labelled $+1$ and node $3$ labelled $-1$ (the values of the
-solution of \exr{semi-supervised-graphs:exr:2}). Label propagation (blue) keeps
+the node $0$ labelled $+1$ and the node $3$ labelled $-1$
+(\exr{semi-supervised-graphs:exr:2}). Label propagation (blue) keeps
 $\pm1$ at the labelled nodes and interpolates linearly,
 $\pm\frac13$ in between. Label spreading with $\alpha=0.5$ (red,
-dashed) gives $\pm\frac59\approx\pm0.556$ at the labelled nodes, which
-are pulled towards their neighbours, and
-$\pm\frac{\sqrt2}{9}\approx\pm0.157$ in between. The signs, hence the
+dashed) gives $\pm\frac59\approx\pm0.556$ at the labelled nodes
+and $\pm\frac{\sqrt2}{9}\approx\pm0.157$ in between. The signs, hence the
 predicted classes, agree.}
 
-\begin{essex}[3]{Label propagation by hand}%
-{semi-supervised-graphs:ex:lp_path}
-\emph{Path $0-1-2-3-4$}, node $0$ Red and node $4$ Green. Then
-$P_{UU}=\begin{bsmallmatrix}0&1/2&0\\1/2&0&1/2\\0&1/2&0
-\end{bsmallmatrix}$ (the row of node $2$ sums to $1$, yet
-$\rho(P_{UU})=1/\sqrt2<1$) and the Red scores of nodes $1,2,3$ are
-$\frac34,\frac12,\frac14$: a linear interpolation, and a walk from
-node $1$ reaches node $0$ before node $4$ with probability $\frac34$.
-\emph{Weighted triangle}: an unlabelled node $v_3$ joined to $v_1$ (Red)
-with weight $1$ and to $v_2$ (Green) with weight $2$ has $d_3=3$ and
-$Y_3^*=\frac13(1,0)+\frac23(0,1)=(\frac13,\frac23)$: the heavier edge
-pulls harder. \emph{Speed}: the error decreases like
-$\rho(P_{UU})^t$; on a path with $100$ unlabelled nodes between two
-labelled ends $\rho(P_{UU})\approx0.9995$, and a factor $10$ takes
-about $4800$ iterations.
-\end{essex}
-
-\esssection{Label spreading and correct-and-smooth}
-
-\begin{essthm}[3]{Label spreading: closed form and energy}%
-{semi-supervised-graphs:thm:ls_closed}
-\emph{Label spreading} (Zhou et al., 2004) iterates, for a parameter
-$\alpha\in(0,1)$ and the initial label matrix $Y^{(0)}$,
-\[
-  Y^{(t)}=\alpha\,S\,Y^{(t-1)}+(1-\alpha)\,Y^{(0)},\qquad
-  S=D^{-1/2}AD^{-1/2}.
-\]
-It converges to $Y^*=(1-\alpha)(I-\alpha S)^{-1}Y^{(0)}$, and the
-inverse exists for all $\alpha\in(0,1)$. Moreover
-(Theorem~\bk{semi-supervised-graphs:thm:ls_energy}) $Y^*$ is the unique
-minimizer over $F\in\R^{n\times C}$, with rows $F_i$, of
+\begin{essthm}[2]{Label spreading minimizes an energy}%
+{semi-supervised-graphs:thm:ls_energy}
+Let a graph have the set of edges $E$, the weights $A_{ij}$, the degrees $d_i$ and
+$S=D^{-1/2}AD^{-1/2}$. For $\alpha\in(0,1)$, the limit
+$Y^*=(1-\alpha)(I-\alpha S)^{-1}Y^{(0)}$ of label spreading is the unique minimizer, over the
+matrices $F$ with rows $F_i$, of
 \[
   \mathcal E(F)=\sum_{\{i,j\}\in E}A_{ij}
   \Bigl\|\frac{F_i}{\sqrt{d_i}}-\frac{F_j}{\sqrt{d_j}}\Bigr\|^2
   +\frac{1-\alpha}{\alpha}\sum_{i=1}^n\norm{F_i-Y_i^{(0)}}^2 .
 \]
-\esswords{soft clamping: labelled nodes are updated too, and a spring
-of strength $1-\alpha$ pulls every node back to its initial value, so
-a wrong label does not propagate unchecked. A large $\alpha$ trusts the
-graph, a small one the labels; but as $\alpha\to1$, on a connected
-graph, row $i$ of $Y^*$ tends to $\sqrt{d_i}$ times a common row, and
-all nodes get the same class, barring a tie
-(Proposition~\bk{semi-supervised-graphs:prop:ls_limit}). The first term of
-$\mathcal E$ is $\tr(F^\top L_{\mathrm{sym}}F)$.}
+\esswords{smooth over the graph, but not far from the initial labels. The first term is
+$\tr\bigl(F^\top(I-S)F\bigr)$.}
 \end{essthm}
 
 \begin{essproof}[2]{Eigenvalues of $S$, then the gradient}%
-{semi-supervised-graphs:thm:ls_closed}
-The eigenvalues of $S$ lie in $[-1,1]$, so those of $I-\alpha S$ lie in
-$[1-\alpha,1+\alpha]$: it is positive definite. $Y^*$ is a fixed point,
-and the error obeys $e^{(t)}=(\alpha S)^te^{(0)}\to0$ since
-$\rho(\alpha S)\le\alpha<1$. For the energy, column by column,
-$\mathcal E(f)=f^\top(I-S)f+\frac{1-\alpha}{\alpha}\norm{f-y^{(0)}}^2$;
-setting the gradient to zero gives $f=\alpha Sf+(1-\alpha)y^{(0)}$,
-and the Hessian $\frac2\alpha I-2S$ is positive definite.
+{semi-supervised-graphs:thm:ls_energy}
+Let $S=D^{-1/2}AD^{-1/2}$, whose eigenvalues lie in $[-1,1]$, and $0<\alpha<1$.
+
+\emph{Convergence.} The eigenvalues of $I-\alpha S$ are at least $1-\alpha>0$, so the matrix is
+invertible. $Y^*=(1-\alpha)(I-\alpha S)^{-1}Y^{(0)}$ is a fixed point of the iteration, and the
+error satisfies $e^{(t)}=(\alpha S)^te^{(0)}\to0$, because $\rho(\alpha S)\le\alpha<1$.
+
+\emph{Minimum.} For one column $f$ of $F$ and $y$ of $Y^{(0)}$ the energy is
+$f^\top(I-S)f+\frac{1-\alpha}\alpha\norm{f-y}^2$. Its gradient is $0$ when
+$f=\alpha Sf+(1-\alpha)y$, the equation of the fixed point. Its Hessian
+$\frac2\alpha I-2S$ is positive definite, so the minimizer is unique.
 \end{essproof}
 
-\begin{essmethod}[3]{correct and smooth (Huang et al.)}
-Input: soft predictions $\hat Y\in\R^{n\times C}$ (rows of class
-probabilities) of a base model
-trained on the features alone (an MLP, a linear model), the labels
-$Y_L$, parameters $\alpha,\beta\in(0,1)$.
+\begin{essthm}[2]{Label spreading as $\alpha\to1$}{semi-supervised-graphs:prop:ls_limit}
+Let a graph be connected with the degrees $d_i$ and $S=D^{-1/2}AD^{-1/2}$. The matrix
+$(1-\alpha)(I-\alpha S)^{-1}$ multiplies the component along an eigenvector of $S$ with the
+eigenvalue $\mu$ by $\frac{1-\alpha}{1-\alpha\mu}$. For $\mu=1$ this factor is $1$; for the others
+it tends to $0$ as $\alpha\to1$. Therefore
+\[
+  Y^*_{ic}\longrightarrow\frac{\sqrt{d_i}}{\sum_kd_k}\,s_c,\qquad
+  s_c=\sum_{j\text{ labelled } c}\sqrt{d_j}\qquad(\alpha\to1).
+\]
+\esswords{if one $s_c$ is larger than the others, an $\alpha$ too close to $1$ gives the same class
+to every node.}
+\end{essthm}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=9.2cm, height=4.6cm, xmin=-1, xmax=1.02, ymin=0, ymax=1.08,
+  xlabel={eigenvalue $\mu$ of $S$}, ylabel={factor $\frac{1-\alpha}{1-\alpha\mu}$},
+  xtick={-1,-0.5,0,0.5,1}, ytick={0,0.5,1}, grid=major, grid style={gray!25},
+  tick label style={font=\footnotesize}, label style={font=\small},
+  legend style={font=\small, draw=none, fill=none, at={(1.03,0.5)}, anchor=west, cells={anchor=west}}]
+\addplot[bookaccent, thick, domain=-1:1, samples=60] {0.5/(1-0.5*x)};
+\addplot[bookexample, thick, dashed, domain=-1:0.8, samples=60, forget plot] {0.1/(1-0.9*x)};
+\addplot[bookexample, thick, dashed, domain=0.8:1, samples=60] {0.1/(1-0.9*x)};
+\addplot[bookpitfall, thick, densely dotted, domain=-1:0.9, samples=60, forget plot] {0.01/(1-0.99*x)};
+\addplot[bookpitfall, thick, densely dotted, domain=0.9:1, samples=120] {0.01/(1-0.99*x)};
+\addplot[only marks, mark=*, mark size=1.8pt, black] coordinates {(1,1)};
+\legend{$\alpha=0.5$, $\alpha=0.9$, $\alpha=0.99$}
+\end{axis}
+\end{tikzpicture}}{The factor $\frac{1-\alpha}{1-\alpha\mu}$ of label spreading for
+$\alpha=0.5$ (blue), $0.9$ (orange, dashed) and $0.99$ (red, dotted). At $\mu=1$ (black dot) it is
+$1$ for every $\alpha$; elsewhere it tends to $0$ as $\alpha\to1$ (book,
+Figure~\bk{semi-supervised-graphs:fig:ls_factor}).}
+
+\esssection{Correct and smooth}
+
+\begin{essmethod}[3]{correct and smooth (Huang et al., 2021)}
+Input: for each node $i$ a vector $\hat Y_i$ of class probabilities, predicted by a base model
+from the features alone; the one-hot labels $Y_i$ of the labelled nodes; the matrix
+$S=D^{-1/2}AD^{-1/2}$ of the graph; $\alpha,\beta\in(0,1)$. Output: a class for each node.
 \begin{steps}
-  \item \emph{Residuals.} $R_i=Y_i-\hat Y_i$ on the labelled nodes,
-        $R_i=\mathbf 0$ on the unlabelled ones.
-  \item \emph{Correct.} Spread the residuals:
-        $R^{(t+1)}=(1-\alpha)R+\alpha SR^{(t)}$, with limit
-        $R^*=(1-\alpha)(I-\alpha S)^{-1}R$. Set
-        $\hat Y^{\text{corr}}_i=Y_i$ on labelled nodes and
-        $\hat Y^{\text{corr}}_i=\hat Y_i+R^*_i$ on unlabelled ones.
-  \item \emph{Smooth.} Spread the corrected predictions:
-        $Z^{(t+1)}=(1-\beta)\hat Y^{\text{corr}}+\beta SZ^{(t)}$, with
-        limit $Z^*=(1-\beta)(I-\beta S)^{-1}\hat Y^{\text{corr}}$;
-        predict $\argmax_cZ^*_{ic}$.
+  \item \emph{Errors.} $R_i=Y_i-\hat Y_i$ at the labelled nodes, $R_i=\mathbf 0$ at the others.
+  \item \emph{Correct.} Spread the errors, $R^{(t+1)}=(1-\alpha)R+\alpha SR^{(t)}$, with the limit
+        $R^*=(1-\alpha)(I-\alpha S)^{-1}R$. Set $\hat Y^{\text{corr}}_i=Y_i$ at the labelled nodes
+        and $\hat Y^{\text{corr}}_i=\hat Y_i+R^*_i$ at the others.
+  \item \emph{Smooth.} Spread the corrected predictions,
+        $Z^{(t+1)}=(1-\beta)\hat Y^{\text{corr}}+\beta SZ^{(t)}$, with the limit
+        $Z^*=(1-\beta)(I-\beta S)^{-1}\hat Y^{\text{corr}}$.
+  \item Predict $\argmax_cZ^*_{ic}$.
 \end{steps}
-In practice each stage runs a few steps (for instance
-$\alpha=\beta=0.7$, $10$ iterations). The assumption: the errors of the
-base model are correlated along edges, so the errors known on labelled
-nodes inform their neighbours. No gradient is computed. Since
-$\norm{R^*}_F\le\norm R_F$, the authors rescale the correction
-(Remark~\bk{semi-supervised-graphs:rem:cs_scaling}): \emph{autoscale}
-adds $\bar r\,R^*_i/\norm{R^*_i}_1$, with $\bar r$ the mean $\ell^1$ norm
-of the known residuals; \emph{FDiff-scale} propagates $R$ by label
-propagation (with $P$, known residuals fixed) and adds $s$ times the
-result.
+\emph{Assumption.} The errors of the base model are similar at neighbouring nodes. A few
+iterations are enough in practice (for instance $\alpha=\beta=0.7$, ten iterations); no gradient is
+computed.
 \end{essmethod}
 
 \begin{essthm}[2]{Both stages are regularized least squares}%
 {semi-supervised-graphs:prop:cs_template}
-For a target matrix $B\in\R^{n\times C}$ and $\lambda>0$, the problem
+Let a graph have the set of edges $E$, the weights $A_{ij}$, the degrees $d_i$,
+$S=D^{-1/2}AD^{-1/2}$ and $L_{\mathrm{sym}}=I-S$. Let $B$ be a matrix with one row per node, and $\lambda>0$. The problem
 \[
-  \min_{F\in\R^{n\times C}}\ \norm{F-B}_F^2
-  +\lambda\sum_{\{i,j\}\in E}A_{ij}
+  \min_F\ \norm{F-B}_F^2+\lambda\sum_{\{i,j\}\in E}A_{ij}
   \Bigl\|\frac{F_i}{\sqrt{d_i}}-\frac{F_j}{\sqrt{d_j}}\Bigr\|^2
 \]
-(the second term is $\lambda\tr(F^\top L_{\mathrm{sym}}F)$) has the
-unique minimizer $(I+\lambda L_{\mathrm{sym}})^{-1}B
-=(1-\alpha)(I-\alpha S)^{-1}B$ with $\alpha=\lambda/(1+\lambda)$, that is
-$\lambda=\alpha/(1-\alpha)$. The correct step is the case $B=R$
-(Theorem~\bk{semi-supervised-graphs:thm:cs_correct_opt}), the smooth
-step the case $B=\hat Y^{\text{corr}}$, $\lambda=\beta/(1-\beta)$
-(Theorem~\bk{semi-supervised-graphs:thm:cs_smooth_opt}), and label
-spreading the case $B=Y^{(0)}$.
-\esswords{$\alpha$ and $\beta$ are trade-offs between fidelity to the
-input and smoothness on the graph; a large $\alpha$ spreads the errors
-far.}
+has the unique minimizer
+\[
+  (I+\lambda L_{\mathrm{sym}})^{-1}B=(1-\alpha)(I-\alpha S)^{-1}B,\qquad
+  \alpha=\frac\lambda{1+\lambda},\quad \lambda=\frac\alpha{1-\alpha} .
+\]
+\esswords{stay close to the input $B$, and vary little across the edges. Label spreading is the
+case where $B$ is the label matrix; the correct step has the errors for $B$; the smooth step has the corrected
+predictions, with $\beta$ in the place of $\alpha$.}
+
+\emph{Example.} $\alpha=0.9$ is the weight $\lambda=9$: the errors travel far. $\alpha=0.1$ is
+$\lambda=\frac19$: they stay near the labelled nodes.
 \end{essthm}
 
 \begin{essex}[2]{Correct and smooth on five nodes}%
-{semi-supervised-graphs:fig:cs_error}
-Edges $v_1v_3$, $v_1v_4$, $v_2v_4$, $v_2v_5$, $v_3v_4$; $v_1$ is Red
-with base prediction $(.70,.30)$, $v_2$ Green with $(.40,.60)$, so
-$R_1=(+.3,-.3)$, $R_2=(-.4,+.4)$; $\alpha=\beta=0.7$. The first
-product $SR$ gives $v_3$ $(+.15,-.15)$ (from $v_1$), $v_5$
-$(-.28,+.28)$ (from $v_2$), and $v_4$ only $(-.04,+.04)$: the two
-opposite errors nearly cancel. Final result, row-normalized: $v_3$
-$(.60,.40)\to(.63,.37)$, $v_4$ $(.55,.45)\to(.54,.46)$, $v_5$
-$(.45,.55)\to(.33,.67)$; the weak lean of $v_5$ towards Green has
-become clearer.
+{semi-supervised-graphs:tab:cs}
+Edges $v_1v_3$, $v_1v_4$, $v_2v_4$, $v_2v_5$, $v_3v_4$. The node $v_1$ is Red and $v_2$ Green; the
+others are unlabelled. With $\alpha=\beta=0.7$ the pairs (Red, Green) are
+\begin{center}
+\begin{tabular}{lcccc}
+ & base $\hat Y$ & error $R$ & corrected & smoothed, normalized\\
+\hline
+\rule{0pt}{2.5ex}$v_1$ (Red) & $(.70,.30)$ & $(+.30,-.30)$ & $(1.00,0.00)$ & $(.72,.28)$\\
+$v_2$ (Green) & $(.40,.60)$ & $(-.40,+.40)$ & $(0.00,1.00)$ & $(.30,.70)$\\
+$v_3$ & $(.60,.40)$ & $0$ & $(.63,.37)$ & $(.63,.37)$\\
+$v_4$ & $(.55,.45)$ & $0$ & $(.54,.46)$ & $(.54,.46)$\\
+$v_5$ & $(.45,.55)$ & $0$ & $(.37,.63)$ & $(.33,.67)$
+\end{tabular}
+\end{center}
+The node $v_4$ is a neighbour of both labelled nodes, and their opposite errors nearly cancel. The
+only neighbour of $v_5$ is $v_2$: its weak preference for Green becomes clearer.
 \end{essex}
+
+\begin{essthm}[1]{The size of the correction}{semi-supervised-graphs:rem:cs_scaling}
+Let $R$ be the matrix of the errors of a base model, known at the labelled nodes and $0$ at the
+others, and $R^*=(1-\alpha)(I-\alpha S)^{-1}R$ the propagated errors, with
+$S=D^{-1/2}AD^{-1/2}$ and $0<\alpha<1$. Then $\norm{R^*}_F\le\norm R_F$: the propagation shrinks the
+errors. Two rescalings are used at the unlabelled nodes.
+\begin{tight}
+  \item \emph{Autoscale}: add $\bar r\,R^*_i/\norm{R^*_i}_1$ to the prediction $\hat Y_i$, where
+        $\norm\cdot_1$ is the sum of the absolute values and $\bar r$ the mean of $\norm{R_j}_1$ over the
+        labelled nodes. (Even a correction that is nearly $0$ gets the full size.)
+  \item \emph{FDiff-scale}: propagate the errors by label propagation, with the known errors held
+        fixed, and add $s$ times the result, with $s>0$ chosen by validation.
+\end{tight}
+\end{essthm}
 
 \esssection{Graph regularization}
 
 \begin{essdef}[3]{Graph-regularized objective}%
 {semi-supervised-graphs:def:graph_reg}
-For a parametric model $f_\theta:\R^d\to\R^C$ mapping node features to
-class scores, a loss $\ell$ and $\lambda>0$,
+Let a graph with the weights $A_{ij}$ have the feature vector $x_i\in\R^d$ at the node $i$ and the
+labels $y_i$ at the nodes of $\mathcal V_L$. For a model $f_\theta:\R^d\to\R^C$ that gives class
+scores, a loss $\ell$ and $\lambda>0$,
 \[
   J(\theta)=\sum_{i\in\mathcal V_L}\ell\bigl(f_\theta(x_i),y_i\bigr)
-  +\lambda\,\frac12\sum_{i,j}A_{ij}
-  \norm{f_\theta(x_i)-f_\theta(x_j)}^2
-  =\sum_{i\in\mathcal V_L}\ell\bigl(f_\theta(x_i),y_i\bigr)
-  +\lambda\tr(F^\top LF),
+  +\lambda\,\frac12\sum_{i,j}A_{ij}\norm{f_\theta(x_i)-f_\theta(x_j)}^2 .
 \]
-where row $i$ of $F\in\R^{n\times C}$ contains the coordinates of
-$f_\theta(x_i)$.
-\esswords{the supervised loss sees the labelled nodes; the penalty
-sees \emph{all} nodes, and this is how unlabelled data enter the
-training. The graph is in the loss only, so prediction needs no graph.
-\emph{Neural graph learning} takes a neural network for $f_\theta$ and
-can penalize the representations of one or several layers $k$, with
-weights $\lambda_k\ge0$.}
+\esswords{the supervised loss sees the labelled nodes; the penalty sees \emph{all} the nodes, and
+this is how the unlabelled ones enter the training. The graph is in the loss only: a prediction
+needs no graph.}
+
+\emph{With the Laplacian.} The penalty is $\lambda\tr(F^\top LF)$, where the $i$-th row of $F$
+contains the coordinates of $f_\theta(x_i)$.
+
+\emph{Neural graph learning} takes a neural network for $f_\theta$, and can penalize in the same way
+the hidden representations of one or several layers.
 \end{essdef}
 
-\begin{essthm}[3]{Manifold regularization: extended representer
+\begin{essex}[1]{The penalty on a path}{semi-supervised-graphs:ex:trace_form_symbolic}
+On the path $v_1-v_2-v_3$ with weights $1$, a model gives the scores $(2,0)$ at $v_1$ and $(1,1)$ at
+$v_2$ and at $v_3$. The first edge contributes $\norm{(2,0)-(1,1)}^2=2$, the second $0$: the
+penalty is $2$.
+
+With the trace: the columns of $F$ are those of $(2,1,1)$ and $(0,1,1)$, and
+$\tr(F^\top LF)$ is the sum of the two quadratic forms $(2-1)^2+0=1$ and $(0-1)^2+0=1$.
+\end{essex}
+
+\begin{essthm}[2]{Manifold regularization: extended representer
 theorem}{semi-supervised-graphs:thm:manifold_reg}
-Let $\mathcal H_K$ be an RKHS with kernel $K$, and
-$x_1,\dots,x_n\in\mathcal X$ all the data points, the first $l$ of
-which are labelled with targets $y_1,\dots,y_l\in\R$. Let $L$ be the
-Laplacian of a graph built on all $n$ points (for instance $k$ nearest
-neighbours with Gaussian weights), $\ell:\R\times\R\to\R$ any loss
-function, $\gamma_A>0$, $\gamma_I\ge0$, and
-$\mathbf f=(f(x_1),\dots,f(x_n))$. Every minimizer $f^*$ (if one
-exists) of
+Let $\mathcal H_K$ be a reproducing kernel Hilbert space with the kernel $K$. Let
+$x_1,\dots,x_n\in\mathcal X$ be all the data points, the first $l$ of them with targets
+$y_1,\dots,y_l\in\R$. Let $L$ be the Laplacian of a graph built on the $n$ points, for instance by
+joining nearest neighbours. Let $\ell:\R\times\R\to\R$ be any loss, $\gamma_A>0$ and $\gamma_I\ge0$. Every minimizer $f^*$ (if one exists) of
 \[
-  \min_{f\in\mathcal H_K}\ \frac1l\sum_{i=1}^l\ell\bigl(f(x_i),y_i\bigr)
+  \frac1l\sum_{i=1}^l\ell\bigl(f(x_i),y_i\bigr)
   +\gamma_A\norm f_{\mathcal H_K}^2
-  +\frac{\gamma_I}{n^2}\,\mathbf f^\top L\,\mathbf f
+  +\frac{\gamma_I}{n^2}\,\mathbf f^\top L\,\mathbf f,\qquad
+  \mathbf f=(f(x_1),\dots,f(x_n)),
 \]
-has the form $f^*(x)=\sum_{i=1}^n\alpha_i^*K(x,x_i)$ for some
-$\boldsymbol\alpha^*\in\R^n$: an expansion over \emph{all} $n$ points,
-labelled or not.
-\esswords{the ambient penalty $\gamma_A\norm f^2$ asks for smoothness
-in the input space; the intrinsic penalty asks for smoothness along
-the data, as sampled by the graph (the \emph{manifold assumption}).
-With $\gamma_I=0$ this is a standard supervised kernel method.}
+over $f\in\mathcal H_K$ has the form
+\[
+  f^*(x)=\sum_{i=1}^n\alpha_i\,K(x,x_i)\qquad\text{for some }\alpha_1,\dots,\alpha_n\in\R .
+\]
+\esswords{the sum runs over \emph{all} the points, labelled or not. The first penalty asks for
+smoothness in the input space, the second for smoothness along the data, as sampled by the graph
+(the \emph{manifold assumption}). With $\gamma_I=0$ this is an ordinary kernel method on the $l$
+labelled points.}
 \end{essthm}
 
 \begin{essproof}[2]{Project onto the span of the kernel sections}%
 {semi-supervised-graphs:thm:manifold_reg}
+Let $J$ be the objective: a loss at $l$ of the points $x_1,\dots,x_n$, the penalty
+$\gamma_A\norm f^2$ and the penalty $\frac{\gamma_I}{n^2}\mathbf f^\top L\mathbf f$ on the values
+$f(x_1),\dots,f(x_n)$.
+
 Write $f=f_\parallel+f_\perp$ with $f_\parallel$ in
-$M=\operatorname{span}\{K(\cdot,x_1),\dots,K(\cdot,x_n)\}$ and
-$f_\perp\in M^\perp$. By the reproducing property
-$f(x_i)=f_\parallel(x_i)$ for all $n$ points, so the loss and the
-intrinsic term see only $f_\parallel$, while
-$\norm f^2=\norm{f_\parallel}^2+\norm{f_\perp}^2$. Hence
-$J(f)-J(f_\parallel)=\gamma_A\norm{f_\perp}^2\ge0$, and a minimizer
-has $f_\perp=0$.
+$M=\operatorname{span}\{K(\cdot,x_1),\dots,K(\cdot,x_n)\}$ and $f_\perp$ orthogonal to $M$. By the
+reproducing property $f_\perp(x_i)=\inner{f_\perp}{K(\cdot,x_i)}=0$, so $f(x_i)=f_\parallel(x_i)$
+at the $n$ points. The loss and the graph penalty do not see $f_\perp$.
+
+By Pythagoras $\norm f^2=\norm{f_\parallel}^2+\norm{f_\perp}^2$. Hence
+$J(f)-J(f_\parallel)=\gamma_A\norm{f_\perp}^2\ge0$, and a minimizer has $f_\perp=0$.
 \end{essproof}
 
-\begin{essmethod}[2]{Laplacian regularized least squares (LapRLS)}
+\begin{essmethod}[1]{Laplacian regularized least squares (LapRLS)}
+Input: $n$ points $x_i$, the first $l$ with targets $\mathbf y=(y_1,\dots,y_l)$; a kernel $K$;
+$\gamma_A>0$, $\gamma_I\ge0$. Output: a function $f$ on the whole input space.
 \begin{steps}
-  \item Choose a kernel $K$ and compute the Gram matrix
-        $(K_n)_{ij}=K(x_i,x_j)$ of all $n$ points; let
-        $K_l$ be its $l$ rows of labelled points.
-  \item Build a similarity graph on all $n$ points and its Laplacian
-        $L$.
-  \item With $f=\sum_j\alpha_jK(\cdot,x_j)$:
-        $\mathbf f=K_n\boldsymbol\alpha$,
-        $\norm f^2=\boldsymbol\alpha^\top K_n\boldsymbol\alpha$,
-        $\mathbf f^\top L\mathbf f=\boldsymbol\alpha^\top K_nL
-        K_n\boldsymbol\alpha$; the problem in
-                $\boldsymbol\alpha$ has the same minimizers
-        (Theorem~\bk{semi-supervised-graphs:thm:manifold_kernelized})
-        and is convex for a convex loss. For the
-        squared loss solve
+  \item Compute the Gram matrix $K_n\in\R^{n\times n}$, $(K_n)_{ij}=K(x_i,x_j)$. Let $K_l$ be the
+        $l\times n$ matrix of its first $l$ rows.
+  \item Build a similarity graph on the $n$ points and its Laplacian $L$.
+  \item Look for $f=\sum_j\alpha_jK(\cdot,x_j)$. The values at the points are those of
+        $K_n\boldsymbol\alpha$, and $\norm f^2=\boldsymbol\alpha^\top K_n\boldsymbol\alpha$. For the
+        squared loss the gradient is zero when
         \[
           \Bigl(\frac1lK_l^\top K_l+\gamma_AK_n
-          +\frac{\gamma_I}{n^2}K_nLK_n\Bigr)
-          \boldsymbol\alpha=\frac1lK_l^\top\mathbf y .
+          +\frac{\gamma_I}{n^2}K_nLK_n\Bigr)\boldsymbol\alpha=\frac1lK_l^\top\mathbf y .
         \]
-  \item Predict with $f(x)=\sum_{i=1}^n\alpha_iK(x,x_i)$, at any
-        point: the method is inductive.
+        Solve this linear system, in $O(n^3)$ operations.
+  \item Predict with $f(x)=\sum_{i=1}^n\alpha_iK(x,x_i)$ at any point $x$: the method is
+        inductive.
 \end{steps}
-With the hinge loss the same construction is the Laplacian SVM
-(LapSVM). The linear system costs $O(n^3)$.
+With the hinge loss the same problem in $\boldsymbol\alpha$ is convex; it is the Laplacian SVM
+(LapSVM).
 \end{essmethod}
 
 \begin{essex}[2]{Two moons, four labels}%
 {semi-supervised-graphs:ex:manifold_two_moons}
-$n=200$ points on two moons, $l=4$ labels (two per class), Gaussian
-kernel of width $\sigma_K=0.5$, $\gamma_A=0.01$, a $10$-nearest-neighbour
-graph with Gaussian weights. Accuracy on all points: $80.5\%$ for
-$\gamma_I=0$ (kernel ridge regression on four points, whose boundary
-cuts through both moons), $81.0\%$ for $\gamma_I=1$, $97.0\%$ for
-$\gamma_I=10^2$, $100\%$ for $\gamma_I=10^4$ (the boundary moves into
-the gap between the moons). What matters is the effective weight
-$\gamma_I/n^2$, here $0.25$ for $\gamma_I=10^4$; a much larger one
-pulls $f^*$ towards a constant, since the graph is connected (here
-towards $0$, the sum of the four labels).
+There are $n=200$ points on two moons, and only four labels, two per class. The method is Laplacian
+regularized least squares with a Gaussian kernel of width $0.5$, $\gamma_A=0.01$, and the graph of
+the $10$ nearest neighbours with Gaussian weights. The accuracy on all the points is
+\begin{center}
+\begin{tabular}{lcccc}
+weight $\gamma_I$ of the graph penalty & $0$ & $1$ & $10^2$ & $10^4$\\
+\hline
+\rule{0pt}{2.5ex}accuracy & $80.5\%$ & $81.0\%$ & $97.0\%$ & $100\%$
+\end{tabular}
+\end{center}
+\emph{Without the graph} the boundary depends on the four labelled points only, and cuts through both
+moons. \emph{With the graph} it moves into the gap between them.
+
+\emph{Too large a $\gamma_I$} is useless: the graph is connected, so $f$ is pulled towards a
+constant, here $0$, because the four labels $\pm1$ have the sum $0$.
 \end{essex}
 
-\esssection{Graph neural networks and pretraining}
+\esstikz{\begin{tikzpicture}[baseline]
+\begin{axis}[
+  width=0.5\linewidth, height=4.8cm, title={$\gamma_I = 0$ (no graph)}, title style={font=\small},
+  xmin=-1.4, xmax=2.4, ymin=-0.8, ymax=1.3, xtick=\empty, ytick=\empty]
+\addplot[only marks, mark=*, mark size=1pt, bookaccent!70] coordinates {(1.63,-0.43) (-0.05,0.27) (1.77,-0.19) (1.90,-0.06) (0.89,-0.49) (1.14,-0.56) (-0.37,0.76) (0.22,-0.25) (1.81,-0.17) (1.26,-0.36) (-0.82,0.69) (0.30,-0.29) (-0.82,0.89) (1.96,0.01) (0.86,-0.47) (1.29,-0.32) (-0.25,1.07) (0.23,-0.02) (1.88,-0.10) (1.87,0.03) (0.12,-0.05) (0.12,0.84) (-0.26,0.75) (0.96,-0.44) (0.03,0.22) (1.89,0.23) (0.46,-0.19) (-0.08,0.39) (0.57,-0.45) (-0.40,0.86) (0.11,0.05) (1.55,-0.34) (-0.35,0.98) (-0.72,0.63) (0.16,-0.15) (0.91,-0.45) (-0.74,0.82) (0.36,-0.20) (2.04,0.04) (1.08,-0.50) (1.19,-0.49) (0.22,0.93) (-0.21,1.00) (0.29,-0.27) (1.75,-0.17) (1.09,-0.45) (-0.17,1.03) (1.50,-0.36) (0.08,0.97) (0.65,-0.48) (0.37,-0.49) (-0.21,0.56) (0.81,-0.39) (0.06,0.17) (0.73,-0.32) (2.01,0.12) (-0.10,0.97) (0.64,-0.54) (2.02,0.49) (0.02,0.24) (-0.34,1.09) (-0.36,0.97) (0.61,-0.39) (1.99,0.37) (1.99,0.22) (-0.67,0.78) (2.01,0.34) (1.78,-0.11) (1.74,-0.25) (0.46,-0.27) (0.06,0.05) (1.32,-0.65) (1.98,0.34) (0.06,1.13) (0.10,0.35) (-0.49,1.00) (1.56,-0.35) (0.21,0.86) (-0.59,0.80) (0.05,1.04) (-0.06,1.11) (1.48,-0.54) (1.96,0.16) (0.59,-0.40) (-0.67,0.55) (-0.05,0.31) (-0.00,0.99) (-0.10,0.38) (-0.82,0.69) (0.21,0.06) (1.29,-0.39) (1.97,0.53) (-0.54,0.72) (0.25,-0.18) (1.24,-0.36) (1.58,-0.12) (1.13,-0.36) (2.03,0.51) (0.06,0.02) (-0.02,0.49) (-0.43,0.99) (-0.42,0.89) (0.25,0.07) (1.33,-0.46) (-0.02,0.19) (0.48,-0.38) (1.68,-0.42) (0.64,-0.34) (-0.22,0.95) (1.27,-0.48) (0.32,-0.12) (0.19,0.03) (1.15,-0.51) (1.47,-0.30) (0.43,-0.44) (1.63,-0.05) (0.67,-0.39) (1.55,-0.37) (0.95,-0.62) (-0.71,0.47) (0.17,0.02) (0.94,-0.42) (-0.68,0.65) (-0.72,0.57) (1.48,-0.37) (1.92,0.20) (1.84,-0.31) (1.95,0.29) (-0.11,0.85) (0.81,-0.56) (-0.64,0.79) (-0.03,0.35) (-0.54,0.87) (1.83,0.22) (0.20,-0.00) (0.15,1.01) (1.60,-0.20)};
+\addplot[only marks, mark=*, mark size=1pt, bookpitfall!70] coordinates {(0.80,0.51) (-1.04,-0.14) (0.97,0.24) (0.88,0.36) (0.98,0.20) (0.57,0.90) (0.33,0.87) (0.23,1.00) (0.90,0.54) (0.76,0.69) (0.94,0.08) (-0.83,0.55) (0.64,0.70) (1.05,0.16) (-0.85,0.05) (0.77,0.64) (0.53,0.69) (-1.03,0.20) (0.90,0.51) (-1.13,0.25) (-0.95,0.49) (-1.01,0.48) (-0.95,0.42) (0.94,0.40) (0.58,0.80) (0.93,0.03) (0.41,0.91) (1.02,0.37) (-1.05,0.28) (1.05,-0.04) (-0.85,0.40) (-0.99,0.09) (-0.82,0.38) (0.93,0.36) (0.52,0.66) (0.71,0.46) (0.86,0.59) (0.88,0.01) (1.01,0.32) (-1.06,0.48) (-1.03,0.20) (0.86,0.42) (0.45,0.98) (1.02,0.09) (0.27,1.05) (0.84,0.42) (0.33,0.89) (0.56,0.99) (0.65,0.78) (0.63,0.84) (0.44,0.86) (0.62,0.86) (-1.11,0.04) (-0.95,0.53) (1.76,0.46) (0.54,0.73) (-0.92,0.49) (0.34,1.00) (-0.86,0.38) (-0.93,0.40) (0.43,0.95) (0.82,0.49) (0.93,0.26)};
+\addplot[only marks, mark=square*, mark size=3pt, bookaccent] coordinates {(1.63,-0.43) (-0.05,0.27)};
+\addplot[only marks, mark=triangle*, mark size=3.5pt, bookpitfall] coordinates {(0.80,0.51) (-1.04,-0.14)};
+\node[font=\footnotesize, anchor=south west] at (axis cs:-1.35,-0.78) {accuracy 80.5\%};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[baseline]
+\begin{axis}[
+  width=0.5\linewidth, height=4.8cm, title={$\gamma_I = 10^4$ (with the graph)}, title style={font=\small},
+  xmin=-1.4, xmax=2.4, ymin=-0.8, ymax=1.3, xtick=\empty, ytick=\empty]
+\addplot[only marks, mark=*, mark size=1pt, bookaccent!70] coordinates {(1.63,-0.43) (-0.05,0.27) (1.77,-0.19) (1.90,-0.06) (0.89,-0.49) (1.14,-0.56) (0.22,-0.25) (1.81,-0.17) (1.26,-0.36) (0.30,-0.29) (1.96,0.01) (0.86,-0.47) (1.29,-0.32) (0.23,-0.02) (1.88,-0.10) (1.87,0.03) (0.12,-0.05) (0.96,-0.44) (0.03,0.22) (1.89,0.23) (0.46,-0.19) (-0.08,0.39) (0.57,-0.45) (0.11,0.05) (1.55,-0.34) (0.16,-0.15) (0.91,-0.45) (0.36,-0.20) (2.04,0.04) (1.08,-0.50) (1.19,-0.49) (0.29,-0.27) (1.75,-0.17) (1.09,-0.45) (1.50,-0.36) (0.65,-0.48) (0.37,-0.49) (-0.21,0.56) (0.81,-0.39) (0.06,0.17) (0.73,-0.32) (2.01,0.12) (0.64,-0.54) (2.02,0.49) (0.02,0.24) (0.61,-0.39) (1.99,0.37) (1.99,0.22) (2.01,0.34) (1.78,-0.11) (1.74,-0.25) (0.46,-0.27) (0.06,0.05) (1.32,-0.65) (1.98,0.34) (0.10,0.35) (1.56,-0.35) (1.48,-0.54) (1.96,0.16) (0.59,-0.40) (-0.05,0.31) (-0.10,0.38) (0.21,0.06) (1.29,-0.39) (1.97,0.53) (0.25,-0.18) (1.24,-0.36) (1.58,-0.12) (1.13,-0.36) (2.03,0.51) (0.06,0.02) (-0.02,0.49) (0.25,0.07) (1.33,-0.46) (-0.02,0.19) (0.48,-0.38) (1.68,-0.42) (0.64,-0.34) (1.27,-0.48) (0.32,-0.12) (0.19,0.03) (1.15,-0.51) (1.47,-0.30) (0.43,-0.44) (1.63,-0.05) (0.67,-0.39) (1.55,-0.37) (0.95,-0.62) (0.17,0.02) (0.94,-0.42) (1.76,0.46) (1.48,-0.37) (1.92,0.20) (1.84,-0.31) (1.95,0.29) (0.81,-0.56) (-0.03,0.35) (1.83,0.22) (0.20,-0.00) (1.60,-0.20)};
+\addplot[only marks, mark=*, mark size=1pt, bookpitfall!70] coordinates {(0.80,0.51) (-1.04,-0.14) (0.97,0.24) (0.88,0.36) (-0.37,0.76) (-0.82,0.69) (0.98,0.20) (0.57,0.90) (0.33,0.87) (-0.82,0.89) (0.23,1.00) (-0.25,1.07) (0.12,0.84) (0.90,0.54) (-0.26,0.75) (0.76,0.69) (0.94,0.08) (-0.83,0.55) (-0.40,0.86) (0.64,0.70) (-0.35,0.98) (1.05,0.16) (-0.72,0.63) (-0.74,0.82) (-0.85,0.05) (0.77,0.64) (0.53,0.69) (0.22,0.93) (-0.21,1.00) (-1.03,0.20) (0.90,0.51) (-1.13,0.25) (-0.17,1.03) (0.08,0.97) (-0.95,0.49) (-1.01,0.48) (-0.95,0.42) (0.94,0.40) (0.58,0.80) (-0.10,0.97) (-0.34,1.09) (0.93,0.03) (-0.36,0.97) (0.41,0.91) (1.02,0.37) (-0.67,0.78) (-1.05,0.28) (0.06,1.13) (1.05,-0.04) (-0.85,0.40) (-0.99,0.09) (-0.49,1.00) (0.21,0.86) (-0.59,0.80) (0.05,1.04) (-0.06,1.11) (-0.82,0.38) (0.93,0.36) (0.52,0.66) (0.71,0.46) (0.86,0.59) (-0.67,0.55) (-0.00,0.99) (-0.82,0.69) (0.88,0.01) (1.01,0.32) (-0.54,0.72) (-1.06,0.48) (-1.03,0.20) (0.86,0.42) (0.45,0.98) (-0.43,0.99) (-0.42,0.89) (1.02,0.09) (0.27,1.05) (0.84,0.42) (0.33,0.89) (-0.22,0.95) (0.56,0.99) (0.65,0.78) (0.63,0.84) (0.44,0.86) (0.62,0.86) (-1.11,0.04) (-0.95,0.53) (-0.71,0.47) (-0.68,0.65) (-0.72,0.57) (0.54,0.73) (-0.92,0.49) (0.34,1.00) (-0.11,0.85) (-0.86,0.38) (-0.64,0.79) (-0.93,0.40) (0.43,0.95) (0.82,0.49) (0.93,0.26) (-0.54,0.87) (0.15,1.01)};
+\addplot[only marks, mark=square*, mark size=3pt, bookaccent] coordinates {(1.63,-0.43) (-0.05,0.27)};
+\addplot[only marks, mark=triangle*, mark size=3.5pt, bookpitfall] coordinates {(0.80,0.51) (-1.04,-0.14)};
+\node[font=\footnotesize, anchor=south west] at (axis cs:-1.35,-0.78) {accuracy 100\%};
+\end{axis}
+\end{tikzpicture}}{Laplacian regularized least squares on the two moons. The colour of a point is the sign of the
+learned function: blue for $+$, red for $-$. The four labelled points are drawn larger, as squares
+(label $+1$) and triangles (label $-1$). Left: without the graph the colours do not follow the moons.
+Right: with the graph each moon has one colour (book,
+Figure~\bk{semi-supervised-graphs:fig:two_moons}).}
 
-\begin{essdef}[3]{Semi-supervised training of a GNN}%
+\esssection{Graph neural networks}
+
+\begin{essdef}[3]{Semi-supervised training of a GCN}%
 {semi-supervised-graphs:sec:gnn}
-A two-layer GCN computes
-$Z=\softmax\bigl(\hat P\,\mathrm{ReLU}(\hat PXW^{(0)})\,W^{(1)}\bigr)$
-with $\hat P=\hat D^{-1/2}\hat A\hat D^{-1/2}$,
-$\hat A=A+I$, $\hat D$ its degree matrix. It is trained with the
-cross-entropy on the labelled nodes only,
+Let a graph with $n$ nodes have the adjacency matrix $A$, the feature matrix $X$ (one row per
+node), and labels $Y_{ic}\in\{0,1\}$ at the nodes $i\in\mathcal V_L$ for the classes $c$. With
+$\hat A=A+I$, $\hat D$ its degree matrix and $\hat P=\hat D^{-1/2}\hat A\hat D^{-1/2}$, a graph
+convolutional network (GCN) with two layers computes
 \[
-  J=-\sum_{i\in\mathcal V_L}\sum_cY_{ic}\log Z_{ic}.
+  Z=\softmax\bigl(\hat P\,\mathrm{ReLU}(\hat PXW^{(0)})\,W^{(1)}\bigr),
 \]
-Unlabelled nodes enter through the forward pass: the representation of
-a labelled node aggregates the features of its unlabelled neighbours,
-and the gradients update the shared weights through these
-aggregations. After training, one forward pass on all nodes gives
-$\hat y_i=\argmax_cZ_{ic}$ for the unlabelled nodes.
-\esswords{graph regularization puts the graph in the loss; a GNN puts
-it in the architecture, so the graph is needed at inference time.}
+the softmax being taken in each row, with learned matrices $W^{(0)}$, $W^{(1)}$. The loss is the
+cross-entropy on the \emph{labelled} nodes only:
+\[
+  J=-\sum_{i\in\mathcal V_L}\sum_cY_{ic}\log Z_{ic} .
+\]
+\esswords{the unlabelled nodes enter through the forward pass: the products with $\hat P$ mix the
+features of a labelled node with those of its neighbours. After the training one forward pass gives
+$\hat y_i=\argmax_cZ_{ic}$ at the unlabelled nodes.}
+
+\emph{Receptive field.} With two layers only the features of the nodes at distance at most $2$ from
+a labelled node have an influence on the training.
+
+\emph{Loss or architecture.} Graph regularization puts the graph in the loss; a GNN puts it in the
+model, and needs it for every prediction.
 \end{essdef}
 
-\begin{essthm}[2]{Over-smoothing of the propagation}%
+\esstikz{\begin{tikzpicture}[scale=1.35,
+    nd/.style={circle, draw, thick, minimum size=0.75cm, font=\small}]
+  \node[nd] (1) at (0,0) {$v_1$};
+  \node[nd, fill=bookaccent!15] (2) at (1.3,0) {$v_2$};
+  \node[nd, fill=bookaccent!45] (3) at (2.6,0) {$v_3$};
+  \node[nd, fill=bookpitfall!60] (4) at (3.9,0) {$v_4$};
+  \node[nd, fill=bookaccent!45] (5) at (5.2,0) {$v_5$};
+  \node[nd, fill=bookaccent!15] (6) at (6.5,0) {$v_6$};
+  \node[nd] (7) at (7.8,0) {$v_7$};
+  \draw[thick] (1)--(2)--(3)--(4)--(5)--(6)--(7);
+  \foreach \x/\k in {0/3, 1.3/2, 2.6/1, 3.9/0, 5.2/1, 6.5/2, 7.8/3}
+    \node[font=\footnotesize] at (\x,-0.5) {\k};
+  \node[font=\footnotesize, anchor=east] at (-0.45,-0.5) {distance to $v_4$:};
+\end{tikzpicture}}{Training a GCN with two layers when $v_4$ (red) is the only labelled node of a
+path. The first layer brings the features of the nodes at distance $2$ (light blue) to those at
+distance $1$ (blue), the second layer brings them to $v_4$. The features of $v_1$ and $v_7$ (white)
+have no influence on the training (book, Figure~\bk{semi-supervised-graphs:fig:receptive}).}
+
+\begin{essthm}[3]{Over-smoothing of the propagation}%
 {semi-supervised-graphs:prop:oversmoothing}
-On a connected graph, with $\hat P$ as above and without weights or
-nonlinearities, $\hat P^NH^{(0)}\to\hat w\hat w^\top H^{(0)}$ as $N\to\infty$,
-where $\hat w=\hat D^{1/2}\mathbf 1/\norm{\hat D^{1/2}\mathbf 1}$: a
-matrix of rank at most $1$, whose row $i$ is $\sqrt{\hat d_i}$ times
-a row common to all nodes. The nodes are distinguished by their
-degree only.
-\esswords{the eigenvalue $1$ of $\hat P$ is simple, with eigenvector
-$\hat w$, and the others lie in $(-1,1)$, so $\hat P^N$ tends to the
-projection onto $\hat w$. Practical remedy: $2$--$3$ layers. On a triangle
-with $W=I$, one GCN layer already makes all three rows equal.}
+Let a graph be connected, with the adjacency matrix $A$. Let $\hat A=A+I$, let $\hat D$ be the
+diagonal matrix of its row sums $\hat d_i$, and
+$\hat P=\hat D^{-1/2}\hat A\hat D^{-1/2}$. For every feature matrix $H^{(0)}$, as $N\to\infty$,
+\[
+  \hat P^NH^{(0)}\longrightarrow\hat w\,\hat w^\top H^{(0)},\qquad
+  \hat w=\frac{\hat D^{1/2}\mathbf 1}{\norm{\hat D^{1/2}\mathbf 1}} .
+\]
+The $i$-th row of the limit is $\sqrt{\hat d_i}$ times a row common to all the nodes: only the
+degrees distinguish them.
+\esswords{the eigenvalue $1$ of $\hat P$ is simple, with the eigenvector $\hat w$, and the others
+are in $(-1,1)$: their components disappear. This is the propagation alone, without weights and
+nonlinearities. In practice one uses two or three layers.}
 \end{essthm}
 
-\begin{essmethod}[2]{masked pretraining, then fine-tuning}
+\begin{essex}[2]{Over-smoothing on a path}{semi-supervised-graphs:ex:oversmoothing}
+On the path $v_1-v_2-v_3$ the degrees with self-loops are $2,3,2$, and
+\[\renewcommand{\arraystretch}{1.35}
+  \hat P=\begin{bmatrix}\frac12&\frac1{\sqrt6}&0\\\frac1{\sqrt6}&\frac13&\frac1{\sqrt6}\\
+  0&\frac1{\sqrt6}&\frac12\end{bmatrix}
+\]
+has the eigenvalues $1,\frac12,-\frac16$. Give $v_1$ the feature $1$ and the others $0$. The
+values $\hat P^N(1,0,0)$ tend to $\bigl(\frac27,\frac{\sqrt6}7,\frac27\bigr)
+\approx(0.286,0.350,0.286)$. For $N=5$ they are already $(0.301,0.350,0.270)$: the ends $v_1$ and
+$v_3$, so different at the start, are almost equal.
+\end{essex}
+
+\esstikz{\begin{tikzpicture}
+\begin{axis}[width=9.2cm, height=5cm, xmin=-0.2, xmax=8.2, ymin=-0.05, ymax=1.08,
+  xlabel={number $N$ of multiplications by $\hat P$}, ylabel={value at the node},
+  xtick={0,1,...,8}, ytick={0,0.25,0.5,0.75,1}, grid=major, grid style={gray!25},
+  tick label style={font=\footnotesize}, label style={font=\small},
+  legend style={font=\small, draw=none, fill=none, at={(1.03,0.5)}, anchor=west, cells={anchor=west}}]
+\addplot[bookpitfall, thick, mark=*, mark size=1.7pt] coordinates
+ {(0,1) (1,0.5) (2,0.41667) (3,0.34722) (4,0.31713) (5,0.30131) (6,0.29353) (7,0.28962) (8,0.28767)};
+\addplot[gray, thick, mark=square*, mark size=1.6pt] coordinates
+ {(0,0) (1,0.40825) (2,0.34021) (3,0.35155) (4,0.34966) (5,0.34997) (6,0.34992) (7,0.34993) (8,0.34993)};
+\addplot[bookaccent, thick, mark=triangle*, mark size=2.2pt] coordinates
+ {(0,0) (1,0) (2,0.16667) (3,0.22222) (4,0.25463) (5,0.27006) (6,0.27791) (7,0.28181) (8,0.28376)};
+\addplot[black, dashed, domain=0:8, samples=2, forget plot] {0.28571};
+\legend{$v_1$, $v_2$, $v_3$}
+\end{axis}
+\end{tikzpicture}}{The values of $\hat P^N(1,0,0)$ on the path $v_1-v_2-v_3$. The values at $v_1$
+(red) and $v_3$ (blue), two nodes of the same degree, tend to the same limit $\frac27$ (dashed); the
+value at $v_2$ (grey) tends to $\frac{\sqrt6}7$ (book,
+Figure~\bk{semi-supervised-graphs:fig:oversmoothing}).}
+
+\esssection{Pretraining and choice of a method}
+
+\begin{essmethod}[1]{masked pretraining, then fine-tuning}
+Input: a graph $G$ with the set of nodes $V$ and the feature matrix $X$ (row $i$: the features $x_i$), few labels, a GNN
+$f_\theta$. Output: a trained classifier of the nodes.
 \begin{steps}
-  \item At each epoch draw a mask $\mathcal M\subset V$, each node
-        with probability $p$ (chosen by validation).
-  \item \emph{Feature masking} (no labels needed): set
-        $\tilde x_i=\mathbf 0$ for $i\in\mathcal M$ and $\tilde x_i=x_i$ for
-        the other rows of $\tilde X$, and minimize
-        $J_{\text{feat}}(\theta)=\sum_{i\in\mathcal M}
-        \norm{f_\theta(G,\tilde X)_i-x_i}^2$.
-  \item Optionally add \emph{edge masking} (remove edges, predict by
-        binary cross-entropy whether a pair is an edge) and, when many
-        labels are known, \emph{label masking}.
-  \item Fine-tune: keep the pretrained weights, replace the
-        reconstruction head by a classification head, train on the
-        labelled nodes with a small learning rate.
+  \item At each epoch draw a mask $\mathcal M\subset V$, each node with the probability $p$.
+  \item Replace $x_i$ by $\mathbf 0$ for $i\in\mathcal M$, which gives $\tilde X$, and minimize the
+        reconstruction error
+        $J_{\text{feat}}(\theta)=\sum_{i\in\mathcal M}\norm{f_\theta(G,\tilde X)_i-x_i}^2$. No label
+        is needed.
+  \item Fine-tune: keep the weights, replace the last layer by a classification layer, and train on
+        the labelled nodes with a small learning rate.
 \end{steps}
-Pretraining teaches \emph{how} to aggregate a neighbourhood before any
-label is seen; the few labels then only have to say \emph{which}
-patterns belong to which class. The argument is heuristic: negative
-transfer can occur when the pretext task does not match the downstream
-one.
+\emph{Variants.} Hide edges and predict them (no label needed); hide labels and predict them, which
+needs many labels.
+
+\emph{Why it can help} (a heuristic). The pretraining teaches how to combine a neighbourhood; the few
+labels then only have to say which patterns belong to which class. When the two tasks do not match,
+the result can be worse than without pretraining.
 \end{essmethod}
 
-\begin{essmethod}[2]{choosing a method (book
-Table~\bk{semi-supervised-graphs:tab:comparison})}
+\begin{essmethod}[1]{choosing a method (rules of thumb; book
+\S\bk{semi-supervised-graphs:sec:compare})}
 \begin{steps}
-  \item No node features: label propagation or label spreading.
-  \item Features, small or medium graph ($n<10^5$): a $2$-layer GCN;
-        or a strong feature-only model followed by correct and smooth,
-        a quick baseline.
-  \item Large graph ($n>10^6$): GraphSAGE with neighbour sampling, or
-        training on subgraphs.
-  \item Unseen nodes at test time: GraphSAGE, GAT, neural graph
-        learning, or pretraining and fine-tuning.
-  \item Very few labels: masked feature pretraining; or correct and
-        smooth if homophily is strong. With a handful of labels on a
-        large graph the harmonic solution can be nearly constant.
-  \item Low homophily: test the homophily ratio first; use a
-        feature-only model or a dedicated architecture, since the
-        smoothness assumption fails.
+  \item \emph{No node features}: label propagation or label spreading.
+  \item \emph{Features, fewer than $10^5$ nodes}: a GCN with two layers; or a good model of the
+        features alone, followed by correct and smooth, a quick baseline.
+  \item \emph{More than $10^6$ nodes}: GraphSAGE with sampled neighbours, or training on
+        subgraphs.
+  \item \emph{New nodes at test time}: GraphSAGE, GAT, neural graph learning, LapSVM.
+  \item \emph{Fewer than ten labels per class}: masked pretraining, or correct and smooth if
+        homophily is strong.
+  \item \emph{Little homophily}: first compute the homophily ratio, the proportion of the edges
+        between labelled nodes whose ends have the same label. If it is not clearly larger than for
+        random labels, use a model of the features alone or a dedicated architecture.
 \end{steps}
+The choice is made by validation.
 \end{essmethod}
 
 \begin{esspitfall}
 \begin{tight}
-  \item Label propagation needs a labelled node in every connected
-        component: on a component without one, $P_{UU}$ is stochastic,
-        $\rho(P_{UU})=1$, $I-P_{UU}$ is singular, and no label ever
-        arrives.
-  \item $S$ is not stochastic: its rows sum to $1$ only on a regular
-        graph. The outputs of label spreading and of correct and
-        smooth are scores, to be renormalized if probabilities are
-        wanted.
-  \item The smoothing stage must be anchored to
-        $\hat Y^{\text{corr}}$, not to the raw $\hat Y$, or it undoes
-        the correction.
-  \item ``A GCN is trained to predict the labels of unlabelled nodes''
-        is false: its loss contains labelled nodes only; the other
-        predictions are a by-product.
-  \item More GNN layers do not mean a better model: the propagation
-        forgets its input (over-smoothing). Label spreading does not,
-        because it keeps the weight $1-\alpha$ on its input.
-  \item Label masking needs many known labels; in the standard setting
-        ($l\ll n$) use feature masking.
-  \item All of this rests on homophily; on heterophilic graphs label
-        propagation and GCN often do worse than a model that ignores
-        the graph.
-  \item $P=D^{-1}A$ is row-stochastic here; the chapter on node
-        similarity uses the column-stochastic $AD^{-1}=P^\top$.
+  \item \emph{A component without label.} Label propagation needs a labelled node in every connected
+        component. In a component without one the rows of $P_{UU}$ sum to $1$, $I-P_{UU}$ is
+        singular, and no label ever arrives.
+  \item \emph{The rows of $S=D^{-1/2}AD^{-1/2}$ do not sum to $1$}, unless all the degrees are equal.
+        The outputs of label spreading and of correct and smooth are scores, to be divided by their
+        sum if probabilities are wanted.
+  \item \emph{The anchor of the smoothing step} of correct and smooth is the corrected prediction,
+        not the prediction of the base model; otherwise the correction is undone.
+  \item \emph{``A GCN is trained to predict the labels of the unlabelled nodes''} is false. Its loss
+        contains the labelled nodes only.
+  \item \emph{More layers are not better.} The propagation forgets its input. Label spreading does
+        not: its input keeps the weight $1-\alpha$.
+  \item \emph{Few labels on a large graph.} The solution of label propagation can be nearly constant
+        away from the labelled nodes.
+  \item \emph{Homophily is an assumption.} When neighbours tend to have different labels, label
+        propagation and GCN often do worse than a model that ignores the graph.
 \end{tight}
 \end{esspitfall}
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{semi-supervised-graphs:exr:1}: label propagation on a
-        $4$-node path from the closed form; linear interpolation
-        $1,\frac23,\frac13,0$.
-  \item \exr{semi-supervised-graphs:exr:2}: label spreading on the same
-        path; the labelled nodes are no longer clamped.
-  \item \exr{semi-supervised-graphs:exr:3}: a reducible $P_{UU}$ whose
-        spectral radius is still below $1$.
-  \item \exr{semi-supervised-graphs:exr:4}: on a regular graph
-        $S=P$ and row sums are preserved; what fails otherwise.
-  \item \exr{semi-supervised-graphs:exr:5}: the normal equations of a
-        graph-regularized linear model,
-        $(X^\top MX+\lambda X^\top LX)W=X^\top MY$.
-  \item \exr{semi-supervised-graphs:exr:6}: convexity of kernelized
-        manifold regularization; uniqueness for LapRLS.
+  \item \exr{semi-supervised-graphs:exr:1}: label propagation on a path with four nodes by the closed
+        form; the values are $1,\frac23,\frac13,0$.
+  \item \exr{semi-supervised-graphs:exr:2}: label spreading on the same path with $\alpha=0.5$; the
+        labelled nodes go from $\pm1$ to $\pm\frac59$.
+  \item \exr{semi-supervised-graphs:exr:3}: a graph and labels for which $P_{UU}$ is reducible, with
+        $\rho(P_{UU})=\frac1{\sqrt2}<1$.
+  \item \exr{semi-supervised-graphs:exr:4}: on a graph with equal degrees $S=P$, and the diffusions
+        keep the row sums; not on the graph with five nodes of correct and smooth.
+  \item \exr{semi-supervised-graphs:exr:5}: for a linear model $F=XW$ with the squared loss,
+        $(X^\top MX+\lambda X^\top LX)W=X^\top MY$, where the diagonal matrix $M$ selects the
+        labelled nodes.
+  \item \exr{semi-supervised-graphs:exr:6}: manifold regularization with a convex loss is a convex
+        problem in $\boldsymbol\alpha$, and the linear system of LapRLS has one solution when the Gram
+        matrix is positive definite.
 \end{tight}
 \end{essexercises}
