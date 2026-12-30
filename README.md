@@ -8,7 +8,7 @@ graph neural networks.
 The notes started as about 100 standalone LaTeX documents, Markdown files and
 notebooks. They are organised here as a single LaTeX book (11 parts,
 67 chapters and three appendices, about 1150 pages, with the solutions of all the exercises), with
-the accompanying programs and notebooks, and a companion *Essentials* volume (about 530 pages)
+the accompanying programs and notebooks, and a companion *Essentials* volume (about 545 pages)
 that sums up each chapter.
 
 **[📕 Download the PDF](https://github.com/CL-BZH/ml-notes-book/releases/latest/download/Notes_on_Machine_Learning.pdf)**
