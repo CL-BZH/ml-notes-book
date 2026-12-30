@@ -1,12 +1,16 @@
 \begin{notechapter}
-\chapter{Fully Convolutional Networks and Upsampling}\label{ch:fully-convolutional}
+\chapter[Fully Convolutional Networks and Upsampling]{Fully Convolutional Networks and\texorpdfstring{\\}{ } Upsampling}\label{ch:fully-convolutional}
 \chaptersubtitle{Networks for inputs of any size, dense predictions, and transposed convolutions}
 
 \begin{chapterintro}
 A convolutional layer does not care about the size of its input: the same kernels slide over
-a small or a large image. Of the layers seen so far, only the fully connected ones fix the input size. A network made of
+a small or a large image. Of the layers seen so far, only the fully connected ones fix the input size.
+
+A network made of
 convolutions (and poolings) alone, a \emph{fully convolutional network}, accepts inputs of any size and can
-produce outputs of matching size: a prediction per pixel, or per cell of a grid. This
+produce outputs of matching size: a prediction per pixel, or per cell of a grid.
+
+This
 chapter shows how to build such networks, how to enlarge the receptive field without
 losing resolution, and how to upsample with transposed convolutions. You will learn
 \begin{itemize}[nosep]
@@ -64,20 +68,28 @@ for h, w in [(32, 32), (57, 91), (224, 224)]:
 \end{lstlisting}
 
 The same weights produce a $10$-vector for every input size; the intermediate score map has
-the size of the input divided by $2$ twice, each time rounded down: $57\to28\to14$ and $91\to45\to22$. Each of its positions contains the $10$ scores computed from one
+the size of the input divided by $2$ twice, each time rounded down: $57\to28\to14$ and $91\to45\to22$.
+
+Each of its positions contains the $10$ scores computed from one
 receptive field of $10\times10$ pixels (\cref{convolutional-layers:sec:receptive}), and the output of the network is the mean of these local scores.
 
 \paragraph{Converting a trained classifier.} Suppose that we have a trained network that ends with fully connected layers. Must it be trained again to accept larger images? No: a fully connected layer is a convolution in disguise. In one dimension and with one channel, the layer
-$(x_0, x_1)\mapsto w_0x_0 + w_1x_1 + b$ is the convolution with the kernel $(w_0, w_1)$, applied to an input of size $2$, where this kernel has only one position. On an input $(x_0, x_1, x_2)$ the same convolution has two positions, and gives the two values $w_0x_0 + w_1x_1 + b$ and $w_0x_1 + w_1x_2 + b$:
+$(x_0, x_1)\mapsto w_0x_0 + w_1x_1 + b$ is the convolution with the kernel $(w_0, w_1)$, applied to an input of size $2$, where this kernel has only one position.
+
+On an input $(x_0, x_1, x_2)$ the same convolution has two positions, and gives the two values $w_0x_0 + w_1x_1 + b$ and $w_0x_1 + w_1x_2 + b$:
 the layer applied to the two windows of size $2$.
 
 In the same way, the first fully connected layer of VGG-16 (\cref{cnn-architectures:sec:vgg}) acts on a $512\times7\times7$ map. It is a $7\times7$
-convolution with $4096$ output channels and no padding: the weights of the unit $o$, arranged as a $512\times7\times7$ block, are the kernel $K[o]$. The next fully connected layers act on one vector of channels, and become $1\times1$ convolutions. What does the converted network compute?
+convolution with $4096$ output channels and no padding: the weights of the unit $o$, arranged as a $512\times7\times7$ block, are the kernel $K[o]$.
+
+The next fully connected layers act on one vector of channels, and become $1\times1$ convolutions. What does the converted network compute?
 \begin{itemize}
   \item On a $224\times224$ image, the five poolings give a $7\times7$ map ($224/2^5 = 7$); the $7\times7$ kernel has one position, and the output is the same vector of $1000$ scores as before.
   \item On a $288\times288$ image, the last feature map has the size $288/2^5 = 9$, the $7\times7$ kernel has $9 - 7 + 1 = 3$ positions in each direction, and the output is a $3\times3$ map of score vectors.
 \end{itemize}
-Moving the $7\times7$ kernel by one position on the last feature map means moving by $2^5 = 32$ pixels in the image, because each of the five poolings has the stride $2$. So the nine score vectors belong to nine windows of $224\times224$ pixels, whose positions differ by $32$ pixels
+Moving the $7\times7$ kernel by one position on the last feature map means moving by $2^5 = 32$ pixels in the image, because each of the five poolings has the stride $2$.
+
+So the nine score vectors belong to nine windows of $224\times224$ pixels, whose positions differ by $32$ pixels
 (\cref{fully-convolutional:fig:windows}). The network evaluates the classifier on all these windows in
 one pass, and the convolutions of the overlapping parts are computed only once.
 
@@ -96,13 +108,17 @@ one pass, and the convolutions of the overlapping parts are computed only once.
 \end{figure}
 
 There is one small difference: if each window is cut out and given to the original classifier, every convolution pads the borders of the \emph{window} with zeros; in the converted network these places contain the neighbouring pixels of the image, and the zeros are only at the borders of the image. The scores are therefore similar, but in general not
-equal. This conversion is the starting point of the FCN (Long, Shelhamer and Darrell,
+equal.
+
+This conversion is the starting point of the FCN (Long, Shelhamer and Darrell,
 \emph{Fully Convolutional Networks for Semantic Segmentation}, CVPR, 2015).
 
 \section{Large receptive fields without downsampling: dilation}\label{fully-convolutional:sec:dilation}
 
 Poolings and strides enlarge the receptive field but discard resolution, which matters
-when the output must be precise at the pixel level. Can a unit see far without them? A \emph{dilated} (or atrous) convolution with
+when the output must be precise at the pixel level. Can a unit see far without them?
+
+A \emph{dilated} (or atrous) convolution with
 dilation $d$ applies its $k\times k$ weights to pixels $d$ apart (\cref{convolutional-layers:def:conv}): a $3\times3$ kernel
 with $d = 2$ covers $5\times5$ pixels, with $9$ weights. With padding $p = d$ and stride $1$ the spatial size does not change.
 
@@ -112,9 +128,13 @@ field. With the dilations $1, 2, 4,\dots,2^{L-1}$ in $L$ layers,
   r_L = 1 + 2\,(1 + 2 + 4 + \dots + 2^{L-1}) = 1 + 2\,(2^L - 1) = 2^{L+1} - 1 .
 \]
 The receptive field grows exponentially with depth, at full resolution, while the number of parameters grows only linearly (Yu and Koltun, \emph{Multi-Scale Context Aggregation by Dilated
-Convolutions}, ICLR, 2016). Three layers reach $15$ pixels, instead of $7$ without dilation; ten layers reach $2047$, instead of $21$.
+Convolutions}, ICLR, 2016).
 
-\paragraph{Gridding.} The number $r_L$ counts all the pixels from the first one to the last. Are all the pixels in between read? Along one dimension, a unit of a layer with dilation $d$ and $k = 3$ at the position $i$ reads the positions $i - d$, $i$ and $i + d$ of the layer below, that is $i + \epsilon d$ with $\epsilon\in\{-1,0,1\}$. Going down through layers with the dilations
+Three layers reach $15$ pixels, instead of $7$ without dilation; ten layers reach $2047$, instead of $21$.
+
+\paragraph{Gridding.} The number $r_L$ counts all the pixels from the first one to the last. Are all the pixels in between read?
+
+Along one dimension, a unit of a layer with dilation $d$ and $k = 3$ at the position $i$ reads the positions $i - d$, $i$ and $i + d$ of the layer below, that is $i + \epsilon d$ with $\epsilon\in\{-1,0,1\}$. Going down through layers with the dilations
 $d_1,\dots,d_L$, the unit at the position $i$ reaches exactly the input positions
 \[
   i + \epsilon_1d_1 + \dots + \epsilon_Ld_L,\qquad\epsilon_1,\dots,\epsilon_L\in\{-1,0,1\} .
@@ -163,9 +183,15 @@ $d_1,\dots,d_L$, the unit at the position $i$ reaches exactly the input position
 \section{Case study: a coverage agent for lawns of any size}\label{fully-convolutional:sec:lawnmower}
 
 The \texttt{Lawnmower} project (\url{https://github.com/CL-BZH/lawnmower}) trains an agent to steer a mower over a lawn, a grid of cells, until every cell is
-mowed. The agent is an \emph{actor--critic} network, which has two outputs: the \emph{policy} (the actor), one score or \emph{logit} for each of the $8$ moves to a neighbouring cell, turned into probabilities by a softmax; and the \emph{value} (the critic), one number, an estimate of the future reward, which the
-training needs. (It is trained first by imitation of a simple planner, then by PPO, a reinforcement-learning algorithm; neither is needed here.) Lawns differ in size and shape, and a policy trained on small lawns should run on
-large ones: the network must accept any size. Its input, the observation, has $4$ channels
+mowed.
+
+The agent is an \emph{actor--critic} network, which has two outputs: the \emph{policy} (the actor), one score or \emph{logit} for each of the $8$ moves to a neighbouring cell, turned into probabilities by a softmax; and the \emph{value} (the critic), one number, an estimate of the future reward, which the
+training needs. (It is trained first by imitation of a simple planner, then by PPO, a reinforcement-learning algorithm; neither is needed here.)
+
+Lawns differ in size and shape, and a policy trained on small lawns should run on
+large ones: the network must accept any size.
+
+Its input, the observation, has $4$ channels
 on an $H\times W$ grid: the cells that the mower cannot reach, the mowed cells, the position of the mower, and the cell
 ahead of it.
 
@@ -224,7 +250,7 @@ works for every lawn size.}
 \label{fully-convolutional:fig:lawnmower}
 \end{figure}
 
-Three ideas make it size-agnostic:
+Three ideas make this network (\cref{fully-convolutional:fig:lawnmower}) size-agnostic:
 \begin{itemize}
   \item \textbf{A resolution-preserving trunk.} The stem and the five residual blocks use
         padding equal to the dilation, so the feature map stays $H\times W$, with a vector of $32$ features for each cell.
@@ -240,15 +266,21 @@ Three ideas make it size-agnostic:
         and the maximum of the features over the lawn cells (masked pooling, ignoring
         obstacles), and the number of cells left: $3\cdot32 + 1 = 97$ numbers, whatever the lawn.
 \end{itemize}
-None of the shapes in the network contains $H$ or $W$. The number of parameters is fixed: $1184$ for the stem ($32\,(4\cdot9 + 1)$), $18\,496$ for each residual block ($2\cdot32\,(32\cdot9 + 1)$), $38\,024$ for the policy head and $12\,673$ for the value head, in all $1184 + 5\cdot18\,496 + 38\,024 + 12\,673 = 144\,361$.
+None of the shapes in the network contains $H$ or $W$.
+
+The number of parameters is fixed: $1184$ for the stem ($32\,(4\cdot9 + 1)$), $18\,496$ for each residual block ($2\cdot32\,(32\cdot9 + 1)$), $38\,024$ for the policy head and $12\,673$ for the value head, in all $1184 + 5\cdot18\,496 + 38\,024 + 12\,673 = 144\,361$.
 The same parameters run on a $10\times12$ and on a $40\times40$ lawn.
 
-\paragraph{How large may the lawn be?} The network accepts every size, but does a cell see the whole lawn? The receptive field of the cell in the column $c$ consists of the columns $c - 37,\dots,c + 37$. Number the columns of a lawn of width $W$ from $0$ to $W - 1$.
+\paragraph{How large may the lawn be?} The network accepts every size, but does a cell see the whole lawn?
+
+The receptive field of the cell in the column $c$ consists of the columns $c - 37,\dots,c + 37$. Number the columns of a lawn of width $W$ from $0$ to $W - 1$.
 \begin{itemize}[nosep]
   \item A cell at the left border, $c = 0$, sees the columns up to $37$: it sees the whole width if and only if $W\leq38$.
   \item A cell in the column $c$ sees the whole width if and only if $c - 37\leq0$ and $c + 37\geq W - 1$, that is $W - 38\leq c\leq37$. There are such columns if and only if $W - 38\leq37$, that is $W\leq75$.
 \end{itemize}
-The same holds for the rows. So up to $38\times38$ cells the features of every cell depend on the whole lawn; between $38$ and $75$ this holds only for the cells that are far enough from the borders (on a $40\times40$ lawn, in the columns and rows $2$ to $37$); beyond $75$ it holds for none. The mean and the maximum
+The same holds for the rows.
+
+So up to $38\times38$ cells the features of every cell depend on the whole lawn; between $38$ and $75$ this holds only for the cells that are far enough from the borders (on a $40\times40$ lawn, in the columns and rows $2$ to $37$); beyond $75$ it holds for none. The mean and the maximum
 in the value head still depend on all the cells.
 
 \section{Upsampling}\label{fully-convolutional:sec:upsampling}
@@ -258,7 +290,9 @@ return to the resolution of the input. How do we make a small map larger? Fixed 
 interpolation); it has no parameters. The \emph{transposed convolution} is a learned upsampling.
 
 \paragraph{The transpose of a convolution.} A convolution with stride $2$ makes a map smaller. It is a linear map
-$y = Cx$ (\cref{convolution-filtering:sec:definitions}), and the transposed matrix $C^\top$ goes in the other direction, from the small space to the large one. In one dimension, with the kernel $w = (w_0, w_1, w_2)$, stride $2$
+$y = Cx$ (\cref{convolution-filtering:sec:definitions}), and the transposed matrix $C^\top$ goes in the other direction, from the small space to the large one.
+
+In one dimension, with the kernel $w = (w_0, w_1, w_2)$, stride $2$
 and no padding, the convolution maps $x\in\R^5$ to $y_0 = w_0x_0 + w_1x_1 + w_2x_2$ and $y_1 = w_0x_2 + w_1x_3 + w_2x_4$. So
 \[
   C = \begin{bmatrix} w_0 & w_1 & w_2 & 0 & 0\\ 0 & 0 & w_0 & w_1 & w_2\end{bmatrix},\qquad
@@ -269,15 +303,21 @@ and no padding, the convolution maps $x\in\R^5$ to $y_0 = w_0x_0 + w_1x_1 + w_2x
 The transposed convolution with kernel $w$, stride $s$ and padding $p$ is the linear map $C^\top$, where $C$ is
 the matrix of the convolution with the same kernel, stride and padding. It maps the output
 space of $C$ back to its input space. (If $C$ maps several input sizes to the same output size, the
-input size has to be chosen; see the output size below.)
+input size has to be chosen; see the paragraph on the output size.)
 \end{definition}
 
 The transposed convolution uses the same weights as the convolution, in the transposed matrix. It is not the inverse of the convolution: $C^\top C\neq I$ in
-general (\cref{fully-convolutional:exr:3}). It is exactly the backward pass of the convolution with respect to its input: if $g$ is the gradient of the loss for $y = Cx$, the gradient for $x$ is $C^\top g$ (\cref{convolutional-layers:sec:backward}). Frameworks use the same kind of routine for both.
+general (\cref{fully-convolutional:exr:3}).
 
-\paragraph{Scatter view.} The product $C^\top y$ is a combination of the columns of $C^\top$: $y_0$ times the first one plus $y_1$ times the second one. Each of these columns contains the whole kernel, the first one from the position $0$, the second one from the position $s = 2$. So each input value $y_i$ is multiplied by the
+It is exactly the backward pass of the convolution with respect to its input: if $g$ is the gradient of the loss for $y = Cx$, the gradient for $x$ is $C^\top g$ (\cref{convolutional-layers:sec:backward}). Frameworks use the same kind of routine for both.
+
+\paragraph{Scatter view.} The product $C^\top y$ is a combination of the columns of $C^\top$: $y_0$ times the first one plus $y_1$ times the second one. Each of these columns contains the whole kernel, the first one from the position $0$, the second one from the position $s = 2$.
+
+So each input value $y_i$ is multiplied by the
 whole kernel, the result is added into the output from the position $si$ on, and overlapping
-contributions add up. A convolution \emph{gathers} a window into one value; its transpose
+contributions add up.
+
+A convolution \emph{gathers} a window into one value; its transpose
 \emph{scatters} one value into a window (\cref{fully-convolutional:fig:scatter}).
 
 \begin{figure}[ht]
@@ -301,7 +341,9 @@ contributions add up. A convolution \emph{gathers} a window into one value; its 
 \end{figure}
 
 \paragraph{Output size.} Let the input have $n$ values, first with $p = 0$. The last value $y_{n-1}$ scatters its $k$ products from the position $(n - 1)s$ on, so the output has $(n - 1)s + k$ values. What does the padding do? A convolution with padding $p$ first adds $p$ zeros on each side, a linear map with a matrix $P$, and then
-applies the convolution without padding, with a matrix $C_0$: $C = C_0P$. So $C^\top = P^\top C_0^\top$, and $P^\top$ deletes the first $p$ and the last $p$ values. Padding in the convolution becomes \emph{cropping} in its transpose, and the output size is
+applies the convolution without padding, with a matrix $C_0$: $C = C_0P$. So $C^\top = P^\top C_0^\top$, and $P^\top$ deletes the first $p$ and the last $p$ values.
+
+Padding in the convolution becomes \emph{cropping} in its transpose, and the output size is
 \[
   n_{\mathrm{out}} = (n - 1)s + k - 2p .
 \]
@@ -309,11 +351,13 @@ Several sizes are possible, though, because the convolution rounds down. Take th
 \[
   \Bigl\lfloor\frac{n_{\mathrm{out}} + a + 2p - k}s\Bigr\rfloor + 1 = \Bigl\lfloor\frac{(n - 1)s + a}s\Bigr\rfloor + 1 = (n - 1) + 1 = n .
 \]
-So these $s$ sizes all go back to $n$, and the matrix $C^\top$ of each of them is a transposed convolution. The argument \texttt{output\_padding} of the library is this number $a$, by default $0$. For example, with $k = 3$, $s = 2$, $p = 0$ the sizes $5$ and $6$ are both mapped to $2$: the transposed convolution of
+So these $s$ sizes all go back to $n$, and the matrix $C^\top$ of each of them is a transposed convolution.
+
+The argument \texttt{output\_padding} of the library is this number $a$, by default $0$. For example, with $k = 3$, $s = 2$, $p = 0$ the sizes $5$ and $6$ are both mapped to $2$: the transposed convolution of
 \cref{fully-convolutional:fig:scatter} gives $5$ values, and $6$ values with \texttt{output\_padding=1}.
 
 \begin{example}[A $2\times2$ map upsampled to $3\times3$]\label{fully-convolutional:ex:transposed}
-Input $\begin{bmatrix}a&b\\c&d\end{bmatrix}$, kernel $W = (w_{uv})_{u,v=1}^3$, stride $2$, padding $1$
+Input $\begin{bmatrix}a&b\\c&d\end{bmatrix}$, kernel $[w_{uv}]_{u,v=1}^3$, stride $2$, padding $1$
 (\texttt{ConvTranspose2d(1, 1, 3, stride=2, padding=1)}). Scattering the four scaled kernels at
 offsets $(0,0)$, $(0,2)$, $(2,0)$, $(2,2)$ gives a $5\times5$ map
 \[
@@ -339,45 +383,65 @@ $\begin{bmatrix}10&24&15\\26&61&38\\25&58&35\end{bmatrix}$, as PyTorch computes.
 
 \paragraph{Zero insertion.} There is a third way to compute the same result: insert $s - 1$ zeros between neighbouring input values,
 pad with $k - 1 - p$ zeros on each side (for $p\leq k - 1$), and apply an ordinary cross-correlation of stride $1$ with the
-kernel written backwards (rotated by $180^\circ$ in two dimensions). In the example of \cref{fully-convolutional:fig:scatter}, $y = (1,-1)$ becomes $(1,0,-1)$, then $(0,0,1,0,-1,0,0)$, and the kernel $(3,2,1)$ slid over it gives
+kernel written backwards (rotated by $180^\circ$ in two dimensions).
+
+In the example of \cref{fully-convolutional:fig:scatter}, $y = (1,-1)$ becomes $(1,0,-1)$, then $(0,0,1,0,-1,0,0)$, and the kernel $(3,2,1)$ slid over it gives
 \[
   (1\cdot1,\ \ 2\cdot1,\ \ 3\cdot1 + 1\cdot(-1),\ \ 2\cdot(-1),\ \ 3\cdot(-1)) = (1, 2, 2, -2, -3) .
 \]
-Why does this work? With $p = 0$, the value of the scattered output at the position $m$ is $\sum_iy_i\,w_{m-si}$. This is the full convolution with $w$ of the sequence that has $y_i$ at the position $si$ and zeros elsewhere, and a full convolution is a cross-correlation with the flipped kernel, padded with $k - 1$ zeros on each side. Cropping $p$ values at each end is the same as
-padding with $p$ zeros less. The inserted zeros explain the name \emph{fractionally strided convolution}
+Why does this work? With $p = 0$, the value of the scattered output at the position $m$ is $\sum_iy_i\,w_{m-si}$. This is the full convolution with $w$ of the sequence that has $y_i$ at the position $si$ and zeros elsewhere, and a full convolution is a cross-correlation with the flipped kernel, padded with $k - 1$ zeros on each side.
+
+Cropping $p$ values at each end is the same as
+padding with $p$ zeros less.
+
+The inserted zeros explain the name \emph{fractionally strided convolution}
 (Dumoulin and Visin, \emph{A Guide to Convolution Arithmetic for Deep Learning}, 2016).
 ``Deconvolution'', also used, is a misnomer: nothing is inverted.
 
 \paragraph{Checkerboard artefacts.} Images produced with transposed convolutions often show a fine checkerboard. The scatter view explains it: when the stride does not divide the kernel size,
-the output positions receive different numbers of contributions. With $k = 3$ and $s = 2$ in one dimension, the input value $i$ contributes to the positions $2i$, $2i + 1$ and $2i + 2$. So an odd position $2i + 1$ receives one contribution, and an even position $2i$, away from the borders, receives two, from the values $i - 1$ and $i$.
+the output positions receive different numbers of contributions.
+
+With $k = 3$ and $s = 2$ in one dimension, the input value $i$ contributes to the positions $2i$, $2i + 1$ and $2i + 2$.
+
+So an odd position $2i + 1$ receives one contribution, and an even position $2i$, away from the borders, receives two, from the values $i - 1$ and $i$.
 In two dimensions the numbers for the rows and the columns are multiplied: with an input and a kernel whose entries are all $1$, the interior of the output is
 \[
   \begin{bmatrix}4&2&4&2\\2&1&2&1\\4&2&4&2\\2&1&2&1\end{bmatrix}\quad\text{and so on,}
 \]
-a checkerboard pattern that training has to cancel and often does not (Odena,
-Dumoulin and Olah, \emph{Deconvolution and Checkerboard Artifacts}, Distill, 2016). Kernel
-sizes divisible by the stride ($k = s = 2$, as in the U-Net below) avoid the uneven overlap, but the learned
+a checkerboard pattern that training has to cancel and often does not (Odena, Dumoulin and Olah, \emph{Deconvolution and Checkerboard Artifacts}, Distill, 2016).
+
+Kernel sizes divisible by the stride ($k = s = 2$, as in the U-Net of \cref{fully-convolutional:sec:segmentation}) avoid the uneven overlap, but the learned
 weights can still create such a pattern: with $k = 4$, $s = 2$ in one dimension, a constant input $1$ gives
-$w_0 + w_2$ at the interior positions of one parity and $w_1 + w_3$ at the others. The alternative is
+$w_0 + w_2$ at the interior positions of one parity and $w_1 + w_3$ at the others.
+
+The alternative is
 \emph{resize-convolution}: nearest or bilinear upsampling followed by an ordinary convolution.
 
 \section{Semantic segmentation}\label{fully-convolutional:sec:segmentation}
 
-\emph{Semantic segmentation} assigns a class to every pixel: road, car, sky. It is a classification problem for each pixel $(i,j)$, with the class $y_{ij}\in\{1,\dots,K\}$. A fully convolutional network
+\emph{Semantic segmentation} assigns a class to every pixel: road, car, sky. It is a classification problem for each pixel $(i,j)$, with the class $y_{ij}\in\{1,\dots,K\}$.
+
+A fully convolutional network
 outputs a map of class scores $Z\in\R^{K\times H\times W}$; the vector $Z[:,i,j]$ of the $K$ scores of the pixel gives the class probabilities $\softmax(Z[:,i,j])$, and the loss is the cross-entropy of \cref{ch:sigmoid-softmax} summed over the pixels,
 \[
   -\sum_{i=1}^H\sum_{j=1}^W\log\softmax(Z[:,i,j])_{y_{ij}} .
 \]
 The difficulty is to combine two needs: to recognize an object the network must see a large part of the image, and to draw its contour it must keep the resolution.
 
-\paragraph{FCN.} Long et al.\ (2015) converted a trained classifier into a convolutional network, as in \cref{fully-convolutional:sec:anysize}. Its score map is coarse: one score vector for every $32$ pixels. They upsampled this map with transposed convolutions, and added to it the score maps predicted from
+\paragraph{FCN.} Long et al.\ (2015) converted a trained classifier into a convolutional network, as in \cref{fully-convolutional:sec:anysize}. Its score map is coarse: one score vector for every $32$ pixels.
+
+They upsampled this map with transposed convolutions, and added to it the score maps predicted from
 earlier, finer layers (one score vector for every $16$ and every $8$ pixels). These \emph{skip connections} recover part of the detail lost by
 pooling.
 
 \paragraph{U-Net} (Ronneberger, Fischer and Brox, \emph{U-Net: Convolutional Networks for
 Biomedical Image Segmentation}, MICCAI, 2015) makes the idea symmetric. A contracting part, the \emph{encoder}, halves the resolution several times by pooling; an expanding part, the \emph{decoder}, doubles it as many times with transposed convolutions; and at each resolution the
 encoder's feature map is \emph{concatenated} to the decoder's (\cref{fully-convolutional:fig:unet}; in the
-original, the convolutions have no padding, and the encoder's maps are cropped first). Roughly, the decoder's features come from the coarse maps and say \emph{what} is there, and the copied encoder's features say precisely \emph{where}. U-Nets are widely used for
+original, the convolutions have no padding, and the encoder's maps are cropped first).
+
+Roughly, the decoder's features come from the coarse maps and say \emph{what} is there, and the copied encoder's features say precisely \emph{where}.
+
+U-Nets are widely used for
 segmentation with little data, and as the network of many diffusion models for images.
 
 \begin{figure}[ht]

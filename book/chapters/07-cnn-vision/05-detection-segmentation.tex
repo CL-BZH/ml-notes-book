@@ -1,10 +1,12 @@
 \begin{notechapter}
-\chapter{Object Detection and Instance Segmentation}\label{ch:detection-segmentation}
+\chapter[Object Detection and Instance Segmentation]{Object Detection and Instance\texorpdfstring{\\}{ } Segmentation}\label{ch:detection-segmentation}
 \chaptersubtitle{Boxes, proposals, RoI features and masks: the R-CNN family and its successors}
 
 \begin{chapterintro}
 Classification says \emph{what} is in an image. Detection also says \emph{where}, with a box around
-each object; instance segmentation gives each object's exact pixels. The new difficulty is that the number of objects is not known in advance, whereas a network has a fixed number of outputs. These tasks need
+each object; instance segmentation gives each object's exact pixels. The new difficulty is that the number of objects is not known in advance, whereas a network has a fixed number of outputs.
+
+These tasks need
 new ingredients on top of a convolutional network (CNN): a way to propose or enumerate candidate regions, to
 extract features for a region of any size, to score and refine boxes, and to remove
 duplicates. This chapter introduces them through the R-CNN family (R for ``regions''), which leads to
@@ -77,7 +79,9 @@ intervals are non-empty (otherwise the intersection is empty and the IoU is $0$)
 
 \begin{example}[IoU]\label{detection-segmentation:ex:iou}
 Let $A = (0,0,4,4)$ and $B = (2,1,6,5)$ in corner form. The intersection is $[\max(0,2), \min(4,6)]\times[\max(0,1), \min(4,5)] = [2,4]\times[1,4]$, of area $2\cdot3 = 6$; the
-union has the area $16 + 16 - 6 = 26$; so $\mathrm{IoU} = 6/26\approx0.23$ (\cref{detection-segmentation:fig:iou}). The measure is strict: two equal boxes shifted horizontally by only a quarter of their width have
+union has the area $16 + 16 - 6 = 26$; so $\mathrm{IoU} = 6/26\approx0.23$ (\cref{detection-segmentation:fig:iou}).
+
+The measure is strict: two equal boxes shifted horizontally by only a quarter of their width have
 $\mathrm{IoU} = \frac{3/4}{5/4} = 0.6$ (\cref{detection-segmentation:exr:1}).
 \end{example}
 
@@ -105,7 +109,9 @@ for the same object. \emph{Non-maximum suppression} (NMS) keeps the best one. Fo
 
 \begin{example}[NMS]\label{detection-segmentation:ex:nms}
 Take the boxes $b_1 = (0,0,4,4)$, $b_2 = (1,0,5,4)$, $b_3 = (6,6,9,9)$, $b_4 = (0,1,4,5)$ with the scores $0.9, 0.8, 0.7, 0.6$, and $\tau = 0.5$ (\cref{detection-segmentation:fig:nms}).
-The best score is that of $b_1$: keep it. Its intersection with $b_2$ is $[1,4]\times[0,4]$, so $\mathrm{IoU}(b_1, b_2) = 12/(16 + 16 - 12) = 0.6>\tau$; $b_1\cap b_4 = [0,4]\times[1,4]$ has the area $12$ too, so $\mathrm{IoU}(b_1, b_4) = 12/20 = 0.6>\tau$. So $b_2$ and $b_4$ are discarded. The box $b_3$ does not meet $b_1$; it remains, and is
+The best score is that of $b_1$: keep it. Its intersection with $b_2$ is $[1,4]\times[0,4]$, so $\mathrm{IoU}(b_1, b_2) = 12/(16 + 16 - 12) = 0.6>\tau$; $b_1\cap b_4 = [0,4]\times[1,4]$ has the area $12$ too, so $\mathrm{IoU}(b_1, b_4) = 12/20 = 0.6>\tau$. So $b_2$ and $b_4$ are discarded.
+
+The box $b_3$ does not meet $b_1$; it remains, and is
 kept in the second round. The result is $\{b_1, b_3\}$.
 \end{example}
 
@@ -132,15 +138,17 @@ NMS can also remove a correct box, when an object is largely hidden by another o
 Chellappa and Davis, \emph{Soft-NMS: Improving Object Detection with One
 Line of Code}, ICCV, 2017).
 
-\paragraph{Box regression.} How does a network output a box? Rarely from nothing: it corrects a \emph{reference box} that is already roughly at the right place (a region proposal or an
-anchor, see below). Let $(x_a,y_a)$ be the centre of the reference box, $w_a$ and $h_a$ its width and height. The network predicts four numbers $t = (t_x, t_y, t_w, t_h)$, which are \emph{decoded} into the box of centre $(x,y)$, width $w$ and height $h$ given by
+\paragraph{Box regression.} How does a network output a box? Rarely from nothing: it corrects a \emph{reference box} that is already roughly at the right place (a region proposal or an anchor, both defined in \cref{detection-segmentation:sec:rcnn}).
+
+Let $(x_a,y_a)$ be the centre of the reference box, $w_a$ and $h_a$ its width and height. The network predicts four numbers $t = (t_x, t_y, t_w, t_h)$, which are \emph{decoded} into the box of centre $(x,y)$, width $w$ and height $h$ given by
 \[
   x = x_a + w_at_x,\qquad y = y_a + h_at_y,\qquad w = w_ae^{t_w},\qquad h = h_ae^{t_h} .
 \]
 The offsets are relative to the reference size, so that small and large boxes are treated alike,
 and the sizes are on a log scale, so that the predicted size is always positive; $t = 0$ means ``keep the reference box''
-(this
-parametrization is that of R-CNN, cited below). In the training the object is known. Its box $(x, y, w, h)$, the \emph{ground truth}, is encoded by the inverse formulas into the targets
+(this parametrization is that of R-CNN, cited in \cref{detection-segmentation:sec:rcnn}).
+
+In the training the object is known. Its box $(x, y, w, h)$, the \emph{ground truth}, is encoded by the inverse formulas into the targets
 \[
   t_x = \frac{x - x_a}{w_a},\qquad t_y = \frac{y - y_a}{h_a},\qquad t_w = \log\frac w{w_a},\qquad t_h = \log\frac h{h_a} .
 \]
@@ -171,7 +179,9 @@ It was a large jump in accuracy, but slow: $2000$ passes through the CNN per ima
 
 \paragraph{Fast R-CNN} (Girshick, \emph{Fast R-CNN}, ICCV, 2015) runs the CNN
 once on the whole image and
-extracts each proposal's features from the shared feature map. The proposals have all sizes, but the fully connected layers after them need an input of fixed size. The solution is \emph{RoI pooling} (a proposal is a \emph{region of interest}, RoI). If the feature map has the stride $16$, that is if one of its cells corresponds to $16$ pixels:
+extracts each proposal's features from the shared feature map. The proposals have all sizes, but the fully connected layers after them need an input of fixed size.
+
+The solution is \emph{RoI pooling} (a proposal is a \emph{region of interest}, RoI). If the feature map has the stride $16$, that is if one of its cells corresponds to $16$ pixels:
 \begin{enumerate}[nosep]
   \item divide the coordinates of the proposal by $16$, and round them to integer cells: a proposal from $x = 100$ to $x = 340$ pixels goes from $6.25$ to $21.25$, rounded to the $15$ cells between $6$ and $21$;
   \item divide this rectangle into a fixed grid of $7\times7$ bins, whose borders are also rounded: here the $15$ cells give bins of $2$ or $3$ cells;
@@ -179,14 +189,22 @@ extracts each proposal's features from the shared feature map. The proposals hav
 \end{enumerate}
 Every proposal thus gives a $C\times7\times7$ array, whatever its size. This array is the input of fully connected
 layers with two outputs: the class scores (a softmax over the $K$ classes and one more class, ``background''), and
-four regression numbers $t$ for each class. All the weights are trained together with the loss
+four regression numbers $t$ for each class.
+
+All the weights are trained together with the loss
 $\ell = \ell_{\mathrm{cls}} + \lambda\,\bbone[\text{not background}]\,\ell_{\mathrm{box}}$: a cross-entropy for the class, plus the smooth $L^1$ loss for the box if the proposal contains an object; the number $\lambda>0$ balances the two terms.
 
 \paragraph{Faster R-CNN} (Ren, He, Girshick and Sun, \emph{Faster R-CNN: Towards Real-Time
 Object Detection with Region Proposal Networks}, NeurIPS, 2015) replaces Selective
-Search by a \emph{region proposal network} (RPN), which works on the same feature map; the CNN that computes this map is called the \emph{backbone}. Instead of searching for regions, the RPN examines a fixed list of reference boxes, the \emph{anchors}: at every position of the
-feature map, $A$ boxes of several scales and shapes, for instance $3$ scales times $3$ ratios of height to width, $A = 9$ (\cref{detection-segmentation:fig:anchors}). On a feature map of $60\times40$ positions these are $60\cdot40\cdot9 = 21\,600$ boxes. A small fully convolutional network predicts for each anchor an \emph{objectness} score (object
-or background, whatever the class) and a box regression $t$. For the training one has to say what the right answer is for each anchor:
+Search by a \emph{region proposal network} (RPN), which works on the same feature map; the CNN that computes this map is called the \emph{backbone}.
+
+Instead of searching for regions, the RPN examines a fixed list of reference boxes, the \emph{anchors}: at every position of the
+feature map, $A$ boxes of several scales and shapes, for instance $3$ scales times $3$ ratios of height to width, $A = 9$ (\cref{detection-segmentation:fig:anchors}). On a feature map of $60\times40$ positions these are $60\cdot40\cdot9 = 21\,600$ boxes.
+
+A small fully convolutional network predicts for each anchor an \emph{objectness} score (object
+or background, whatever the class) and a box regression $t$.
+
+For the training one has to say what the right answer is for each anchor:
 \begin{itemize}[nosep]
   \item \emph{positive} (object) if its IoU with some ground-truth box is above $0.7$, or if it is the anchor with the highest IoU for some ground-truth box, so that every
 object has at least one positive anchor;
@@ -194,7 +212,9 @@ object has at least one positive anchor;
   \item the other anchors are ambiguous, and are not used in the training.
 \end{itemize}
 The boxes with the highest scores that remain after NMS are the proposals, and go to the
-Fast R-CNN head. The whole detector is one network with two stages: propose, then classify and refine
+Fast R-CNN head.
+
+The whole detector is one network with two stages: propose, then classify and refine
 (\cref{detection-segmentation:fig:faster}).
 
 \begin{figure}[ht]
@@ -233,7 +253,9 @@ image; the heads run once per proposal on fixed-size RoI features.}
 \label{detection-segmentation:fig:faster}
 \end{figure}
 
-\paragraph{Feature pyramids.} Objects come in all sizes, and a small object covers less than one cell of a coarse feature map. The early layers have fine maps, but their features are too simple to recognize an object. A feature pyramid network (Lin et
+\paragraph{Feature pyramids.} Objects come in all sizes, and a small object covers less than one cell of a coarse feature map. The early layers have fine maps, but their features are too simple to recognize an object.
+
+A feature pyramid network (Lin et
 al., \emph{Feature Pyramid Networks for Object Detection}, CVPR, 2017) combines the two, as the U-Net does (\cref{fully-convolutional:sec:segmentation}): the coarse maps are upsampled step by step and added to the finer maps of the backbone. So
 every resolution has features that describe objects; small objects are then detected on the fine maps,
 large ones on the coarse maps.
@@ -243,12 +265,14 @@ large ones on the coarse maps.
 Mask R-CNN extends Faster R-CNN to instance segmentation: it predicts a mask in each box. For this the features must be aligned with the pixels.
 
 \paragraph{The quantization problem.} RoI pooling rounds the proposal and the bins to
-integer cells of the feature map. In the example above, $6.25$ became $6$: a shift of $0.25$ cell, that is $0.25\cdot16 = 4$ pixels in the image. The rounding error can reach half a cell, $8$ pixels:
+integer cells of the feature map. In the example of \cref{detection-segmentation:sec:rcnn}, $6.25$ became $6$: a shift of $0.25$ cell, that is $0.25\cdot16 = 4$ pixels in the image. The rounding error can reach half a cell, $8$ pixels:
 of little effect on classification, damaging for pixel-accurate masks.
 
 \paragraph{RoI Align} (He, Gkioxari, Dollár and Girshick, \emph{Mask R-CNN}, ICCV, 2017)
 removes all rounding. The proposal is projected with real coordinates and divided into $7\times7$ bins
-of real size; in each bin a few regularly spaced sample points (e.g.\ $2\times2$) are chosen, and the values of the feature map at these points are averaged (or their maximum is taken). But the feature map has values only at the centres of its cells, at integer coordinates. Between them one uses
+of real size; in each bin a few regularly spaced sample points (e.g.\ $2\times2$) are chosen, and the values of the feature map at these points are averaged (or their maximum is taken).
+
+But the feature map has values only at the centres of its cells, at integer coordinates. Between them one uses
 \emph{bilinear interpolation}, a weighted mean of the four surrounding values.
 
 Let the point be $(x,y) = (x_0 + \alpha, y_0 + \beta)$ with integers $x_0,y_0$ and $\alpha,\beta\in[0,1)$, and let $f_{ab}$ be the value at $(x_0 + a, y_0 + b)$ for $a,b\in\{0,1\}$. Interpolate linearly in $x$ at the heights $y_0$ and $y_0 + 1$, which gives $(1 - \alpha)f_{00} + \alpha f_{10}$ and $(1 - \alpha)f_{01} + \alpha f_{11}$, then linearly in $y$ between these
@@ -257,8 +281,12 @@ two numbers:
   f(x,y) &= (1 - \beta)\bigl[(1 - \alpha)f_{00} + \alpha f_{10}\bigr] + \beta\bigl[(1 - \alpha)f_{01} + \alpha f_{11}\bigr]\\
   &= (1 - \alpha)(1 - \beta)f_{00} + \alpha(1 - \beta)f_{10} + (1 - \alpha)\beta f_{01} + \alpha\beta f_{11} .
 \end{align*}
-The four weights are $\geq0$ and their sum is $1$; each one is the area of the rectangle opposite to its corner (\cref{detection-segmentation:fig:bilinear}). For $f_{00} = 1$, $f_{10} = 3$, $f_{01} = 5$, $f_{11} = 7$ and $(\alpha,\beta) = (0.25, 0.5)$ the value is
-$0.375\cdot1 + 0.125\cdot3 + 0.375\cdot5 + 0.125\cdot7 = 3.5$. Bilinear interpolation is linear in the features $f_{ab}$, hence differentiable, so gradients flow
+The four weights are $\geq0$ and their sum is $1$; each one is the area of the rectangle opposite to its corner (\cref{detection-segmentation:fig:bilinear}).
+
+For $f_{00} = 1$, $f_{10} = 3$, $f_{01} = 5$, $f_{11} = 7$ and $(\alpha,\beta) = (0.25, 0.5)$ the value is
+$0.375\cdot1 + 0.125\cdot3 + 0.375\cdot5 + 0.125\cdot7 = 3.5$.
+
+Bilinear interpolation is linear in the features $f_{ab}$, hence differentiable, so gradients flow
 back to the backbone.
 
 \begin{figure}[ht]
@@ -283,9 +311,13 @@ back to the backbone.
 
 \paragraph{The mask branch.} Mask R-CNN adds to Faster R-CNN a small fully convolutional
 head on the RoI features (often $14\times14$), which outputs for each of the $K$ classes a mask of $28\times28$ probabilities, each computed with a sigmoid. Only the mask of
-the ground-truth class is trained, with the binary cross-entropy averaged over the $28^2$ positions. There is no softmax between the classes: the masks of different classes do not compete, and the choice of the class is left to the box
+the ground-truth class is trained, with the binary cross-entropy averaged over the $28^2$ positions.
+
+There is no softmax between the classes: the masks of different classes do not compete, and the choice of the class is left to the box
 head. For a new image, the mask of the predicted class is resized to the box, and the pixels with a probability above
-$0.5$ form the object. The loss is $\ell = \ell_{\mathrm{cls}} + \ell_{\mathrm{box}} + \ell_{\mathrm{mask}}$. In the experiments of the authors, replacing RoI pooling by RoI Align improved the masks by several
+$0.5$ form the object. The loss is $\ell = \ell_{\mathrm{cls}} + \ell_{\mathrm{box}} + \ell_{\mathrm{mask}}$.
+
+In the experiments of the authors, replacing RoI pooling by RoI Align improved the masks by several
 points of average precision, the measure defined in \cref{detection-segmentation:sec:evaluation}.
 
 \section{One-stage detectors and instance segmentation}\label{detection-segmentation:sec:onestage}
@@ -303,7 +335,9 @@ the classes and the boxes directly, at every position of the feature maps, witho
   \item \textbf{RetinaNet} (Lin, Goyal, Girshick, He and Dollár, \emph{Focal
         Loss for Dense Object Detection}, ICCV, 2017) identified the main
         problem of dense detectors: about $100\,000$ anchors per image, almost all easy background,
-        whose many small losses dominate the cross-entropy. The \emph{focal loss}
+        whose many small losses dominate the cross-entropy.
+
+The \emph{focal loss}
         (\cref{surrogate-losses:sec:beyond}) gives a small weight to the well-classified examples: with the predicted probability $p$ of the right class, the loss $-\log p$ becomes $-(1 - p)^\gamma\log p$, for instance with $\gamma = 2$. It brought
         one-stage accuracy to the level of two-stage detectors.
 \end{itemize}
@@ -317,7 +351,9 @@ Instance segmentation also has one-stage methods. \textbf{YOLACT} (Bolya, Zhou, 
 \emph{YOLACT: Real-Time Instance Segmentation}, ICCV, 2019) predicts a set of
 $k$ prototype masks for the whole image and, for each detected object, $k$
 coefficients; the mask of the object is the sigmoid of the linear combination of the prototypes with these coefficients,
-cropped to the box. \textbf{SOLO} (Wang, Kong, Shen, Jiang and Li, \emph{SOLO: Segmenting
+cropped to the box.
+
+\textbf{SOLO} (Wang, Kong, Shen, Jiang and Li, \emph{SOLO: Segmenting
 Objects by Locations}, ECCV, 2020) avoids boxes: the image is divided into an $S\times S$ grid, and the
 grid cell containing an object's centre predicts its class and its full-image mask.
 
@@ -325,13 +361,21 @@ grid cell containing an object's centre predicts its class and its full-image ma
 
 How good is a detector on a test set? It returns boxes with scores, and one number should summarize how many objects it finds and how many wrong boxes it returns. We build this number for one class, which has at least one object in the test set, in three steps.
 
-\paragraph{Step 1: which boxes are correct?} Fix an IoU threshold, for example $0.5$. Go through the predicted boxes in the order of decreasing score. A box is a \emph{true positive} if its IoU with a ground-truth box that has not been matched yet is at least the threshold; this ground-truth box is then matched, and cannot be used again. Otherwise the predicted box is
-a \emph{false positive}. So two boxes on the same object count as one true and one false positive.
+\paragraph{Step 1: which boxes are correct?} Fix an IoU threshold, for example $0.5$. Go through the predicted boxes in the order of decreasing score.
 
-\paragraph{Step 2: the precision--recall curve.} Keep only the $m$ boxes with the highest scores. Their \emph{precision} is the fraction of these $m$ boxes that are true positives, and their \emph{recall} the fraction of the ground-truth boxes that have been matched (\cref{ch:measuring-performance}). When $m$ grows the recall never decreases, while the precision goes up
+A box is a \emph{true positive} if its IoU with a ground-truth box that has not been matched yet is at least the threshold; this ground-truth box is then matched, and cannot be used again. Otherwise the predicted box is
+a \emph{false positive}.
+
+So two boxes on the same object count as one true and one false positive.
+
+\paragraph{Step 2: the precision--recall curve.} Keep only the $m$ boxes with the highest scores. Their \emph{precision} is the fraction of these $m$ boxes that are true positives, and their \emph{recall} the fraction of the ground-truth boxes that have been matched (\cref{ch:measuring-performance}).
+
+When $m$ grows the recall never decreases, while the precision goes up
 and down. This gives one point (recall, precision) for each $m$.
 
-\paragraph{Step 3: the area.} For $0<r\leq1$ let $p(r)$ be the largest precision among the points whose recall is at least $r$, and $p(r) = 0$ if no point has such a recall. The function $p$ is a non-increasing staircase. The \emph{average precision} (AP) of the class is the area under it,
+\paragraph{Step 3: the area.} For $0<r\leq1$ let $p(r)$ be the largest precision among the points whose recall is at least $r$, and $p(r) = 0$ if no point has such a recall. The function $p$ is a non-increasing staircase.
+
+The \emph{average precision} (AP) of the class is the area under it,
 \[
   \mathrm{AP} = \int_0^1p(r)\,dr\in[0,1] .
 \]
@@ -348,7 +392,9 @@ precision and the recall are
     \text{recall} & 1/3 & 1/3 & 1/3 & 2/3 & 3/3
   \end{array}
 \]
-(\cref{detection-segmentation:fig:ap}, left). For $0<r\leq\frac13$ all five points have a recall $\geq r$, and the largest precision is $p(r) = 1$. For $\frac13<r\leq\frac23$ there remain the points $m = 4$ and $m = 5$, so $p(r) = \max(\frac24,\frac35) = \frac35$. For $\frac23<r\leq1$ only $m = 5$ remains, and $p(r) = \frac35$. The area is
+(\cref{detection-segmentation:fig:ap}, left).
+
+For $0<r\leq\frac13$ all five points have a recall $\geq r$, and the largest precision is $p(r) = 1$. For $\frac13<r\leq\frac23$ there remain the points $m = 4$ and $m = 5$, so $p(r) = \max(\frac24,\frac35) = \frac35$. For $\frac23<r\leq1$ only $m = 5$ remains, and $p(r) = \frac35$. The area is
 \[
   \mathrm{AP} = \tfrac13\cdot1 + \tfrac13\cdot\tfrac35 + \tfrac13\cdot\tfrac35 = \tfrac{11}{15}\approx0.733 .
 \]
