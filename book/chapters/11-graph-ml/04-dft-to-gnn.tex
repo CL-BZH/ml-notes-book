@@ -3,7 +3,22 @@
 \chaptersubtitle{Spectral and spatial methods}
 
 \begin{chapterintro}
-Most introductions present the discrete Fourier transform as a computational tool for decomposing a signal into sinusoids. This chapter takes a structural view: the DFT vectors form an orthonormal basis of eigenvectors of the Laplacian of the \emph{cycle graph}, and the rotational symmetry of the cycle singles this basis out: up to order and scalar factors, it is the only basis made of eigenvectors of the shift. That observation explains the convolution theorem (every circulant matrix is diagonalized by the same basis), and it suggests how to define Fourier analysis and convolution on an arbitrary graph: replace the exponentials by the eigenvectors of that graph's Laplacian. Following this thread leads from the DFT through spectral graph convolution, ChebNet and the graph convolutional network (GCN), to the limitations of the spectral view (directed graphs, cost, lack of shift invariance) and to message passing, the spatial framework that contains polynomial spectral filters as a special case. You will learn
+Most introductions present the discrete Fourier transform (DFT) as a computational tool for decomposing a signal into sinusoids. This chapter takes a structural view: the DFT vectors form an orthonormal basis of eigenvectors of the Laplacian of the \emph{cycle graph}, whose $N$ nodes lie on a circle.
+
+\medskip
+The rotational symmetry of the cycle singles this basis out. The \emph{cyclic shift} moves every value of a signal to the next node, and the DFT basis is, up to order and scalar factors, the only basis made of eigenvectors of the shift. This explains the convolution theorem: every circulant matrix is diagonalized by the same basis.
+
+\medskip
+What can replace the DFT on an arbitrary graph, which has no shift? It still has a Laplacian, and we take the eigenvectors of this Laplacian in place of the exponentials. The chapter follows this idea in four stages.
+\begin{enumerate}[nosep]
+  \item \emph{The cycle}: the DFT and the convolution theorem, seen as statements about eigenvectors.
+  \item \emph{Any undirected graph}: the graph Fourier transform and the spectral filters, with one definition for all graphs.
+  \item \emph{Large graphs}: polynomial filters, which need no eigenvectors; they lead to ChebNet and to the graph convolutional network (GCN).
+  \item \emph{Beyond the spectrum}: what fails on directed graphs, and message passing, the spatial framework that contains the polynomial filters as a special case.
+\end{enumerate}
+
+\medskip
+You will learn
 \begin{itemize}[nosep]
   \item why the DFT vectors are eigenvectors of the cycle Laplacian, and why shift invariance forces complex exponentials;
   \item why circulant matrices, and hence circular convolutions, are diagonalized by the DFT, and how zero padding turns circular into linear convolution;
@@ -17,12 +32,28 @@ Most introductions present the discrete Fourier transform as a computational too
 
 \section{Notation}
 
-We use the notation of \cref{ch:graph-laplacians}, with plain capitals for matrices as in the neural-network chapters. A graph $G = (V, E)$ has nodes $V = \{0, \ldots, N-1\}$, numbered from $0$ to match the DFT, and symmetric adjacency matrix $A$ with non-negative weights $A_{ij}$; $d_i = \sum_j A_{ij}$ is the degree, $D = \diag(d_0, \ldots, d_{N-1})$, and $L = D - A$ is the (combinatorial) Laplacian. A \emph{signal} on $G$ is a function on the nodes, identified with the tuple $\mathbf{x} = (x_0, \ldots, x_{N-1}) \in \R^N$ (or $\C^N$) of its values. Two facts from \cref{ch:graph-laplacians} are used throughout: $L$ acts locally,
+We use the notation of \cref{ch:graph-laplacians}, with plain capitals for matrices as in the neural-network chapters.
+
+\medskip
+A graph $G = (V, E)$ has nodes $V = \{0, \ldots, N-1\}$, numbered from $0$ to match the DFT, and a symmetric adjacency matrix $A$ with non-negative weights $A_{ij}$. The degree of node $i$ is $d_i = \sum_j A_{ij}$, the degree matrix is $D = \diag(d_0, \ldots, d_{N-1})$, and $L = D - A$ is the (combinatorial) Laplacian.
+
+\medskip
+A \emph{signal} on $G$ is a function on the nodes, identified with the tuple $\mathbf{x} = (x_0, \ldots, x_{N-1}) \in \R^N$ (or $\C^N$) of its values.
+
+\medskip
+Two facts from \cref{ch:graph-laplacians} are used throughout. The first is that $L$ acts locally,
 \begin{equation}
 (L\mathbf{x})_i = d_i x_i - \sum_{j} A_{ij} x_j = \sum_{j \sim i} A_{ij}(x_i - x_j),
 \label{dft-to-gnn:eq:local}
 \end{equation}
-where $j \sim i$ means that $j$ is a neighbour of $i$; and its quadratic form $\mathbf{x}^\top L \mathbf{x} = \frac12\sum_{i,j} A_{ij}(x_i - x_j)^2$ measures how much the signal varies across edges. Hence $L$ is symmetric positive semi-definite, with eigenvalues $0 = \lambda_0 \le \lambda_1 \le \cdots \le \lambda_{N-1}$ and $L\mathbf{1} = \mathbf{0}$. The letter $W$ is reserved for learnable weight matrices.
+where $j \sim i$ means that $j$ is a neighbour of $i$. The second is the formula for its quadratic form,
+\[
+\mathbf{x}^\top L \mathbf{x} = \frac12\sum_{i,j} A_{ij}(x_i - x_j)^2 ,
+\]
+which measures how much the signal varies across edges (the factor $\frac12$ is there because the double sum meets every edge twice). Hence $L$ is symmetric positive semi-definite, with eigenvalues $0 = \lambda_0 \le \lambda_1 \le \cdots \le \lambda_{N-1}$ and $L\mathbf{1} = \mathbf{0}$, where $\mathbf 1 = (1, \ldots, 1)$.
+
+\medskip
+The letter $W$ is reserved for learnable weight matrices. The letter $i$ is the imaginary unit in an exponential such as $e^{i\theta}$, and an index in a subscript such as $A_{ij}$.
 
 %==========================================================================
 \section{The circular graph: where Fourier analysis emerges}
@@ -30,13 +61,20 @@ where $j \sim i$ means that $j$ is a neighbour of $i$; and its quadratic form $\
 
 \subsection{Setting up the circular graph}
 
+On which graph do we already know what a frequency is? On the cycle: a periodic
+signal is a signal on a circle, and the DFT gives its frequencies. In this
+section we compute the eigenvectors of the Laplacian of the cycle, and
+we find the DFT.
+
+\medskip
 Consider $N \ge 3$ points arranged equally around a circle, each connected
 to its two immediate neighbours (two different points, since $N \ge 3$).
-Point $0$ connects to point $N-1$, closing the loop.
+Point $0$ connects to point $N-1$, closing the loop
+(\cref{dft-to-gnn:fig:circular-graph}).
 
 \begin{figure}[H]
 \centering
-\begin{tikzpicture}[scale=1.8]
+\begin{tikzpicture}[scale=0.8]
     \draw[gray, dashed] (0,0) circle (1.5);
 
     \foreach \i in {0,...,7} {
@@ -56,12 +94,9 @@ Point $0$ connects to point $N-1$, closing the loop.
         \fill[blue!80] (n\i) circle (3pt);
         \node at ({90 - \i*45}:1.9) {\footnotesize $\i$};
     }
-
-    \node at (0,-2.3) {Circular graph $C_8$ with $N = 8$ nodes};
 \end{tikzpicture}
-\caption{The circular graph. This structure has \emph{perfect
-         translational symmetry}: every node ``looks the same'' as
-         every other.}
+\caption{The circular graph $C_8$, with $N = 8$ nodes. It has \emph{perfect translational symmetry}:
+         a rotation by one step sends nodes to nodes and edges to edges.}
 \label{dft-to-gnn:fig:circular-graph}
 \end{figure}
 
@@ -84,37 +119,41 @@ L_N = 2I - A_N
 
 \subsection{Finding the eigenvectors: the key calculation}
 
-We seek signals $\mathbf{v}$ such that $L\mathbf{v} = \lambda\mathbf{v}$.
-The Laplacian acts on component $j$ as:
+We seek signals $\mathbf{v} \ne \mathbf 0$ such that $L_N\mathbf{v} = \lambda\mathbf{v}$.
+By \eqref{dft-to-gnn:eq:local}, this equation reads, at the node $j$,
 \begin{equation}
-(L\mathbf{v})_j = 2v_j - v_{j-1} - v_{j+1} = \lambda v_j
+(L_N\mathbf{v})_j = 2v_j - v_{j-1} - v_{j+1} = \lambda v_j ,
 \end{equation}
-which rearranges to:
+where the neighbours of node $0$ are $1$ and $N-1$, so that $v_{-1}$ stands for
+$v_{N-1}$, and $v_N$ for $v_0$. We rearrange:
 \begin{equation}
-v_{j-1} + v_{j+1} = (2 - \lambda) v_j
+v_{j-1} + v_{j+1} = (2 - \lambda) v_j .
 \label{dft-to-gnn:eq:recurrence}
 \end{equation}
 
-This is a \emph{linear recurrence relation}. Let us guess a solution
-of the form:
+\medskip
+This is a \emph{linear recurrence relation} with constant coefficients. On a
+geometric sequence $v_j = r^j$ its left side is $(r^{-1} + r)\,r^j$, a multiple of $v_j$. We
+want a bounded signal, so we take $\abs r = 1$ and try
 \begin{equation}
 v_j = e^{i\theta j}
 \end{equation}
-for some angle $\theta$. Substituting into \eqref{dft-to-gnn:eq:recurrence}:
+for some angle $\theta$. We substitute in \eqref{dft-to-gnn:eq:recurrence},
+divide by $e^{i\theta j} \ne 0$, and use $e^{i\theta} + e^{-i\theta} = 2\cos\theta$:
 \begin{align}
 e^{i\theta(j-1)} + e^{i\theta(j+1)} &= (2 - \lambda) e^{i\theta j} \\
 e^{-i\theta} + e^{i\theta} &= 2 - \lambda \\
-2\cos\theta &= 2 - \lambda
+2\cos\theta &= 2 - \lambda .
 \end{align}
-
 So $\lambda = 2 - 2\cos\theta = 2(1 - \cos\theta)$.
 
+\medskip
 But we also need \emph{periodicity}: the signal must satisfy
-$v_N = v_0$ (we go around the whole circle and return). This requires:
+$v_N = v_0$ (we go around the whole circle and return). This requires
 \begin{equation}
 e^{i\theta N} = e^{i\theta \cdot 0} = 1
 \end{equation}
-which means $\theta N = 2\pi k$ for some integer $k$, i.e.\
+which means $\theta N = 2\pi k$ for some integer $k$, that is
 $\theta = \frac{2\pi k}{N}$.
 
 \begin{theorem}[Eigenvectors of the circular graph Laplacian]
@@ -136,15 +175,24 @@ $\mathbf{v}_j^* \mathbf{v}_k = \delta_{jk}$.
 \begin{proof}
 \emph{Eigenvectors.} Node indices are taken modulo $N$: the
 neighbours of node $0$ are $1$ and $N-1$, those of node $N-1$ are
-$N-2$ and $0$, so that $(L_N\mathbf{v})_j = 2v_j - v_{(j-1)\bmod N}
-- v_{(j+1)\bmod N}$ for every $j$. For $\theta = 2\pi k/N$ the sequence
+$N-2$ and $0$, so that
+\[
+(L_N\mathbf{v})_j = 2v_j - v_{(j-1)\bmod N} - v_{(j+1)\bmod N}
+\qquad\text{for every } j .
+\]
+For $\theta = 2\pi k/N$ the sequence
 $v_j = e^{i\theta j}$ is $N$-periodic in $j$, since $e^{i\theta N} = 1$;
-reducing an index modulo $N$ therefore does not change its value, and
+so $v_{(j\pm1)\bmod N} = v_{j\pm1}$, and
 the computation above gives, for every $j = 0, \ldots, N-1$,
-$(L_N\mathbf{v})_j = (2 - 2\cos\theta)v_j$. Dividing by $\sqrt N$,
-$L_N\mathbf{v}_k = \lambda_k\mathbf{v}_k$ with
-$\lambda_k = 2 - 2\cos(2\pi k/N)$, and $1 - \cos 2a = 2\sin^2 a$ with
+\[
+(L_N\mathbf{v})_j = \bigl(2 - e^{-i\theta} - e^{i\theta}\bigr)e^{i\theta j}
+= (2 - 2\cos\theta)\,v_j .
+\]
+Dividing by $\sqrt N$, we get $L_N\mathbf{v}_k = \lambda_k\mathbf{v}_k$ with
+$\lambda_k = 2 - 2\cos(2\pi k/N)$. The identity $1 - \cos 2a = 2\sin^2 a$ with
 $a = \pi k/N$ gives the second form.
+
+\medskip
 
 \emph{Orthonormality.} For $0 \le j, k \le N-1$,
 \[
@@ -154,19 +202,51 @@ $a = \pi k/N$ gives the second form.
 \qquad r = e^{2\pi i (k-j)/N}.
 \]
 If $j = k$ then $r = 1$ and the sum is $N$, so
-$\mathbf{v}_k^*\mathbf{v}_k = 1$. If $j \ne k$ then $0 < \abs{k-j} < N$,
+$\mathbf{v}_k^*\mathbf{v}_k = 1$.
+
+\medskip
+If $j \ne k$ then $0 < \abs{k-j} < N$,
 so $r \ne 1$, while $r^N = e^{2\pi i(k-j)} = 1$; the geometric sum is
 $\sum_{n=0}^{N-1} r^n = \frac{1 - r^N}{1 - r} = 0$. (This is the identity
-$F^*F = NI$ of \cref{ch:fourier-analysis}.) Finally, $N$ orthonormal
-vectors of $\C^N$ are linearly independent, hence a basis.
+$F^*F = NI$ of \cref{ch:fourier-analysis}.)
+
+\medskip
+Finally, $N$ orthonormal
+vectors of $\C^N$ are linearly independent; therefore they are a basis.
 \end{proof}
+
+\begin{example}[The cycle with four nodes]\label{dft-to-gnn:ex:cycle4}
+For $N = 4$ the powers of $e^{2\pi i/4} = i$ give
+\[
+\mathbf v_0 = \tfrac12(1, 1, 1, 1),\quad
+\mathbf v_1 = \tfrac12(1, i, -1, -i),\quad
+\mathbf v_2 = \tfrac12(1, -1, 1, -1),\quad
+\mathbf v_3 = \tfrac12(1, -i, -1, i),
+\]
+with the eigenvalues $\lambda_k = 2 - 2\cos(\pi k/2)$, that is $0, 2, 4, 2$.
+
+\medskip
+Let us check $\mathbf v_1$ node by node, without the factor $\frac12$. Each line
+is twice the value at the node, minus the values at its two neighbours:
+\begin{align*}
+\text{node } 0:&\quad 2\cdot1 - (-i) - i = 2 = 2\cdot1, \\
+\text{node } 1:&\quad 2\cdot i - 1 - (-1) = 2i = 2\cdot i, \\
+\text{node } 2:&\quad 2\cdot(-1) - i - (-i) = -2 = 2\cdot(-1), \\
+\text{node } 3:&\quad 2\cdot(-i) - (-1) - 1 = -2i = 2\cdot(-i) .
+\end{align*}
+The four values are those of $2\cdot(1, i, -1, -i)$: the eigenvalue is $2$.
+\end{example}
 
 The index $k$ of $\lambda_k$ is here the \emph{frequency}, not the rank
 of the eigenvalue: $\lambda_k = \lambda_{N-k}$ for $1 \le k \le N-1$, so this numbering is
 not increasing, unlike the convention $\lambda_0 \le \lambda_1 \le
-\cdots$ used for a general graph. Because of these repeated
+\cdots$ used for a general graph.
+
+\medskip
+Because of these repeated
 eigenvalues, the $\mathbf{v}_k$ are not the only eigenvectors of $L_N$
-(see the next subsection).
+(see the next subsection). \Cref{dft-to-gnn:fig:cycle-eigvecs} shows the real
+parts of the first three for $N = 16$.
 
 \begin{figure}[H]
 \centering
@@ -208,16 +288,23 @@ eigenvalues, the $\mathbf{v}_k$ are not the only eigenvectors of $L_N$
 \end{axis}
 \end{tikzpicture}
 
-\caption{Real parts of the first three eigenvectors for $N=16$. These
-         are samples of cosine waves at frequencies $0, 1, 2$ cycles
-         around the circle.}
+\caption{Real parts of the first three eigenvectors for $N=16$: these
+         are samples of cosine waves with $0$ (blue), $1$ (red) and $2$ (green)
+         cycles around the circle.}
 \label{dft-to-gnn:fig:cycle-eigvecs}
 \end{figure}
 
 \subsection{Interpretation: vibration modes}
 
-Think of the circular graph as a ring of masses connected by springs.
-The eigenvectors represent the natural \emph{vibration modes}:
+Think of the circular graph as a ring of equal masses, each connected to the
+next by equal springs, and let $x_j(t)$ be the displacement of the mass $j$ at
+the time $t$. In units where the masses and the stiffness of the springs are $1$, the two springs pull the mass $j$ with the force $(x_{j-1} - x_j) +
+(x_{j+1} - x_j) = -(L_N\mathbf x)_j$, and Newton's law is $\mathbf x''(t) = -L_N\mathbf x(t)$.
+
+\medskip
+If $L_N\mathbf v = \lambda\mathbf v$, then $\mathbf x(t) = \cos(\sqrt\lambda\,t)\,\mathbf v$ is a
+solution, since both sides are then $-\lambda\cos(\sqrt\lambda\,t)\,\mathbf v$: all the masses oscillate together, and a larger eigenvalue means a faster oscillation. The eigenvectors are
+the natural \emph{vibration modes} of the ring:
 
 \begin{itemize}
 \item $k = 0$: All masses move together (rigid translation).
@@ -227,7 +314,16 @@ The eigenvectors represent the natural \emph{vibration modes}:
 \item $k = N/2$ (if $N$ even): Alternating pattern $+,-,+,-,\ldots$.
       Highest eigenvalue (fastest oscillation).
 \end{itemize}
-Since $\lambda_k = \lambda_{N-k}$, every eigenvalue other than $\lambda_0$ (and $\lambda_{N/2}$ for even $N$) has multiplicity two: $\mathbf{v}_k$ and $\mathbf{v}_{N-k} = \overline{\mathbf{v}_k}$ span a plane that also contains the real vectors $\cos(2\pi kj/N)$ and $\sin(2\pi kj/N)$ (\cref{graph-laplacians:exr:4}). The eigenvalue fixes the frequency $\min(k, N-k)$, the number of cycles around the ring, but not the direction of travel.
+Since $\lambda_k = \lambda_{N-k}$, every eigenvalue other than $\lambda_0$ (and $\lambda_{N/2}$ for even $N$) has multiplicity two. The vectors $\mathbf{v}_k$ and $\mathbf{v}_{N-k} = \overline{\mathbf{v}_k}$ span a plane, over the complex numbers, that also contains the real vectors with entries
+\[
+\cos\frac{2\pi kj}{N} = \frac{e^{2\pi ikj/N} + e^{-2\pi ikj/N}}{2},
+\qquad
+\sin\frac{2\pi kj}{N} = \frac{e^{2\pi ikj/N} - e^{-2\pi ikj/N}}{2i}
+\]
+(\cref{graph-laplacians:exr:4}). For $N = 4$ and $k = 1$ they are $(1, 0, -1, 0)$ and $(0, 1, 0, -1)$.
+
+\medskip
+So the eigenvalue fixes the number of cycles around the ring, the frequency $\min(k, N-k)$, but it does not distinguish the two directions in which $e^{2\pi ikj/N}$ and $e^{-2\pi ikj/N}$ turn when $j$ increases.
 
 \subsection{These are the DFT basis vectors}
 
@@ -236,12 +332,15 @@ Recall the DFT (\cref{fourier-analysis:def:dft}):
 X_k = \sum_{n=0}^{N-1} x_n \, e^{-2\pi i kn/N}
 \end{equation}
 
-The $k$-th DFT coefficient is the inner product of the signal
-$\mathbf{x}$ with the vector $\mathbf w_k$ of entries $e^{2\pi i kn/N}$, $n = 0, \ldots, N-1$, that is
+The $k$-th DFT coefficient is an inner product of the signal
+$\mathbf{x}$ with one of our eigenvectors. Let $\mathbf w_k = \sqrt N\,\mathbf v_k$, the
+vector with entries $e^{2\pi i kn/N}$, $n = 0, \ldots, N-1$. The conjugate of
+$e^{2\pi ikn/N}$ is $e^{-2\pi ikn/N}$, so
 \[
-X_k = \mathbf w_k^*\mathbf x = \sqrt N\,\mathbf{v}_k^*\mathbf{x},
+X_k = \sum_{n=0}^{N-1}\overline{e^{2\pi ikn/N}}\,x_n
+    = \mathbf w_k^*\mathbf x = \sqrt N\,\mathbf{v}_k^*\mathbf{x},
 \]
-where $\mathbf{v}_k^*$ is the conjugate transpose of our eigenvector $\mathbf{v}_k$.
+where $\mathbf{v}_k^*$ is the conjugate transpose of the column of $\mathbf{v}_k$.
 
 \begin{keyidea}
 The DFT basis vectors are eigenvectors of
@@ -252,11 +351,11 @@ the shift (\cref{dft-to-gnn:thm:app-forced-eigenfunctions}).
 \end{keyidea}
 
 \begin{remark}
-Why are complex exponentials eigenvectors? This is not a
-coincidence --- it is a consequence of \emph{translation
-invariance}. Any linear operator that commutes with circular shifts must
-have the complex exponentials among its eigenfunctions. See
-\cref{dft-to-gnn:app:translation-invariance} for a detailed proof.
+Why are complex exponentials eigenvectors? This is a
+consequence of \emph{translation invariance}: any linear operator that
+commutes with the circular shifts has the complex exponentials among its
+eigenvectors. \Cref{dft-to-gnn:app:translation-invariance} gives the
+proof.
 \end{remark}
 
 %==========================================================================
@@ -265,6 +364,10 @@ have the complex exponentials among its eigenfunctions. See
 
 \subsection{Matrix formulation}
 
+The previous section found the eigenvectors one by one. We now collect them in a
+matrix: the matrix of the DFT is the matrix that diagonalizes $L_N$.
+
+\medskip
 As in \cref{ch:fourier-analysis}, the \emph{DFT matrix} $F \in \C^{N \times N}$ has entries
 \begin{equation}
 F_{kn} = e^{-2\pi i kn/N} = \omega^{kn},
@@ -283,9 +386,9 @@ F_4 = \begin{bmatrix}
 1 & i & -1 & -i
 \end{bmatrix}
 \]
-The columns of $F_4^*$ (conjugate transpose) are those of the eigenvectors
+The columns of $F_4^*$ (conjugate transpose) are those of the vectors
 $2\mathbf v_0, \ldots, 2\mathbf v_3$ (the factor is $\sqrt N = 2$): $(1, 1, 1, 1)$, $(1, i, -1, -i)$, $(1, -1, 1, -1)$,
-$(1, -i, -1, i)$.
+$(1, -i, -1, i)$. They are the eigenvectors of \cref{dft-to-gnn:ex:cycle4}.
 \end{example}
 
 \subsection{The DFT diagonalizes the circular Laplacian}
@@ -301,27 +404,37 @@ eigenvectors $\mathbf v_0, \ldots, \mathbf v_{N-1}$, and $\Lambda = \diag(\lambd
 \end{theorem}
 
 \begin{proof}
-The entry $(n, k)$ of $\frac{1}{\sqrt N}F^*$ is
+\emph{The columns of $Q$.} The entry $(n, k)$ of $\frac{1}{\sqrt N}F^*$ is
 $\frac{1}{\sqrt N}\overline{F_{kn}} = \frac{1}{\sqrt N}e^{2\pi i kn/N}
 = \mathbf{v}_k[n]$, so the columns of $Q$ are those of
-$\mathbf{v}_0, \ldots, \mathbf{v}_{N-1}$. By
+$\mathbf{v}_0, \ldots, \mathbf{v}_{N-1}$.
+
+\medskip
+\emph{$Q$ is unitary.} By
 \cref{dft-to-gnn:thm:circular-eigenvectors} these vectors are orthonormal, that
-is $Q^*Q = I$; as $Q$ is square, $Q$ is unitary and $QQ^* = I$. The
-relations $L_N\mathbf{v}_k = \lambda_k\mathbf{v}_k$ read, column by
+is $Q^*Q = I$; as $Q$ is square, also $QQ^* = I$.
+
+\medskip
+\emph{The factorization.} The relations $L_N\mathbf{v}_k = \lambda_k\mathbf{v}_k$ read, column by
 column, $L_NQ = Q\Lambda$. Multiplying on the right by $Q^*$ gives
-$L_N = Q\Lambda Q^*$.
+$L_N = L_NQQ^* = Q\Lambda Q^*$.
 \end{proof}
 
-This means that computing the DFT of a signal is, up to the factor
-$\sqrt N$, expressing it in an orthonormal eigenbasis of the Laplacian.
-The DFT coefficient
+So computing the DFT of a signal is, up to the factor
+$\sqrt N$, expressing the signal in an orthonormal eigenbasis of the Laplacian.
+Since $X_k = \sqrt N\,\mathbf v_k^*\mathbf x$, the DFT coefficient
 $X_k$ measures how much of the $k$-th eigenvector (the $k$-th
 ``frequency mode'') is present in the signal.
 
 \subsection{Frequency interpretation of eigenvalues}
 
-The eigenvalues $\lambda_k = 4\sin^2(\pi k/N)$ have a natural
-interpretation:
+Why call $\lambda_k$ a frequency? For a unit eigenvector,
+$\mathbf v_k^*L_N\mathbf v_k = \lambda_k$ is the sum of $\abs{\mathbf v_k[j] -
+\mathbf v_k[j+1]}^2$ over the $N$ edges: the eigenvalue measures how much the mode varies
+from one node to the next. With $\lambda_k = 4\sin^2(\pi k/N)$
+(\cref{dft-to-gnn:fig:cycle-eigvals}):
+
+\Needspace{14\baselineskip}
 
 \begin{itemize}
 \item $\lambda_0 = 0$: The constant signal. No variation between
@@ -366,7 +479,28 @@ interpretation:
 
 \subsection{Linear and circular convolution}
 
-We use the two convolutions of \cref{ch:fourier-analysis}. For finite signals $x$ of length $N$ and $h$ of length $M$ (zero outside their supports), the \emph{linear} convolution $(x*h)[n] = \sum_m x[m]h[n-m]$ has length $N+M-1$. For two signals of the same length $N$, the \emph{circular} convolution (\cref{fourier-analysis:def:circular-convolution}) is $(x\circledast h)[n] = \sum_{m=0}^{N-1} x[m]\,h[(n-m)\bmod N]$; it has length $N$, and indices that fall off the end wrap around.
+The convolution theorem says that the DFT turns a convolution into a product. We
+have now what is needed to see why: a circular convolution is the product with a
+circulant matrix, and all circulant matrices have the DFT vectors as eigenvectors.
+
+\medskip
+We use the two convolutions of \cref{ch:fourier-analysis}. For finite signals $x$ of length $N$ and $h$ of length $M$ (zero outside their supports), the \emph{linear} convolution
+\[
+(x*h)[n] = \sum_m x[m]h[n-m]
+\]
+has length $N+M-1$. For two signals of the same length $N$, the \emph{circular} convolution (\cref{fourier-analysis:def:circular-convolution}) is
+\[
+(x\circledast h)[n] = \sum_{m=0}^{N-1} x[m]\,h[(n-m)\bmod N] ;
+\]
+it has length $N$, and indices that fall off the end wrap around.
+
+\medskip
+The two are related by \emph{folding}. For $0 \le m, n \le N-1$, the index $(n-m)\bmod N$ is $n - m$ if $m \le n$, and $n - m + N$ if $m > n$. So
+\begin{align*}
+(x\circledast h)[n] &= \sum_{m\le n} x[m]\,h[n-m] + \sum_{m > n} x[m]\,h[n+N-m] \\
+&= (x*h)[n] + (x*h)[n+N] , \qquad 0 \le n \le N-1 ,
+\end{align*}
+because $h[n-m] = 0$ for $m > n$, and $h[n+N-m] = 0$ for $m \le n$ (then $n+N-m \ge N$). The circular convolution of length $N$ is the linear one with its entries $n$ and $n+N$ added together.
 
 \begin{example}[Linear vs.\ circular convolution]
 Let $x = (1, 2, 3)$ and $h = (1, 1)$.
@@ -385,15 +519,18 @@ Let $x = (1, 2, 3)$ and $h = (1, 1)$.
   \end{align*}
   So $y = x \circledast h = (4, 3, 5)$ (length 3).
 \end{itemize}
-The circular convolution has a different first entry ($4$ instead of $1$) because of wrap-around: the term $x[2]h[(0-2)\bmod 3] = x[2]h[1] = 3$ is the last entry $y[3] = 3$ of the linear convolution, folded back onto index $0$. In general the circular convolution of length $N$ is the linear convolution with entries $n$ and $n+N$ added together.
+The circular convolution has a different first entry, $4$ instead of $1$, because of wrap-around: the term $x[2]h[(0-2)\bmod 3] = x[2]h[1] = 3$ is the last entry $y[3] = 3$ of the linear convolution, folded back onto the index $0$: $1 + 3 = 4$.
 \end{example}
 
 \subsection{Circulant matrices represent circular convolution}
 
-Circular convolution can be written as a matrix-vector product
-$\mathbf{y} = C_h \mathbf{x}$, where $C_h$ is a \emph{circulant
-matrix}:
-
+Circular convolution is linear in $\mathbf x$, so it can be written as a matrix-vector product
+$\mathbf{y} = C_h \mathbf{x}$. In $y_i = \sum_j h_{(i-j)\bmod N}\,x_j$ the
+coefficient of $x_j$ is the entry $(i, j)$ of the matrix,
+\[
+(C_h)_{ij} = h_{(i-j) \bmod N} .
+\]
+Such a matrix is called \emph{circulant}:
 \begin{equation}
 C_h = \begin{bmatrix}
 h_0 & h_{N-1} & h_{N-2} & \cdots & h_1 \\
@@ -403,9 +540,18 @@ h_2 & h_1 & h_0 & \cdots & h_3 \\
 h_{N-1} & h_{N-2} & h_{N-3} & \cdots & h_0
 \end{bmatrix}
 \end{equation}
+The first column contains the entries of $\mathbf h$, and each row is the previous one shifted by one place to the right, the last entry coming back in front.
 
-Each row is a cyclic shift of the previous one. The $(i,j)$ entry is
-$C_{ij} = h_{(i-j) \bmod N}$.
+\begin{example}[The convolution of the previous example as a product]\label{dft-to-gnn:ex:circulant3}
+For $h = (1, 1, 0)$ and $x = (1, 2, 3)$,
+\[
+C_h\mathbf x = \begin{bmatrix} 1 & 0 & 1 \\ 1 & 1 & 0 \\ 0 & 1 & 1 \end{bmatrix}
+\begin{bmatrix} 1 \\ 2 \\ 3 \end{bmatrix}
+= \begin{bmatrix} 1 + 3 \\ 1 + 2 \\ 2 + 3 \end{bmatrix}
+= \begin{bmatrix} 4 \\ 3 \\ 5 \end{bmatrix},
+\]
+the entries of $x\circledast h = (4, 3, 5)$.
+\end{example}
 
 \subsection{Circulant matrices and the DFT}
 
@@ -419,61 +565,55 @@ where $\mathbf{c} = (c_0, c_1, \ldots, c_{N-1})$ contains the entries of
 the first column of $C$.
 \end{theorem}
 
-\begin{proof}[Detailed proof]
-Let $C$ be a circulant matrix, and let $\mathbf{c} =
-(c_0, c_1, \ldots, c_{N-1})$ contain the entries of its first column. The $(i,j)$ entry is:
-\[
-C_{ij} = c_{(i-j) \bmod N}
-\]
+\begin{proof}
+The proof computes $C\mathbf v_k$ for each DFT vector $\mathbf v_k$, finds a
+multiple of $\mathbf v_k$, and then collects the $N$ results in a matrix.
 
-Let $\mathbf{v}_k$ be the $k$-th DFT basis vector (normalized):
+\medskip
+\emph{Each $\mathbf v_k$ is an eigenvector of $C$.} The entries of $C$ are
+$C_{nm} = c_{(n-m) \bmod N}$, and those of $\mathbf v_k$ are $\mathbf v_k[m] =
+\frac{1}{\sqrt N}e^{2\pi imk/N}$, so
 \[
-\mathbf{v}_k = \frac{1}{\sqrt{N}}
-(1,\,e^{2\pi i k/N},\,e^{4\pi i k/N},\,\dots,\,e^{2\pi i (N-1)k/N})
+(C\mathbf{v}_k)[n]
+    = \sum_{m=0}^{N-1} C_{nm} \mathbf{v}_k[m]
+    = \frac{1}{\sqrt{N}}\sum_{m=0}^{N-1} c_{(n-m) \bmod N}\,e^{2\pi i mk/N} .
 \]
-
-Compute $(C\mathbf{v}_k)[n]$:
+Change the variable to $\ell = (n-m) \bmod N$; for fixed $n$, the map $m \mapsto \ell$ is a bijection of
+$\{0, \ldots, N-1\}$, with inverse $m = (n-\ell) \bmod N$. The exponential
+$e^{2\pi i mk/N}$ is $N$-periodic in $m$, so that reducing $n - \ell$ modulo $N$ does not change
+it:
+\[
+e^{2\pi i mk/N} = e^{2\pi i (n-\ell)k/N} = e^{2\pi i nk/N}\,e^{-2\pi i \ell k/N} .
+\]
+Therefore
 \begin{align*}
 (C\mathbf{v}_k)[n]
-    &= \sum_{m=0}^{N-1} C_{nm} \mathbf{v}_k[m] \\
-    &= \sum_{m=0}^{N-1} c_{(n-m) \bmod N} \cdot \frac{1}{\sqrt{N}}
-       e^{2\pi i mk/N}
-\end{align*}
-
-Change variable: $\ell = (n-m) \bmod N$, so $m = (n-\ell) \bmod N$, and
-$e^{2\pi i mk/N} = e^{2\pi i (n-\ell)k/N} = e^{2\pi i nk/N}
-\cdot e^{-2\pi i \ell k/N}$ (the exponential $e^{2\pi i mk/N}$ is
-$N$-periodic in $m$, so reducing $n - \ell$ modulo $N$ does not change
-it; and $m \mapsto \ell$ is a bijection of $\{0, \ldots, N-1\}$):
-
-\begin{align*}
-(C\mathbf{v}_k)[n]
-    &= \frac{1}{\sqrt{N}} \sum_{\ell=0}^{N-1} c_\ell
-       \left( e^{2\pi i nk/N} \cdot e^{-2\pi i \ell k/N} \right) \\
+    &= \frac{1}{\sqrt{N}} \sum_{\ell=0}^{N-1} c_\ell \,
+       e^{2\pi i nk/N}\,e^{-2\pi i \ell k/N} \\
     &= \frac{1}{\sqrt{N}} e^{2\pi i nk/N}
        \sum_{\ell=0}^{N-1} c_\ell \, e^{-2\pi i \ell k/N} \\
     &= \mathbf{v}_k[n] \cdot \underbrace{\sum_{\ell=0}^{N-1} c_\ell
-       e^{-2\pi i \ell k/N}}_{\text{DFT}(\mathbf{c})_k}
+       e^{-2\pi i \ell k/N}}_{\text{DFT}(\mathbf{c})_k} .
 \end{align*}
+This holds for every $n$; hence $C\mathbf{v}_k = \text{DFT}(\mathbf{c})_k\,\mathbf{v}_k$: the
+vector $\mathbf{v}_k$, which does not depend on $C$, is an eigenvector of $C$ with the eigenvalue
+$\text{DFT}(\mathbf{c})_k$.
 
-Thus $C\mathbf{v}_k = \text{DFT}(\mathbf{c})_k \cdot \mathbf{v}_k$,
-proving $\mathbf{v}_k$ is an eigenvector with eigenvalue
-$\text{DFT}(\mathbf{c})_k$. This holds for all circulant matrices $C$
-using the same eigenvectors $\mathbf{v}_k$.
-
-It remains to pass to the matrix identity. Let
-$Q = [\mathbf{v}_0|\cdots|\mathbf{v}_{N-1}] = \frac{1}{\sqrt N}F^*$,
+\medskip
+\emph{The matrix identity.} Let
+$Q = [\,\mathbf{v}_0\ \cdots\ \mathbf{v}_{N-1}\,] = \frac{1}{\sqrt N}F^*$,
 which is unitary (\cref{dft-to-gnn:thm:circular-eigenvectors}). The
 $N$ relations $C\mathbf{v}_k = \text{DFT}(\mathbf{c})_k\mathbf{v}_k$
-read $CQ = Q\,\diag(\text{DFT}(\mathbf{c}))$, so, multiplying on the
-right by $Q^* = \frac{1}{\sqrt N}F$,
+read $CQ = Q\,\diag(\text{DFT}(\mathbf{c}))$. We multiply on the
+right by $Q^* = \frac{1}{\sqrt N}F$ and use $F^{-1} = \frac1N F^*$:
 \[
 C = Q\,\diag(\text{DFT}(\mathbf{c}))\,Q^*
   = \tfrac1N F^*\,\diag(\text{DFT}(\mathbf{c}))\,F
-  = F^{-1}\,\diag(\text{DFT}(\mathbf{c}))\,F ,
+  = F^{-1}\,\diag(\text{DFT}(\mathbf{c}))\,F . \qedhere
 \]
-because $F^{-1} = \frac1N F^*$.
 \end{proof}
+
+For the matrix of \cref{dft-to-gnn:ex:circulant3}, the first column has the entries $(1, 1, 0)$, and the eigenvalues are $1 + e^{-2\pi ik/3}$ for $k = 0, 1, 2$, that is $2$ and $\frac12 \mp \frac{\sqrt3}{2}i$. The first one belongs to $\mathbf v_0$: every row of the matrix has the sum $2$.
 
 \paragraph{Key insight.} The circular graph Laplacian $L_N = 2I - A_N$ is
 itself a circulant matrix. \Cref{dft-to-gnn:thm:circulant-eigenvectors}
@@ -481,6 +621,7 @@ tells us that \emph{all} circulant matrices, that is all
 \emph{circular convolution} operators, have one eigenbasis in common:
 the DFT basis.
 
+\Needspace{12\baselineskip}
 \subsection{The convolution theorem for circular convolution}
 
 \begin{theorem}[Convolution theorem for circular convolution]
@@ -497,15 +638,13 @@ multiplication in the frequency domain.}
 \end{theorem}
 
 \begin{proof}
-Since circular convolution corresponds to multiplication by a circulant
-matrix $\mathbf{y} = C_h \mathbf{x}$, and we just showed $C_h$ is
-diagonalized by the DFT:
+We know that $\mathbf{y} = \mathbf x\circledast\mathbf h = C_h \mathbf{x}$, and that $C_h = F^{-1}\diag(\mathbf H)F$ (\cref{dft-to-gnn:thm:circulant-eigenvectors} with $\mathbf c = \mathbf h$). Hence
 \begin{equation}
 \mathbf{Y} = F\mathbf{y} = F C_h \mathbf{x}
-           = F C_h F^{-1} \cdot F\mathbf{x}
-           = \diag(\mathbf{H}) \cdot \mathbf{X}
+           = F F^{-1}\,\diag(\mathbf H)\, F\mathbf{x}
+           = \diag(\mathbf{H}) \, \mathbf{X} ,
 \end{equation}
-which is componentwise multiplication.
+and the $k$-th entry of the right side is $H_kX_k$.
 \end{proof}
 
 \subsection{Linear convolution via DFT with zero padding}
@@ -537,44 +676,42 @@ multiplication.
 \end{theorem}
 
 \begin{proof}
+We show that, with enough zeros, no index wraps around.
 By the circular convolution theorem
 (\cref{dft-to-gnn:thm:convolution-circular}) the right side is
-$(x_{\text{pad}}\circledast h_{\text{pad}})[n] = \sum_{m=0}^{N_{\text{pad}}-1}
-x_{\text{pad}}[m]\,h_{\text{pad}}[(n-m)\bmod N_{\text{pad}}]$. Only $0\le m\le
-N-1$ contribute. For such $m$ and $0\le n\le N+M-2$ we have $-(N-1) \le n-m
-\le N+M-2$. If $n - m \ge 0$ the index is $n-m$ itself (as $n-m \le N+M-2 <
-N_{\text{pad}}$); if $n-m<0$ the index is $N_{\text{pad}}+n-m \ge
-N_{\text{pad}}-(N-1) \ge M$, where $h_{\text{pad}}$ vanishes. In both cases
-$h_{\text{pad}}[(n-m)\bmod N_{\text{pad}}] = h[n-m]$ with the convention $h[k]
-= 0$ outside $0\le k\le M-1$, so the sum is $\sum_m x[m]h[n-m] = (x*h)[n]$.
+\[
+(x_{\text{pad}}\circledast h_{\text{pad}})[n] = \sum_{m=0}^{N_{\text{pad}}-1}
+x_{\text{pad}}[m]\,h_{\text{pad}}[(n-m)\bmod N_{\text{pad}}] ,
+\]
+and only the terms with $0\le m\le N-1$ contribute, since $x_{\text{pad}}[m] = 0$ for the others. For such an
+$m$ and $0\le n\le N+M-2$ we have $-(N-1) \le n-m \le N+M-2$. There are two cases.
+
+\medskip
+\emph{Case $n - m \ge 0$.} Since $n-m \le N+M-2 < N_{\text{pad}}$, the index $(n-m)\bmod N_{\text{pad}}$ is $n-m$ itself, and the factor is $h_{\text{pad}}[n-m]$, which is $h[n-m]$ if $n - m \le M-1$ and $0$ otherwise.
+
+\medskip
+\emph{Case $n - m < 0$.} The index is $N_{\text{pad}}+n-m \ge
+N_{\text{pad}}-(N-1) \ge M$, where $h_{\text{pad}}$ vanishes: the factor is $0$.
+
+\medskip
+In both cases the factor is $h[n-m]$, with the convention $h[k]
+= 0$ outside $0\le k\le M-1$; therefore the sum is $\sum_m x[m]h[n-m] = (x*h)[n]$.
 \end{proof}
 
 \subsection{Detailed example: computing linear convolution via DFT}
 
-Let us work through a complete example to see exactly how zero-padding allows us to compute
-linear convolution using the DFT.
-
 \begin{example}[Computing linear convolution via the DFT, in detail]
-Let $x = (1, 2, 3)$ ($N=3$) and $h = (1, 1)$ ($M=2$). The linear convolution should yield:
-\[
-y = x * h = (1, 3, 5, 3)
-\]
-with length $N + M - 1 = 3 + 2 - 1 = 4$.
-
-Indeed, the convolution is defined by the formula:
-\[
-y[n] = \sum_{k=-\infty}^{\infty} x[k]h[n-k]
-\]
-Therefore:
+Let $x = (1, 2, 3)$ ($N=3$) and $h = (1, 1)$ ($M=2$), as before. The linear convolution has
+the length $N + M - 1 = 4$, and its entries are
 \begin{align*}
     y[0] &= x[0]h[0] = 1 \cdot 1 = 1 \\
     y[1] &= x[0]h[1] + x[1]h[0] = (1 \cdot 1) + (2 \cdot 1) = 3 \\
     y[2] &= x[1]h[1] + x[2]h[0] = (2 \cdot 1) + (3 \cdot 1) = 5 \\
     y[3] &= x[2]h[1] = 3 \cdot 1 = 3
 \end{align*}
+We now find the same four numbers with the DFT.
 
-
-\vspace{0.3cm}
+\medskip
 \emph{Step 1: zero-padding.}
 We need to pad both signals to length
 $N_{\text{pad}} \geq N + M - 1 = 4$. Let us choose $N_{\text{pad}} = 4$:
@@ -583,12 +720,10 @@ x_{\text{pad}} &= (1, 2, 3, 0) \\
 h_{\text{pad}} &= (1, 1, 0, 0)
 \end{align*}
 
-\vspace{0.3cm}
+\medskip
 \emph{Step 2: compute DFTs.}
-For $N_{\text{pad}}=4$, the DFT matrix uses $\omega = e^{-2\pi i/4} = e^{-\pi
-i/2} = -i$.
-
-The DFT matrix is:
+For $N_{\text{pad}}=4$, $\omega = e^{-2\pi i/4} = -i$, and the DFT matrix is the
+matrix $F_4$ computed above:
 \[
 F_4 = \begin{bmatrix}
 1 & 1 & 1 & 1 \\
@@ -607,6 +742,7 @@ X[3] &= 1 + 2(i) + 3(-1) + 0(-i) = 1 + 2i - 3 = -2 + 2i
 \end{align*}
 So $\mathbf{X} = (6, -2-2i, 2, -2+2i)$.
 
+\medskip
 Compute $\mathbf{H} = F_4 h_{\text{pad}}$:
 \begin{align*}
 H[0] &= 1 + 1 + 0 + 0 = 2 \\
@@ -616,23 +752,24 @@ H[3] &= 1 + 1(i) + 0(-1) + 0(-i) = 1 + i
 \end{align*}
 So $\mathbf{H} = (2, 1-i, 0, 1+i)$.
 
-\vspace{0.3cm}
+\medskip
 \emph{Step 3: multiply in frequency domain.}
 Elementwise multiplication: $Y[k] = X[k] \cdot H[k]$
 \begin{align*}
 Y[0] &= 6 \times 2 = 12 \\
-Y[1] &= (-2-2i) \times (1-i) = (-2-2i)(1-i) = -2(1-i) -2i(1-i) \\
+Y[1] &= (-2-2i)(1-i) = -2(1-i) -2i(1-i) \\
      &= -2 + 2i - 2i + 2i^2 = -2 - 2 = -4 \quad (\text{since } i^2 = -1) \\
 Y[2] &= 2 \times 0 = 0 \\
-Y[3] &= (-2+2i) \times (1+i) = (-2+2i)(1+i) = -2(1+i) + 2i(1+i) \\
+Y[3] &= (-2+2i)(1+i) = -2(1+i) + 2i(1+i) \\
      &= -2 - 2i + 2i + 2i^2 = -2 - 2 = -4
 \end{align*}
 So $\mathbf{Y} = (12, -4, 0, -4)$.
 
-\vspace{0.3cm}
+\medskip
 \emph{Step 4: inverse DFT.}
 The inverse DFT matrix is $F_4^{-1} = \frac{1}{4} F_4^*$ (conjugate transpose).
 
+\medskip
 Compute $\mathbf{y} = F_4^{-1} \mathbf{Y} = \frac{1}{4} F_4^* \mathbf{Y}$:
 \[
 F_4^* = \begin{bmatrix}
@@ -656,21 +793,27 @@ y[3] &= \frac{1}{4}[1\cdot 12 + (-i)\cdot(-4) + (-1)\cdot 0 + i\cdot(-4)] \\
 
 So $\mathbf{y} = (1, 3, 5, 3)$, which matches the direct linear convolution.
 
-\vspace{0.3cm}
+\medskip
 \emph{Why this worked.} Without padding (length $3$) we found $y_{\text{circ}}
 = (4, 3, 5)$ in the previous example: the last entry of the linear convolution
 wrapped around onto index $0$. With length $N_{\text{pad}} = 4 = N+M-1$ there
 is room for all four entries, and the wrapped-around terms involve
 $x_{\text{pad}}[3] = 0$ or $h_{\text{pad}}[2] = h_{\text{pad}}[3] = 0$, so
-they vanish. This is exactly the index argument in the proof above.
+they vanish. These are the two cases of the proof above.
 
 \end{example}
 
+\Needspace{26\baselineskip}
 \subsection{Visualizing how zero-padding works}
 
+The DFT formula applies to any finite sequence, but it treats the sequence as
+one period of the $N$-periodic signal $x[n\bmod N]$. Zero padding to length
+$N_{\text{pad}}$ changes the period to $N_{\text{pad}}$, and the appended zeros
+act as a buffer between one copy of the signal and the next
+(\cref{dft-to-gnn:fig:zero-padding}).
 \begin{figure}[H]
 \centering
-\resizebox{\linewidth}{!}{%
+\resizebox{0.9\linewidth}{!}{%
 \begin{tikzpicture}[scale=0.85]
 
     % ===== WITHOUT ZERO-PADDING =====
@@ -804,23 +947,14 @@ they vanish. This is exactly the index argument in the proof above.
 \label{dft-to-gnn:fig:zero-padding}
 \end{figure}
 
-\paragraph{Key insight.} When we zero-pad to length
-$N_{\text{pad}} \geq N+M-1$, the circular convolution
-of the padded signals has no ``wrap-around interference'' in the first $N+M-1$ samples.
-The zeros act as a buffer that isolates one period from the next in the DFT's implicit
-periodic extension (\cref{dft-to-gnn:fig:zero-padding}).
-
-\begin{remark}[DFT periodicity and zero padding]
-The DFT formula applies to any finite sequence, but it treats the sequence as
-one period of an $N$-periodic signal $x[n\bmod N]$. Zero padding to length
-$N_{\text{pad}}$ changes the period to $N_{\text{pad}}$; the appended zeros
-separate consecutive copies of the signal, so that a filter of length $M$
-never reaches from one copy into the next.
-\end{remark}
+\paragraph{Key insight.} With $N_{\text{pad}} \geq N+M-1$, a filter of length $M$ never
+reaches from one copy into the next, and the first $N+M-1$ entries of the circular convolution
+of the padded signals are those of the linear convolution.
 
 \subsection{Computational efficiency: why this matters}
 
-Direct linear convolution takes $O(NM)$ operations. Using the FFT with
+Direct linear convolution takes $O(NM)$ operations: each of the $N$ entries of $x$ is
+multiplied by each of the $M$ entries of $h$. With the FFT and
 zero-padding:
 
 \begin{enumerate}
@@ -834,9 +968,9 @@ zero-padding:
       $O(N_{\text{pad}} \log N_{\text{pad}})$.
 \end{enumerate}
 
-Total: $O(N_{\text{pad}} \log N_{\text{pad}})$ instead of
+The total is $O(N_{\text{pad}} \log N_{\text{pad}})$ instead of
 $O(NM)$. When $N$ and $M$ are both large, this is a
-dramatic speedup; for a short filter, with $M$ of the order of $\log N$
+dramatic speedup. For a short filter, with $M$ of the order of $\log N$
 or less, the direct sum is as fast.
 
 \begin{example}[Speedup comparison]
@@ -846,7 +980,7 @@ For $N = M = 10^6$:
 \item FFT-based convolution (with $N_{\text{pad}} \approx 2\times10^6$):
       $\sim 2\times10^6 \times \log_2(2\times10^6) \approx 4.2\times10^7$
       operations.
-\item Ratio: about $2.4\times10^4$; counting the three transforms and the constant of the FFT (\cref{ch:fourier-analysis}) lowers this by a small factor, so the gain is still about four orders of magnitude.
+\item Ratio: about $2.4\times10^4$. There are three transforms, and the FFT has a constant in front of $N\log_2N$ (\cref{ch:fourier-analysis}); this lowers the gain by a small factor, to about four orders of magnitude.
 \end{itemize}
 \end{example}
 
@@ -855,19 +989,24 @@ For $N = M = 10^6$:
 %==========================================================================
 
 We have seen that the DFT is the \emph{natural} frequency analysis for the
-circular graph. What about arbitrary graphs? This question leads to
+circular graph. What about arbitrary graphs?
+
+\medskip
+This question leads to
 \emph{spectral graph theory} (Chung, \emph{Spectral Graph Theory}, 1997) and to signal processing on graphs (Shuman et al., \emph{The Emerging Field of Signal Processing on Graphs}, 2013).
 
 \subsection{The key idea}
 
-The essential insight from the circular case is:
+On the cycle we had two descriptions of the same basis: complex exponentials, and
+eigenvectors of the Laplacian. The first one makes no sense on a graph without a circle;
+the second one does.
 
 \begin{keyidea}
 The eigenvectors of the graph Laplacian define a \emph{frequency basis} for signals on that graph.
 \end{keyidea}
 
 For the circular graph, these eigenvectors can be chosen as complex
-exponentials (the DFT basis) because of the special symmetry. For
+exponentials because of the special symmetry. For
 general graphs, the eigenvectors are more complicated, but the
 principle is the same.
 
@@ -886,46 +1025,64 @@ $\mathbf u_0, \ldots, \mathbf u_{N-1}$ of $L$, and
 $\Lambda = \diag(\lambda_0, \ldots, \lambda_{N-1})$ with
 $0 = \lambda_0 \leq \lambda_1 \leq \cdots \leq \lambda_{N-1}$.
 
-The \emph{Graph Fourier Transform (GFT)} of signal $\mathbf{x}$ is:
+\medskip
+The \emph{graph Fourier transform (GFT)} of a signal $\mathbf{x}$ is
 \begin{equation}
-\hat{\mathbf{x}} = U^\top \mathbf{x}
+\hat{\mathbf{x}} = U^\top \mathbf{x} ,
+\qquad\text{that is}\qquad \hat x_k = \mathbf u_k^\top\mathbf x , \quad k = 0, \ldots, N-1 .
 \end{equation}
-The \emph{inverse GFT} is:
-\begin{equation}
-\mathbf{x} = U \hat{\mathbf{x}}
-\end{equation}
+The \emph{inverse GFT} maps $\hat{\mathbf x}$ to $U \hat{\mathbf{x}} = \sum_k \hat x_k\mathbf u_k$.
 \end{definition}
 
+Such a decomposition exists because $L$ is real and symmetric (spectral theorem). The inverse transform deserves its name: $U$ is square with $U^\top U = I$, so $UU^\top = I$ and
+\[
+U\hat{\mathbf x} = UU^\top\mathbf x = \mathbf x .
+\]
+The transform also keeps the norm: $\norm{\hat{\mathbf x}}^2 = \mathbf x^\top UU^\top\mathbf x = \norm{\mathbf x}^2$.
+
+\medskip
 \begin{remark}
 The coefficient $\hat{x}_k = \mathbf{u}_k^\top \mathbf{x}$ measures how
-much of the $k$-th eigenvector is present in $\mathbf{x}$. Since
-$\mathbf u_k^\top L\mathbf u_k = \lambda_k$, eigenvectors
-with low $\lambda_k$ are ``smooth'' (low variation across the edges); those with high
-$\lambda_k$ are ``rough'' (high variation). The GFT decomposes a signal
+much of the $k$-th eigenvector is present in $\mathbf{x}$.
+
+\medskip
+The variation of $\mathbf u_k$ across the edges is $\mathbf u_k^\top L\mathbf u_k = \lambda_k\,\mathbf u_k^\top\mathbf u_k = \lambda_k$. So the eigenvectors
+with low $\lambda_k$ are ``smooth'' and those with high
+$\lambda_k$ are ``rough'': the GFT decomposes a signal
 into components of increasing ``frequency'' on the graph.
 \end{remark}
 
 \begin{remark}[The coefficients depend on the choice of $U$]
-Each $\mathbf u_k$ can be replaced by $-\mathbf u_k$, and in the
+The transform is not determined by the graph alone. Each $\mathbf u_k$ can be replaced by $-\mathbf u_k$, and in the
 eigenspace of a repeated eigenvalue any orthonormal basis can be taken
-(\cref{graph-laplacians:rem:gft-basis}). On the triangle, with eigenvalues
-$0, 3, 3$, both
+(\cref{graph-laplacians:rem:gft-basis}).
+
+\medskip
+Take the triangle, with eigenvalues
+$0, 3, 3$. The eigenspace of $3$ is the plane of the signals with sum $0$, and both
 \begin{gather*}
 \tfrac{1}{\sqrt3}(1,1,1),\quad \tfrac{1}{\sqrt2}(1,-1,0),\quad \tfrac{1}{\sqrt6}(1,1,-2)
 \qquad\text{and}\\
 \tfrac{1}{\sqrt3}(1,1,1),\quad \tfrac{1}{\sqrt6}(2,-1,-1),\quad \tfrac{1}{\sqrt2}(0,1,-1)
 \end{gather*}
-are orthonormal bases of eigenvectors. The transform of
-$\mathbf x = (1,0,0)$ is
-$(\frac{1}{\sqrt3}, \frac{1}{\sqrt2}, \frac{1}{\sqrt6})$ in the first and
-$(\frac{1}{\sqrt3}, \frac{2}{\sqrt6}, 0)$ in the second. What the two have in
-common is the sum of squares belonging to each eigenvalue: for the
-eigenvalue $3$, $\frac12 + \frac16 = \frac46 + 0 = \frac23$.
+are orthonormal bases of eigenvectors. The coefficients of
+$\mathbf x = (1,0,0)$ are the first coordinates of the basis vectors:
+\[
+\Bigl(\frac{1}{\sqrt3}, \frac{1}{\sqrt2}, \frac{1}{\sqrt6}\Bigr) \text{ in the first basis,}
+\qquad
+\Bigl(\frac{1}{\sqrt3}, \frac{2}{\sqrt6}, 0\Bigr) \text{ in the second.}
+\]
+
+\medskip
+What do the two have in common? The sum of the squares that belong to each eigenvalue: for the
+eigenvalue $3$, $\frac12 + \frac16 = \frac23$ in the first basis and $\frac46 + 0 = \frac23$ in the second. This sum is the squared norm of the orthogonal
+projection of $\mathbf x$ onto the eigenspace, which does not depend on the basis of the eigenspace. Here the projection is
+$\mathbf x - \frac13(1,1,1) = (\frac23, -\frac13, -\frac13)$, with the squared norm $\frac{4 + 1 + 1}{9} = \frac23$.
 \end{remark}
 
 \subsection{Example: path graph}
 
-Consider a path graph with 4 nodes:
+Consider a path graph with 4 nodes (\cref{dft-to-gnn:fig:path4}):
 
 \begin{figure}[H]
 \centering
@@ -933,11 +1090,12 @@ Consider a path graph with 4 nodes:
     \foreach \i in {0,...,3} {
         \coordinate (n\i) at (\i*1.5, 0);
         \fill[blue!80] (n\i) circle (3pt);
-        \node[below] at (n\i) {$\i$};
+        \node[below=3pt] at (n\i) {$\i$};
     }
     \draw[thick] (n0) -- (n1) -- (n2) -- (n3);
 \end{tikzpicture}
-\caption{Path graph $P_4$.}
+\caption{The path graph $P_4$.}
+\label{dft-to-gnn:fig:path4}
 \end{figure}
 
 The Laplacian is:
@@ -950,8 +1108,7 @@ L = \begin{bmatrix}
 \end{bmatrix}
 \end{equation}
 
-The eigenvalues and eigenvectors (exactly) are:
-
+Its eigenvalues are $0$, $2 - \sqrt2$, $2$ and $2 + \sqrt2$, with the eigenvectors
 \begin{align*}
 \lambda_0 &= 0, \quad \mathbf{u}_0 = \frac{1}{2}(1, 1, 1, 1) \\
 \lambda_1 &= 2 - \sqrt{2} \approx 0.586, \quad
@@ -960,16 +1117,21 @@ The eigenvalues and eigenvectors (exactly) are:
 \lambda_3 &= 2 + \sqrt{2} \approx 3.414, \quad
            \mathbf{u}_3 \propto (1, -\sqrt{2}-1, \sqrt{2}+1, -1), \\ &\qquad\text{normalized: } \mathbf{u}_3 \approx (0.271, -0.653, 0.653, -0.271)
 \end{align*}
-
+Let us check two of them, row by row:
+\begin{align*}
+L\,(1, -1, -1, 1) &= (1 + 1,\ -1 - 2 + 1,\ 1 - 2 - 1,\ 1 + 1) = 2\,(1, -1, -1, 1) , \\
+L\,(1, a, -a, -1) &= (1 - a,\ -1 + 3a,\ 1 - 3a,\ a - 1) , \qquad a = \sqrt2 - 1 .
+\end{align*}
+In the second line $1 - a = 2 - \sqrt2 = \lambda_1$ and $-1 + 3a = 3\sqrt2 - 4 = (2 - \sqrt2)(\sqrt2 - 1) = \lambda_1a$, so the result is $\lambda_1(1, a, -a, -1)$. The normalization divides by $\sqrt{2(1 + a^2)} \approx 1.531$, and $1/1.531 \approx 0.653$. The same computation with $a = -\sqrt2 - 1$ gives $\lambda_3$ and $\mathbf u_3$, since $1 - a = 2 + \sqrt2$.
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}
 \begin{axis}[
     width=10cm, height=5cm,
     xlabel={Node index $j$},
-    ylabel={Eigenvector component $u_k[j]$},
+    ylabel={$u_k[j]$},
     xmin=-0.5, xmax=3.5,
-    ymin=-1.3, ymax=1.3,
+    ymin=-0.85, ymax=0.85,
     legend pos=outer north east,
     legend style={font=\small},
     xtick={0,1,2,3},
@@ -999,19 +1161,21 @@ The eigenvalues and eigenvectors (exactly) are:
 \addlegendentry{$\mathbf{u}_3$ ($\lambda_3\approx3.414$)}
 \end{axis}
 \end{tikzpicture}
-\caption{Eigenvectors of the path graph $P_4$. These look like discretized
-         cosines, similar to DFT basis vectors but adapted to the path's
-         boundary conditions.}
+\caption{Eigenvectors of the path graph $P_4$: $\mathbf u_0$ (blue), $\mathbf u_1$
+         (red), $\mathbf u_2$ (green) and $\mathbf u_3$ (orange).}
+\label{dft-to-gnn:fig:path-eigvecs}
 \end{figure}
 
-These eigenvectors look like discretized cosines --- similar to the DFT,
-but adapted to the boundary conditions of the path. This is not a
-coincidence: the path graph eigenvectors are exactly the Discrete
-Cosine Transform (DCT) basis (\cref{dft-to-gnn:app:dct-path}). In this example
-the eigenvector $\mathbf{u}_k$ changes sign exactly $k$
+These eigenvectors look like discretized cosines (\cref{dft-to-gnn:fig:path-eigvecs}), similar to the DFT basis
+but adapted to the two ends of the path. This is not a
+coincidence: they are exactly the basis of the Discrete
+Cosine Transform (DCT) (\cref{dft-to-gnn:app:dct-path}).
+
+\medskip
+In this example the eigenvector $\mathbf{u}_k$ changes sign exactly $k$
 times along the path: $\mathbf{u}_0$ is constant, $\mathbf{u}_1$ goes from
 positive to negative once, $\mathbf{u}_2$ changes sign twice, and
-$\mathbf{u}_3$ alternates in sign at every edge. Here the number of sign
+$\mathbf{u}_3$ changes sign at every edge. Here the number of sign
 changes grows with the eigenvalue, just as the number of oscillations grows
 with the frequency $k$ of a DFT basis vector.
 
@@ -1021,24 +1185,26 @@ with the frequency $k$ of a DFT basis vector.
 
 \subsection{The problem: what is convolution on a graph?}
 
-On regular structures (like the circle or grid), convolution slides a
-filter across the signal. But on an irregular graph, there is no
-consistent notion of ``sliding'' --- the neighbourhood structure varies
-from node to node.
+On regular structures (like the circle or a grid), convolution slides a
+filter across the signal. On an irregular graph, there is no
+consistent notion of ``sliding'': the number of neighbours varies
+from node to node, and nothing says which of them is ``the next one''.
 
-However, we can define convolution \emph{spectrally}:
+\medskip
+However, we have a Fourier transform on any graph, and on the cycle a convolution is a
+multiplication of the Fourier coefficients (\cref{dft-to-gnn:thm:convolution-circular}).
+What was a theorem on the cycle becomes a definition:
 
 \begin{keyidea}
-Since convolution becomes multiplication
-in the frequency domain, we \emph{define} graph convolution as
-multiplication in the Graph Fourier domain.
+We \emph{define} the convolution on a graph as a
+multiplication in the graph Fourier domain.
 \end{keyidea}
 
 \subsection{Definition of spectral graph convolution}
 
 \begin{definition}[Spectral graph convolution]\label{dft-to-gnn:def:spectral-convolution}
 Let $L = U\Lambda U^\top$ as in \cref{dft-to-gnn:def:gft}, and let $g$ be a
-real function defined at least at the eigenvalues of $L$. The spectral convolution of signal $\mathbf{x}$ with filter $g$ on
+real function defined at least at the eigenvalues of $L$. The \emph{spectral convolution} of the signal $\mathbf{x}$ with the filter $g$ on the
 graph $G$ is:
 \begin{equation}
 \mathbf{x} *_G g = U \, g(\Lambda) \, U^\top \mathbf{x}
@@ -1056,9 +1222,9 @@ In other words:
 \item Transform back: $\mathbf{y} = U \hat{\mathbf{y}}$.
 \end{enumerate}
 
-The matrix $U\,g(\Lambda)\,U^\top$ is written $g(L)$. The next proposition
-says that this notation is legitimate (the matrix does not depend on the
-choice of $U$), what happens when the nodes are renumbered, and which
+The matrix $U\,g(\Lambda)\,U^\top$ is written $g(L)$. This notation, without $U$, raises
+a question: we have just seen that the coefficients depend on the choice of $U$. Does the filtered signal depend on it too? The next proposition
+says that it does not. It also says what happens when the nodes are renumbered, and which
 matrices are obtained.
 
 \begin{proposition}[What a spectral filter is]\label{dft-to-gnn:prop:filter}
@@ -1080,48 +1246,73 @@ defined at the eigenvalues of $L$.
 \end{proposition}
 
 \begin{proof}
-(i) Writing the product with the columns of $U$,
-$U g(\Lambda)U^\top = \sum_{k=0}^{N-1} g(\lambda_k)\,\mathbf u_k\mathbf u_k^\top$.
-Group the indices $k$ with the same eigenvalue $\lambda$: the
-$\mathbf u_k$ with $\lambda_k = \lambda$ are an orthonormal basis of the
-eigenspace of $\lambda$, so
-$\sum_{k:\lambda_k = \lambda}\mathbf u_k\mathbf u_k^\top = P_\lambda$,
+(i) \emph{Grouping by eigenvalue.} The columns of $U g(\Lambda)$ are those of the vectors $g(\lambda_k)\mathbf u_k$, and the
+$k$-th row of $U^\top$ is $\mathbf u_k^\top$. A product of two matrices is the sum over $k$ of the products of the $k$-th column of the first and the $k$-th row of the second, so
+\[
+U g(\Lambda)U^\top = \sum_{k=0}^{N-1} g(\lambda_k)\,\mathbf u_k\mathbf u_k^\top
+= \sum_\lambda g(\lambda)\sum_{k:\,\lambda_k = \lambda}\mathbf u_k\mathbf u_k^\top .
+\]
+Fix $\lambda$. The $\mathbf u_k$ with $\lambda_k = \lambda$ are an orthonormal basis of the
+eigenspace of $\lambda$, so the inner sum maps $\mathbf x$ to
+$\sum_{k:\,\lambda_k = \lambda}(\mathbf u_k^\top\mathbf x)\,\mathbf u_k$, the orthogonal
+projection of $\mathbf x$ onto this eigenspace. Hence the inner sum is $P_\lambda$,
 whatever orthonormal basis was taken.
 
-(ii) $\Pi^\top\Pi = I$, so the vectors $\Pi\mathbf u_k$, whose columns are those
-of $\Pi U$, are orthonormal, and
-$\Pi L\Pi^\top = (\Pi U)\Lambda(\Pi U)^\top$ is an eigendecomposition.
-Therefore
+\medskip
+(ii) \emph{Renumbering.} The vectors $\Pi\mathbf u_k$, whose columns are those
+of $\Pi U$, are orthonormal, because $(\Pi U)^\top(\Pi U) = U^\top\Pi^\top\Pi U = U^\top U = I$. Moreover
+$\Pi L\Pi^\top = (\Pi U)\Lambda(\Pi U)^\top$, so $\Pi U$ and $\Lambda$ give an eigendecomposition of $\Pi L\Pi^\top$; by (i) we may use it to compute the filter:
 \[
 g(\Pi L\Pi^\top)\,\Pi\mathbf x
+= (\Pi U) g(\Lambda)(\Pi U)^\top\,\Pi\mathbf x
 = \Pi U g(\Lambda)U^\top\Pi^\top\Pi\mathbf x = \Pi\,g(L)\mathbf x .
 \]
 
-(iii) Diagonal matrices commute, so
-$g(L)L = U g(\Lambda)\Lambda U^\top = U\Lambda g(\Lambda)U^\top = L\,g(L)$.
-Conversely, let $BL = LB$. Then
-$L(B\mathbf u_k) = B(L\mathbf u_k) = \lambda_k(B\mathbf u_k)$. The
-eigenvalues being distinct, the eigenspace of $\lambda_k$ is spanned by
-$\mathbf u_k$, hence $B\mathbf u_k = c_k\mathbf u_k$ for a real number
-$c_k$. The function $g$ defined by $g(\lambda_k) = c_k$ then satisfies
-$g(L)\mathbf u_k = B\mathbf u_k$ for every $k$; the $\mathbf u_k$ form a
-basis, so $B = g(L)$.
+\medskip
+(iii) \emph{$g(L)$ commutes with $L$.} Diagonal matrices commute, so
+\[
+g(L)L = U g(\Lambda)U^\top U\Lambda U^\top = U g(\Lambda)\Lambda U^\top = U\Lambda g(\Lambda)U^\top = L\,g(L).
+\]
+
+\emph{Conversely}, let the eigenvalues be distinct and $BL = LB$. Then
+$L(B\mathbf u_k) = B(L\mathbf u_k) = \lambda_k(B\mathbf u_k)$, so $B\mathbf u_k$ is in the
+eigenspace of $\lambda_k$. This eigenspace is spanned by
+$\mathbf u_k$, since the eigenvalues are distinct; hence $B\mathbf u_k = c_k\mathbf u_k$ for a real number
+$c_k$.
+
+\medskip
+Define $g$ by $g(\lambda_k) = c_k$. Then
+$g(L)\mathbf u_k = g(\lambda_k)\mathbf u_k = c_k\mathbf u_k = B\mathbf u_k$ for every $k$. The $\mathbf u_k$ form a
+basis; therefore $B = g(L)$.
 \end{proof}
 
 Property (ii) is \emph{permutation equivariance}. It replaces the shift
 equivariance of ordinary convolution, which has no meaning on a graph
-without shifts. In (iii) the hypothesis on the eigenvalues is needed: the
-shift of the cycle commutes with $L_N$ but is not a function of $L_N$, as
-the pitfall at the end of this section shows.
+without shifts.
+
+\begin{example}[Filters on the triangle]\label{dft-to-gnn:ex:triangle-filter}
+The triangle has the distinct eigenvalues $0$ and $3$. The projection onto the constant signals has the matrix $P_0 = \frac13\mathbf 1\mathbf 1^\top$, whose nine entries are $\frac13$, and $P_3 = I - P_0$. By (i), every filter is
+\[
+g(L) = g(0)P_0 + g(3)(I - P_0)
+= \frac13\begin{bmatrix} p & q & q \\ q & p & q \\ q & q & p \end{bmatrix},
+\qquad p = g(0) + 2g(3), \quad q = g(0) - g(3) .
+\]
+For $g(\lambda) = e^{-\lambda}$ the diagonal entries are $\frac13(1 + 2e^{-3}) \approx 0.367$ and the others $\frac13(1 - e^{-3}) \approx 0.317$. The two bases of the previous section give this same matrix.
+
+\medskip
+In (iii) the hypothesis on the eigenvalues is needed. The matrix $S$ of the cyclic shift $(x_0, x_1, x_2)\mapsto(x_2, x_0, x_1)$ commutes with $L = 3I - \mathbf 1\mathbf 1^\top$, because $S\mathbf 1\mathbf 1^\top = \mathbf 1\mathbf 1^\top = \mathbf 1\mathbf 1^\top S$. But $S$ is not symmetric, while every $g(L)$ is: no function $g$ gives $S$. Here the eigenvalue $3$ is double.
+\end{example}
 
 \subsection{Low-pass, high-pass and band-pass filters}
 
-The filter function $g$ decides which graph frequencies are kept. Because small $\lambda_k$ belong to smooth eigenvectors and large $\lambda_k$ to rough ones, the shape of $g$ on $[0, \lambda_{\max}]$ reads directly as a frequency response (\cref{dft-to-gnn:fig:filters}).
+The filter function $g$ decides which graph frequencies are kept. Small $\lambda_k$ belong to smooth eigenvectors and large $\lambda_k$ to rough ones, so the graph of $g$ on $[0, \lambda_{\max}]$, where $\lambda_{\max} = \lambda_{N-1}$ is the largest eigenvalue, reads directly as a frequency response (\cref{dft-to-gnn:fig:filters}). A filter is called \emph{low-pass} if it keeps the low frequencies and attenuates the high ones, \emph{high-pass} in the opposite case, and \emph{band-pass} if it keeps those in the middle.
 \begin{itemize}
-\item \textbf{Heat kernel, $g(\lambda) = e^{-t\lambda}$}, $t > 0$. It equals $1$ at $\lambda = 0$ and decays to $0$, so it is low-pass. It has a physical meaning: $\mathbf{y}(t) = U e^{-t\Lambda}U^\top\mathbf{x} = e^{-tL}\mathbf{x}$ solves the graph heat equation $\frac{d\mathbf{y}}{dt} = -L\mathbf{y}$ with $\mathbf{y}(0) = \mathbf{x}$; by \eqref{dft-to-gnn:eq:local}, each node's value moves towards those of its neighbours. A larger $t$ means more smoothing.
-\item \textbf{Regularization filter, $g(\lambda) = 1/(1 + \alpha\lambda)$}, $\alpha > 0$. Also low-pass, with a slower (rational) decay. It is the filter of Laplacian smoothing in \cref{ch:graph-laplacians}: $\mathbf{y} = (I + \alpha L)^{-1}\mathbf{x}$ minimizes $\norm{\mathbf{y} - \mathbf{x}}^2 + \alpha\,\mathbf{y}^\top L\mathbf{y}$.
-\item \textbf{High-pass, $g(\lambda) = 1 - e^{-t\lambda}$}. The complement of the heat kernel: it removes the components with $\lambda = 0$ (the constant signals, on a connected graph), since $g(0) = 0$, and keeps those with large $t\lambda$ almost unchanged. It returns $\mathbf{x}$ minus its diffused version.
-\item \textbf{Band-pass, $g(\lambda) = \lambda e^{1-\lambda}$}. It vanishes at $\lambda = 0$, peaks at $g(1) = 1$ and decays for large $\lambda$, so it keeps a band of intermediate frequencies; this is the shape of the spectral graph wavelets of Hammond, Vandergheynst and Gribonval (\emph{Wavelets on Graphs via Spectral Graph Theory}, 2011).
+\item \textbf{Heat kernel, $g(\lambda) = e^{-t\lambda}$}, $t > 0$. It equals $1$ at $\lambda = 0$ and decays to $0$, so it is low-pass.
+
+  It has a physical meaning. The coefficients of $\mathbf{y}(t) = e^{-tL}\mathbf{x} = U e^{-t\Lambda}U^\top\mathbf{x}$ are $\hat y_k(t) = e^{-t\lambda_k}\hat x_k$, with the derivative $-\lambda_k\hat y_k(t)$; so $\mathbf y(t)$ solves the graph heat equation $\frac{d\mathbf{y}}{dt} = -L\mathbf{y}$ with $\mathbf{y}(0) = \mathbf{x}$. By \eqref{dft-to-gnn:eq:local}, each node's value moves towards those of its neighbours. A larger $t$ means more smoothing.
+\item \textbf{Regularization filter, $g(\lambda) = 1/(1 + \alpha\lambda)$}, $\alpha > 0$. Also low-pass, with a slower (rational) decay. It is the filter of Laplacian smoothing (\cref{graph-laplacians:prop:smoothing}): $\mathbf{y} = (I + \alpha L)^{-1}\mathbf{x}$ minimizes $\norm{\mathbf{y} - \mathbf{x}}^2 + \alpha\,\mathbf{y}^\top L\mathbf{y}$.
+\item \textbf{High-pass, $g(\lambda) = 1 - e^{-t\lambda}$}. The complement of the heat kernel: $g(L)\mathbf x = \mathbf x - e^{-tL}\mathbf x$ is the signal minus its diffused version. Since $g(0) = 0$, it removes the components with $\lambda = 0$ (the constant signals, on a connected graph), and it keeps those with large $t\lambda$ almost unchanged.
+\item \textbf{Band-pass, $g(\lambda) = \lambda e^{1-\lambda}$}. It vanishes at $\lambda = 0$. Its derivative $(1 - \lambda)e^{1-\lambda}$ is zero at $\lambda = 1$, where $g$ has its maximum $1$, and $g$ decays for large $\lambda$. So it keeps a band of intermediate frequencies; this is the shape of the spectral graph wavelets of Hammond, Vandergheynst and Gribonval (\emph{Wavelets on Graphs via Spectral Graph Theory}, 2011).
 \end{itemize}
 
 \begin{figure}[H]
@@ -1146,7 +1337,7 @@ The filter function $g$ decides which graph frequencies are kept. Because small 
 \addlegendentry{$\lambda e^{1-\lambda}$}
 \end{axis}
 \end{tikzpicture}
-\caption{Frequency responses of spectral graph filters: two low-pass filters (heat kernel and regularization filter, $t=\alpha=1$), a high-pass filter and a band-pass filter.}
+\caption{Frequency responses of spectral graph filters: two low-pass filters with $t=\alpha=1$ (heat kernel, blue; regularization filter, red and dashed), a high-pass filter (green) and a band-pass filter (orange, dotted).}
 \label{dft-to-gnn:fig:filters}
 \end{figure}
 
@@ -1157,94 +1348,176 @@ The full spectral convolution $\mathbf{y} = U g(\Lambda) U^\top \mathbf{x}$ requ
 \item Computing eigendecomposition $L = U\Lambda U^\top$: $O(N^3)$ operations.
 \item Applying $U^\top$ and $U$: $O(N^2)$ each.
 \end{enumerate}
-For large graphs (millions of nodes), this is out of reach.
+For large graphs (millions of nodes), this is out of reach. Is there a filter that we can apply without the eigenvectors?
 
-However, if $g(\lambda)$ is a \emph{polynomial} of degree $K-1$:
+\medskip
+Let $g$ be a \emph{polynomial} of degree $K-1$,
 \[
-g(\lambda) = \sum_{k=0}^{K-1} \theta_k \lambda^k
+g(\lambda) = \sum_{k=0}^{K-1} \theta_k \lambda^k .
 \]
-then:
+The powers of $L$ have the same eigenvectors as $L$: since $U^\top U = I$,
 \[
-U g(\Lambda) U^\top = \sum_{k=0}^{K-1} \theta_k U\Lambda^k U^\top = \sum_{k=0}^{K-1} \theta_k L^k
+L^k = (U\Lambda U^\top)(U\Lambda U^\top)\cdots(U\Lambda U^\top) = U\Lambda^kU^\top .
 \]
-No eigendecomposition needed. We only need to compute $L^k \mathbf{x}$ for
-$k = 0, 1, \ldots, K-1$.
+Hence
+\[
+U g(\Lambda) U^\top = \sum_{k=0}^{K-1} \theta_k U\Lambda^k U^\top = \sum_{k=0}^{K-1} \theta_k L^k .
+\]
+The eigenvectors have disappeared. We only need the signals $L^k \mathbf{x}$ for
+$k = 0, 1, \ldots, K-1$, and each is obtained from the previous one, $L^k\mathbf x = L(L^{k-1}\mathbf x)$. If $L$ is stored as a list of its non-zero entries, one such product costs $O(N + \abs E)$ operations.
 
 \paragraph{What does $L^k \mathbf{x}$ compute?}
-Recall that $(L\mathbf{x})_i = \sum_{j \sim i} A_{ij}(x_i - x_j)$ measures
-local variation. Then:
-\begin{itemize}
-\item $L^0\mathbf{x} = \mathbf{x}$ (the signal itself).
-\item $(L\mathbf{x})_i$ combines the values at node $i$ and at its neighbours.
-\item $(L^2\mathbf{x})_i = (L(L\mathbf{x}))_i$ combines the values at the nodes at most 2 hops away from $i$.
-\item $(L^k\mathbf{x})_i$ combines the values at the nodes at most $k$ hops away from $i$.
-\end{itemize}
+By \eqref{dft-to-gnn:eq:local}, $(L\mathbf{x})_i = \sum_{j \sim i} A_{ij}(x_i - x_j)$ combines the value at the node $i$ and those of its neighbours. Apply $L$ again: $(L^2\mathbf x)_i$ combines $(L\mathbf x)_i$ and the $(L\mathbf x)_j$ of the neighbours $j$, which contain the values at the neighbours of the neighbours. Each product with $L$ adds one hop.
 
-So polynomial filters of degree $K-1$ combine information from up to
-$(K-1)$-hop neighbourhoods, with weights $\theta_k$ learned from data. The precise statement is the following.
+\begin{example}[Powers of $L$ on the path $P_4$]\label{dft-to-gnn:ex:powers}
+Start from the impulse $\mathbf x = (1, 0, 0, 0)$ at the node $0$, and apply the matrix $L$ of $P_4$ three times:
+\begin{align*}
+L\mathbf x &= (1,\,-1,\,0,\,0) , \\
+L^2\mathbf x &= (1 + 1,\ -1 - 2,\ 1,\ 0) = (2,\,-3,\,1,\,0) , \\
+L^3\mathbf x &= (2 + 3,\ -2 - 6 - 1,\ 3 + 2,\ -1) = (5,\,-9,\,5,\,-1) .
+\end{align*}
+After $k$ products the impulse has reached exactly the nodes at distance at most $k$ (\cref{dft-to-gnn:fig:powers}).
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.9cm, y=1.05cm,
+  nd/.style={circle, draw, minimum size=22pt, inner sep=0pt, font=\small}]
+  \foreach \k/\lab/\a/\b/\c/\d in {0/{\mathbf x}/1/0/0/0, 1/{L\mathbf x}/1/-1/0/0,
+      2/{L^2\mathbf x}/2/-3/1/0, 3/{L^3\mathbf x}/5/-9/5/-1} {
+    \node[anchor=east] at (-0.5,-\k) {$\lab$};
+    \foreach \v/\n in {\a/0, \b/1, \c/2, \d/3} {
+      \ifnum\n>\k \node[nd, fill=white] (q\k\n) at (\n,-\k) {$\v$};
+      \else \node[nd, fill=orange!35] (q\k\n) at (\n,-\k) {$\v$};\fi
+    }
+    \draw[thick] (q\k0) -- (q\k1) -- (q\k2) -- (q\k3);
+  }
+  \foreach \n in {0,...,3} \node[font=\footnotesize] at (\n,0.65) {node $\n$};
+\end{tikzpicture}
+\caption{The signals $\mathbf x$, $L\mathbf x$, $L^2\mathbf x$ and $L^3\mathbf x$ on
+  the path $P_4$, for the impulse at the node $0$. In orange, the nodes at distance at
+  most $k$ from the node $0$: outside them $L^k\mathbf x$ is $0$.}
+\label{dft-to-gnn:fig:powers}
+\end{figure}
+
+The general statement is the following.
 
 \begin{lemma}[Polynomial filters are local]\label{dft-to-gnn:lem:local}
-Let $\operatorname{dist}(i,j)$ be the shortest-path distance in $G$ ($+\infty$ if no path joins $i$ and $j$), and $k \ge 0$. Then $(L^k)_{ij} = 0$ whenever $\operatorname{dist}(i,j) > k$. Consequently, for a polynomial $g$ of degree $K-1$, $(g(L)\mathbf{x})_i$ depends only on the values $x_j$ with $\operatorname{dist}(i,j) \le K-1$.
+Let $\operatorname{dist}(i,j)$ be the shortest-path distance in $G$ ($+\infty$ if no path joins $i$ and $j$), and $k \ge 0$.
+\begin{enumerate}[nosep]
+\item[(i)] $(L^k)_{ij} = 0$ whenever $\operatorname{dist}(i,j) > k$. Consequently, for a polynomial $g$ of degree $K-1$, $(g(L)\mathbf{x})_i$ depends only on the values $x_j$ with $\operatorname{dist}(i,j) \le K-1$.
+\item[(ii)] The reach is exactly $k$ hops: if $\operatorname{dist}(i,j) = k$, then $(L^k)_{ij}$ is not zero, and it has the sign of $(-1)^k$.
+\end{enumerate}
 \end{lemma}
 
 \begin{proof}
-For $k = 0$, $L^0 = I$ and $I_{ij} = 0$ when $\operatorname{dist}(i,j) > 0$. Let $k \ge 1$. $L_{ij} \ne 0$ only if $i = j$ or $j \sim i$. Expanding, $(L^k)_{ij} = \sum_{m_1,\ldots,m_{k-1}} L_{i m_1}L_{m_1m_2}\cdots L_{m_{k-1}j}$, and a non-zero term requires a sequence $i, m_1, \ldots, m_{k-1}, j$ in which consecutive nodes are equal or adjacent, that is a walk of length at most $k$ from $i$ to $j$. None exists when $\operatorname{dist}(i,j) > k$.
+For $k = 0$, $L^0 = I$, whose entry $(i, j)$ is $0$ when $\operatorname{dist}(i,j) > 0$ and $1$ when $\operatorname{dist}(i, j) = 0$.
+
+\medskip
+Let $k \ge 1$. We write the entry of the power as a sum over the intermediate nodes,
+\[
+(L^k)_{ij} = \sum_{m_1,\ldots,m_{k-1}} L_{i m_1}L_{m_1m_2}\cdots L_{m_{k-1}j} ,
+\]
+and look for the non-zero terms. Since $L_{mm'} \ne 0$ only if $m = m'$ or $m \sim m'$, such a term requires a sequence $i, m_1, \ldots, m_{k-1}, j$ in which two consecutive nodes are equal or adjacent. If we leave out the repetitions, this sequence is a walk from $i$ to $j$ of length at most $k$.
+
+\medskip
+(i) If $\operatorname{dist}(i,j) > k$, there is no such walk; therefore all the terms are $0$, and so is $(L^k)_{ij}$. In $(g(L)\mathbf x)_i = \sum_j\sum_{k=0}^{K-1}\theta_k(L^k)_{ij}\,x_j$, the coefficient of $x_j$ is then $0$ when $\operatorname{dist}(i, j) > K-1$.
+
+\medskip
+(ii) Let $\operatorname{dist}(i,j) = k$. A sequence with a repetition would give a walk of length at most $k-1$ from $i$ to $j$, and there is none. So in every non-zero term the consecutive nodes are adjacent, and each of the $k$ factors is $L_{mm'} = -A_{mm'} < 0$: the term has the sign of $(-1)^k$. There is at least one such term, given by a shortest path from $i$ to $j$. A sum of terms of the same sign, of which one at least is not zero, is not zero; hence the claim.
 \end{proof}
 
-The reach is exactly $k$ hops: if $\operatorname{dist}(i,j) = k$, the only non-zero terms come from the shortest paths from $i$ to $j$, and each of them is a product of $k$ negative numbers $-A_{m m'}$, so $(L^k)_{ij}$ has the sign of $(-1)^k$ and is not zero.
+In \cref{dft-to-gnn:ex:powers} we find for the node $0$ and the nodes at the distances $1, 2, 3$ the entries $-1$, $1$, $-1$: the sign alternates, as (ii) says.
 
-The lemma is due to Hammond, Vandergheynst and Gribonval
+\medskip
+
+Part (i) is due to Hammond, Vandergheynst and Gribonval
 (\emph{Wavelets on Graphs via Spectral Graph Theory}, 2011; Lemma~5.4,
-in Section~5.2, of the arXiv version 0912.3848); it is what makes polynomial
+in Section~5.2, of the arXiv version 0912.3848). It is what makes polynomial
 filters behave like the small kernels of a CNN rather than like a global
-Fourier multiplier.
+Fourier multiplier. The coefficients $\theta_k$ can be learned from data; there are $K$ of them, whatever the size of the graph.
+
+\medskip
+How much do we lose by using only polynomials? Nothing, on a fixed graph, if the degree can be large enough: a filter uses the values of $g$ at finitely many points only, and a polynomial can take given values at finitely many points.
+
+\begin{proposition}[Every spectral filter is a polynomial in $L$]\label{dft-to-gnn:prop:interpolation}
+Let $\nu_1, \ldots, \nu_r$ be the \emph{distinct} eigenvalues of $L$. For every real function $g$ defined at these numbers there is a polynomial $p$ of degree at most $r - 1$ with $g(L) = p(L)$.
+\end{proposition}
+
+\begin{proof}
+Take the interpolation polynomial of Lagrange,
+\[
+p(\lambda) = \sum_{a=1}^r g(\nu_a)\prod_{b\ne a}\frac{\lambda - \nu_b}{\nu_a - \nu_b} .
+\]
+Its degree is at most $r - 1$. At $\lambda = \nu_c$ the product with the index $a$ is $1$ if $a = c$, and $0$ if $a \ne c$ (its factor with $b = c$ vanishes); so $p(\nu_c) = g(\nu_c)$. Every $\lambda_k$ is one of the $\nu_c$, hence $p(\Lambda) = g(\Lambda)$; therefore $p(L) = Up(\Lambda)U^\top = Ug(\Lambda)U^\top = g(L)$.
+\end{proof}
+
+On the triangle $r = 2$, and every filter is of the form $\theta_0I + \theta_1L$. \Cref{dft-to-gnn:exr:2} finds the polynomial of degree $2$ that gives the heat kernel on a path with three nodes. In general, though, a polynomial of high degree is neither cheap nor local: ChebNet and GCN, below, choose a small degree, and accept that not all filters are available.
 
 \subsection{Verification: recovering classical convolution}
 
-On the circular graph, take $U = F^*/\sqrt{N}$, whose columns are those of the
-$\mathbf v_k$; $\Lambda$ contains the eigenvalues $\lambda_k = 4\sin^2(\pi k/N)$,
-listed in frequency order rather than in increasing order (the order
-plays no role in $U g(\Lambda) U^*$, as long as the columns of $U$ and
-the diagonal of $\Lambda$ are listed in the same order). Since $U$ is complex,
-the transform is $U^*\mathbf{x}$ rather than $U^\top\mathbf{x}$; the matrix
-$U g(\Lambda)U^* = \sum_\lambda g(\lambda)P_\lambda$ is still $g(L_N)$, by the same
-grouping of terms as in \cref{dft-to-gnn:prop:filter}.
-If we choose a filter that depends on $k$ rather than $\lambda_k$, we
-recover exactly the classical convolution theorem.
+The definition of the spectral convolution was an analogy. Does it give back the circular convolution on the cycle? Yes, but not all of them.
 
-\begin{example}[Circular convolution as special case]
-For the circular graph, let $\mathbf{H}$ be the DFT of a filter
-$\mathbf{h}$ with $H_k = H_{N-k}$ for $1 \le k \le N-1$ (the pitfall
-below explains this condition), and let $g$ be any function with
-$g(\lambda_k) = H_k$ for all $k$; one exists because equal eigenvalues
-$\lambda_k = \lambda_{N-k}$ are assigned equal values. Then:
+\medskip
+On the circular graph, take $U = F^*/\sqrt{N}$, whose columns are those of the
+$\mathbf v_k$. Then $\Lambda$ contains the eigenvalues $\lambda_k = 4\sin^2(\pi k/N)$
+in frequency order rather than in increasing order. The order
+plays no role in $U g(\Lambda) U^*$, as long as the columns of $U$ and
+the diagonal of $\Lambda$ are listed in the same order.
+
+\medskip
+Since $U$ is complex,
+the transform is $U^*\mathbf{x}$ rather than $U^\top\mathbf{x}$. The matrix
+$U g(\Lambda)U^* = \sum_\lambda g(\lambda)P_\lambda$ is still $g(L_N)$, by the same
+grouping of terms as in \cref{dft-to-gnn:prop:filter}, with $\mathbf u_k^*$ in the place of $\mathbf u_k^\top$.
+
+\begin{proposition}[Spectral filters of the cycle]\label{dft-to-gnn:prop:cycle-filters}
+Let $\mathbf h$ be a real signal on the cycle $C_N$ and $\mathbf H = \text{DFT}(\mathbf h)$. The circular convolution $\mathbf x\mapsto\mathbf x\circledast\mathbf h$ is a spectral filter, $C_h = g(L_N)$ for some real function $g$, if and only if the kernel is \emph{symmetric}:
+\[
+h[n] = h[-n \bmod N] \quad\text{for every } n .
+\]
+Then $g(\lambda_k) = H_k$ for every $k$.
+\end{proposition}
+
+\begin{proof}
+\emph{Symmetry in frequency.} The DFT of the reversed signal $n\mapsto h[-n\bmod N]$ is, with $m = -n \bmod N$,
+\[
+\sum_{n=0}^{N-1}h[-n\bmod N]\,e^{-2\pi ikn/N} = \sum_{m=0}^{N-1}h[m]\,e^{2\pi ikm/N} = \sum_{m=0}^{N-1}h[m]\,e^{-2\pi i(N-k)m/N} = H_{(N-k)\bmod N} .
+\]
+The DFT is invertible, so $\mathbf h$ is symmetric if and only if $H_k = H_{N-k}$ for $1\le k\le N-1$.
+
+\medskip
+\emph{A filter has a symmetric kernel.} Let $C_h = g(L_N)$. Applied to $\mathbf v_k$, the left side gives $H_k\mathbf v_k$ (\cref{dft-to-gnn:thm:circulant-eigenvectors}) and the right side $g(\lambda_k)\mathbf v_k$. So $H_k = g(\lambda_k)$. Since $\lambda_k = \lambda_{N-k}$, it follows that $H_k = H_{N-k}$; hence $\mathbf h$ is symmetric.
+
+\medskip
+\emph{A symmetric kernel gives a filter.} Let $H_k = H_{N-k}$ for $1\le k\le N-1$. These numbers are real, because $\mathbf h$ is real and $\overline{H_k} = \sum_mh[m]e^{2\pi ikm/N} = H_{N-k} = H_k$ ($H_0$ is the sum of the $h[m]$).
+
+\medskip
+We want to set $g(\lambda_k) = H_k$, and must check that no eigenvalue receives two values. The numbers $\lambda_k = 4\sin^2(\pi k/N)$ with $0\le k\le N/2$ are distinct, because $\sin$ is increasing on $[0, \pi/2]$, and every other index is $N - k$ with $1\le k < N/2$. So $\lambda_j = \lambda_k$ only if $j = k$ or $j = N - k$, and then $H_j = H_k$: the function $g$ is well defined. With it,
 \begin{align*}
-\mathbf{x} *_G g &= U \, \diag(H_0, \ldots, H_{N-1}) \, U^* \mathbf{x} \\
+g(L_N) &= U \, \diag(H_0, \ldots, H_{N-1}) \, U^* \\
 &= \frac{1}{\sqrt{N}} F^* \, \diag(\mathbf{H}) \,
-   \frac{1}{\sqrt{N}} F \mathbf{x} \\
-&= F^{-1} \, \diag(\mathbf{H}) \, F \mathbf{x} \\
-&= C_h \mathbf{x} = \mathbf{x} \circledast \mathbf{h}
+   \frac{1}{\sqrt{N}} F \\
+&= F^{-1} \, \diag(\mathbf{H}) \, F = C_h . \qedhere
 \end{align*}
-which is exactly circular convolution.
+\end{proof}
+
+\begin{example}[A smoothing filter on $C_4$]
+On the cycle with four nodes take $\mathbf h = (\frac12, \frac14, 0, \frac14)$: each output is half the value at the node plus a quarter of each neighbour. This kernel is symmetric, $h[1] = h[3]$, and
+\[
+H_k = \tfrac12 + \tfrac14\bigl(e^{-i\pi k/2} + e^{i\pi k/2}\bigr) = \tfrac12 + \tfrac12\cos\frac{\pi k}{2},
+\qquad \mathbf H = (1, \tfrac12, 0, \tfrac12) .
+\]
+The eigenvalues are $0, 2, 4, 2$, so the filter must satisfy $g(0) = 1$, $g(2) = \frac12$, $g(4) = 0$. The function $g(\lambda) = 1 - \frac\lambda4$ does, and indeed $I - \frac14L_4 = \frac12I + \frac14A_4$ is the matrix $C_h$. This filter is low-pass: it keeps the constant signal and removes $(1, -1, 1, -1)$.
 \end{example}
 
 \begin{pitfall}[Not every convolution is a function of $L$]
-In the example, the multiplier $H_k$ is indexed by the frequency $k$, not by
-the eigenvalue. Because $\lambda_k = \lambda_{N-k}$, a filter of the form
-$g(\lambda_k)$ must satisfy $H_k = H_{N-k}$ for $1 \le k \le N-1$. The numbers
-$H_{N-k}$ are the DFT of $n \mapsto h[-n \bmod N]$, so
-this means $h[n] = h[-n \bmod N]$. Conversely, the values $\lambda_k =
-4\sin^2(\pi k/N)$ for
-$0 \le k \le N/2$ are distinct ($\sin$ is increasing on $[0, \pi/2]$),
-and every other index is of the form $N-k$ with $1 \le k < N/2$; so any
-multiplier with $H_k = H_{N-k}$ is of the form $H_k = g(\lambda_k)$,
-and the example shows that $g(L)$ is then the circular convolution with
-$\mathbf{h}$.
-So the spectral filters $g(L)$ of the cycle are exactly the circular
-convolutions with \emph{symmetric} kernels (in the sense $H_k = H_{N-k}$): a
-kernel that distinguishes left from right, such as $\mathbf{h} = (0, 1, 0,
-\ldots, 0)$ (a shift by one), is not of the form $g(L)$. On a general graph
-the loss is the same: $g(L)$ can only treat all directions within an
+A kernel that distinguishes left from right is not of the form $g(L)$. The shift by one node, $\mathbf{h} = (0, 1, 0,
+\ldots, 0)$, has $H_k = e^{-2\pi ik/N}$, and $H_1 \ne H_{N-1}$: the convolution theorem multiplies the frequency $k$ by $H_k$, but a filter $g$ sees the eigenvalue only, and $\lambda_1 = \lambda_{N-1}$.
+
+\medskip
+On a general graph
+the loss is the same: $g(L)$ treats all directions within an
 eigenspace alike.
 \end{pitfall}
 
@@ -1258,7 +1531,8 @@ Consider the path graph $P_4$ with signal $\mathbf{x} = (1, 0, 0, 0)$
 (a unit impulse at node 0). We want to smooth this signal using a
 low-pass filter $g(\lambda) = e^{-\lambda}$.
 
-From our earlier calculation (the DCT-II basis of \cref{dft-to-gnn:thm:path-dct} with $N = 4$), the
+\medskip
+From \cref{dft-to-gnn:fig:path-eigvecs} and the computation before it (this is the basis of \cref{dft-to-gnn:thm:path-dct} with $N = 4$), the
 orthonormal eigenvectors and the eigenvalues are:
 \begin{align*}
 \lambda_0 &= 0, \quad \mathbf{u}_0 = \tfrac{1}{2}(1, 1, 1, 1) \\
@@ -1268,6 +1542,7 @@ orthonormal eigenvectors and the eigenvalues are:
 \end{align*}
 (The graph Fourier transform requires an \emph{orthonormal} basis: the vectors must be normalized.)
 
+\medskip
 \emph{Step 1: graph Fourier transform.}
 \[
 \hat{\mathbf{x}} = U^\top \mathbf{x} =
@@ -1275,10 +1550,10 @@ orthonormal eigenvectors and the eigenvalues are:
 \approx
 (0.5,\,0.653,\,0.5,\,0.271)
 \]
-Since $\mathbf{x}$ is the impulse at node 0, $\hat{x}_k = u_k[0]$: the impulse contains \emph{all}
-frequencies, but not with equal weights (unlike the classical DFT, where an impulse has a flat spectrum,
-the graph eigenvectors do not all have the same magnitude at node 0).
+Since $\mathbf{x}$ is the impulse at node 0, $\hat{x}_k = u_k[0]$. The impulse contains \emph{all}
+frequencies, but not with equal weights: the eigenvectors do not all have the same magnitude at node 0. (With the DFT an impulse has a flat spectrum, because all the exponentials have the modulus $1$.)
 
+\medskip
 \emph{Step 2: apply filter in frequency domain.}
 \[
 g(\Lambda) = \diag(e^0, e^{-0.586}, e^{-2}, e^{-3.414})
@@ -1309,15 +1584,54 @@ that is,
 \[
 \mathbf{y} \approx (0.524, 0.309, 0.124, 0.044)
 \]
-This is $e^{-L}\mathbf{x}$, the heat kernel applied to the impulse (checked numerically). Note that the
-entries still sum to $1$: since $L\mathbf{1} = \mathbf{0}$, heat diffusion conserves the total ``mass'' of the
+This is $e^{-L}\mathbf{x}$.
+\end{example}
+
+\Cref{dft-to-gnn:fig:path-filter} shows the signal and its coefficients before and after the filter.
+
+\begin{figure}[H]
+\noindent
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.5\linewidth, height=5cm, title={Frequencies},
+  xlabel={eigenvalue $\lambda_k$}, ylabel={coefficient},
+  xmin=-0.2, xmax=3.7, ymin=0, ymax=1.08, title style={font=\small},
+  label style={font=\small}, tick label style={font=\footnotesize}]
+  \addplot[gray, dashed, thick, domain=0:3.6, samples=80] {exp(-x)};
+  \node[gray, font=\footnotesize, anchor=west] at (axis cs:0.72,0.62) {$g(\lambda) = e^{-\lambda}$};
+  \addplot[ycomb, blue, very thick, mark=*, mark size=2pt] coordinates
+    {(-0.05,0.5) (0.536,0.6533) (1.95,0.5) (3.364,0.2706)};
+  \addplot[ycomb, red, very thick, mark=square*, mark size=1.8pt] coordinates
+    {(0.05,0.5) (0.636,0.3637) (2.05,0.0677) (3.464,0.0089)};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.5\linewidth, height=5cm, title={Nodes},
+  xlabel={node $j$}, ylabel={value},
+  xmin=-0.4, xmax=3.4, ymin=0, ymax=1.08, xtick={0,1,2,3}, title style={font=\small},
+  label style={font=\small}, tick label style={font=\footnotesize}]
+  \addplot[ycomb, blue, very thick, mark=*, mark size=2pt] coordinates
+    {(-0.06,1) (0.94,0) (1.94,0) (2.94,0)};
+  \addplot[ycomb, red, very thick, mark=square*, mark size=1.8pt] coordinates
+    {(0.06,0.5238) (1.06,0.3088) (2.06,0.1236) (3.06,0.0439)};
+\end{axis}
+\end{tikzpicture}
+\caption{The filter $e^{-\lambda}$ on the path $P_4$: before (blue, dots) and after
+  (red, squares). Left: the coefficients $\hat x_k$ and $\hat y_k = e^{-\lambda_k}\hat x_k$ at the four
+  eigenvalues, with the filter (grey, dashed). Right: the signals $\mathbf x$ and
+  $\mathbf y = e^{-L}\mathbf x$ at the four nodes. Each pair of bars is drawn slightly
+  apart to keep both visible.}
+\label{dft-to-gnn:fig:path-filter}
+\end{figure}
+
+The
+entries of $\mathbf y$ still sum to $1$. Indeed $L$ is symmetric and $L\mathbf{1} = \mathbf{0}$, so $e^{-L}\mathbf 1 = \mathbf 1$ and $\mathbf 1^\top\mathbf y = (e^{-L}\mathbf 1)^\top\mathbf x = \mathbf 1^\top\mathbf x = 1$: heat diffusion conserves the total ``mass'' of the
 signal.
 
+\medskip
 The impulse has been smoothed across the graph. The low-pass filter
-attenuated the high-frequency components: the mass placed at node 0 is
-now spread over the path, and the energy $\norm{\mathbf y}^2 \approx 0.387$ is
-smaller than $\norm{\mathbf x}^2 = 1$.
-\end{example}
+attenuated the high-frequency components, and the mass placed at node 0 is
+now spread over the path. The energy decreases from $\norm{\mathbf x}^2 = 1$ to
+$\norm{\mathbf y}^2 = \norm{\hat{\mathbf y}}^2 \approx 0.387$.
 
 %==========================================================================
 \section{Application: graph convolutional networks}\label{dft-to-gnn:sec:gcn}
@@ -1325,7 +1639,7 @@ smaller than $\norm{\mathbf x}^2 = 1$.
 
 \subsection{The machine learning context}
 
-In many applications, data naturally lives on graphs:
+In many applications, the data live on a graph:
 \begin{itemize}
 \item Social networks: users and friendships.
 \item Molecules: atoms and bonds.
@@ -1333,81 +1647,113 @@ In many applications, data naturally lives on graphs:
 \item Knowledge graphs: entities and relations.
 \end{itemize}
 
+A typical task is to predict the class of each node (the topic of a paper) when the classes of a few nodes are known and every node has a list of features (the words of the paper).
+
+\medskip
 We want neural networks that can process such data while respecting
-the graph structure --- analogous to how CNNs process images while
-respecting the grid structure.
+the graph structure, as CNNs process images while
+respecting the grid structure. A CNN learns the kernels of its convolutions; here we learn the filter $g$. This section starts with a filter without restriction, which is too expensive, makes it a polynomial (ChebNet), and then reduces the polynomial to degree one (GCN).
 
 \subsection{Spectral graph neural networks}
 
-The spectral approach to graph convolution gives us:
+The first idea is to let the values of the filter at the eigenvalues be learned:
 
 \begin{definition}[Spectral graph convolutional layer]
-Given input signal $\mathbf{x} \in \R^N$ and learnable filter
-$g_\theta$:
+Let $g_\theta$ be a filter with learnable parameters $\theta$. The layer maps an input signal $\mathbf{x} \in \R^N$ to
 \begin{equation}
 \mathbf{y} = \sigma\left( U \, g_\theta(\Lambda) \, U^\top \mathbf{x}
-             \right)
+             \right) ,
 \end{equation}
-where $\sigma$ is a nonlinearity (e.g.\ ReLU).
+where $\sigma$ is a nonlinearity applied to each entry (e.g.\ ReLU, $t \mapsto \max(t, 0)$).
 \end{definition}
 
 \paragraph{Problem.} Computing the full eigendecomposition
-$L = U\Lambda U^\top$ costs $O(N^3)$. For large graphs, this is
-prohibitive.
+$L = U\Lambda U^\top$ costs $O(N^3)$, which is prohibitive for large graphs. We therefore restrict $g_\theta$ to polynomials.
 
 \subsection{ChebNet: using Chebyshev polynomials}
 
 We have seen that polynomial filters $g(\lambda) = \sum_{k=0}^{K-1}
-\theta_k \lambda^k$ avoid eigendecomposition. ChebNet (Defferrard, Bresson and Vandergheynst, \emph{Convolutional Neural Networks on Graphs with Fast Localized Spectral Filtering}, 2016) improves on this
-by using \emph{Chebyshev polynomials} instead of the standard monomial
-basis.
+\theta_k \lambda^k$ avoid the eigendecomposition. ChebNet (Defferrard, Bresson and Vandergheynst, \emph{Convolutional Neural Networks on Graphs with Fast Localized Spectral Filtering}, 2016) writes the same polynomials in another basis, that of the \emph{Chebyshev polynomials}.
+
+\subsubsection{Chebyshev polynomials}
+
+They are defined by a recurrence:
+\[
+T_0(x) = 1, \quad T_1(x) = x, \quad
+T_{k+1}(x) = 2x \, T_k(x) - T_{k-1}(x) .
+\]
+So $T_2(x) = 2x\cdot x - 1 = 2x^2 - 1$ and $T_3(x) = 2x(2x^2 - 1) - x = 4x^3 - 3x$. The degree of $T_k$ is $k$.
+
+\medskip
+On $[-1, 1]$ every $x$ is $\cos\theta$ for some $\theta\in[0, \pi]$, and
+\[
+T_k(\cos\theta) = \cos(k\theta) .
+\]
+This is true for $k = 0$ and $k = 1$. If it is true for $k - 1$ and $k$, then $T_{k+1}(\cos\theta) = 2\cos\theta\cos(k\theta) - \cos((k-1)\theta) = \cos((k+1)\theta)$, because $\cos((k+1)\theta) + \cos((k-1)\theta) = 2\cos\theta\cos(k\theta)$. In particular $\abs{T_k(x)}\le1$ on $[-1, 1]$ (\cref{dft-to-gnn:fig:chebyshev}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\linewidth, height=5.6cm, xlabel={$x$}, ylabel={$T_k(x)$},
+  xmin=-1, xmax=1, ymin=-1.15, ymax=1.15, xtick={-1,-0.5,0,0.5,1}, legend pos=outer north east,
+  legend style={font=\small}]
+  \addplot[thick, gray, domain=-1:1, samples=2] {1};
+  \addlegendentry{$T_0 = 1$}
+  \addplot[thick, blue, domain=-1:1, samples=2] {x};
+  \addlegendentry{$T_1 = x$}
+  \addplot[thick, red, dashed, domain=-1:1, samples=80] {2*x^2-1};
+  \addlegendentry{$T_2 = 2x^2 - 1$}
+  \addplot[thick, green!60!black, domain=-1:1, samples=120] {4*x^3-3*x};
+  \addlegendentry{$T_3 = 4x^3 - 3x$}
+\end{axis}
+\end{tikzpicture}
+\caption{The Chebyshev polynomials $T_0$ (grey), $T_1$ (blue), $T_2$ (red, dashed) and
+  $T_3$ (green) on $[-1, 1]$: all of them stay between $-1$ and $1$.}
+\label{dft-to-gnn:fig:chebyshev}
+\end{figure}
 
 \subsubsection{Why change the polynomial basis?}
 
-Any polynomial of degree $K-1$ can be written either as:
+Any polynomial of degree at most $K-1$ can be written either as
 \[
 \sum_{k=0}^{K-1} a_k \lambda^k \quad \text{(monomial basis)}
 \qquad \text{or} \qquad
-\sum_{k=0}^{K-1} b_k T_k(\lambda) \quad \text{(Chebyshev basis)}
+\sum_{k=0}^{K-1} b_k T_k(\lambda) \quad \text{(Chebyshev basis)} .
 \]
+Indeed $T_0, \ldots, T_{K-1}$ have the degrees $0, \ldots, K-1$, so they are linearly independent, and there are $K$ of them in a space of dimension $K$. For example $\lambda^2 = \frac12T_0(\lambda) + \frac12T_2(\lambda)$.
 
-These are just two different ways to parametrize the \emph{same} set
+\medskip
+These are two ways to parametrize the \emph{same} set
 of polynomials. So why prefer Chebyshev?
 
 \begin{enumerate}
-\item \textbf{Numerical stability}: The monomials $\lambda^k$ can grow
-      very large or very small, causing numerical issues. Chebyshev
-      polynomials satisfy $|T_k(x)| \leq 1$ for $x \in [-1, 1]$.
+\item \textbf{Numerical stability}: the monomials $\lambda^k$ can grow
+      very large or very small, which causes numerical issues, whereas
+      $\abs{T_k(x)} \leq 1$ for $x \in [-1, 1]$.
 
-\item \textbf{Efficient recurrence}: Chebyshev polynomials satisfy
-      \[
-      T_0(x) = 1, \quad T_1(x) = x, \quad
-      T_{k+1}(x) = 2x \cdot T_k(x) - T_{k-1}(x)
-      \]
-      So $T_k(\tilde{L})\mathbf{x}$ is computed recursively, with one
-      matrix-vector product for each additional degree. This is as cheap as
-      the monomials, $L^k\mathbf x = L(L^{k-1}\mathbf x)$: in both bases no
-      power of a matrix is ever formed.
-
-\item \textbf{Orthogonality}: Chebyshev polynomials are orthogonal
+\item \textbf{Orthogonality}: the Chebyshev polynomials are orthogonal
       on the interval $[-1, 1]$ for the weight function
-      $1/\sqrt{1-x^2}$, which means that for $j \ne k$
-      \[
+      $1/\sqrt{1-x^2}$. The substitution $x = \cos\theta$ gives, for $j \ne k$,
+      \begin{align*}
       \int_{-1}^{1} T_j(x)\,T_k(x)\,\frac{dx}{\sqrt{1-x^2}}
-        = \int_0^\pi \cos(j\theta)\cos(k\theta)\,d\theta = 0 ,
-      \]
-      by the substitution $x = \cos\theta$ and the identity
-      $T_k(\cos\theta) = \cos(k\theta)$ (which follows from the
-      recurrence and $\cos((k+1)\theta) + \cos((k-1)\theta)
-      = 2\cos\theta\cos(k\theta)$); the last integral vanishes because
-      $\cos(j\theta)\cos(k\theta) = \frac12[\cos((j+k)\theta)
-      + \cos((j-k)\theta)]$ and $\int_0^\pi\cos(m\theta)\,d\theta = 0$
-      for every integer $m \ne 0$.
+        &= \int_0^\pi \cos(j\theta)\cos(k\theta)\,d\theta \\
+        &= \frac12\int_0^\pi\bigl[\cos((j+k)\theta)
+      + \cos((j-k)\theta)\bigr]\,d\theta = 0 ,
+      \end{align*}
+      because $\int_0^\pi\cos(m\theta)\,d\theta = \frac{\sin(m\pi)}m = 0$
+      for every integer $m \ne 0$. In this sense the $T_k$ are as different as possible from each other, whereas
+      the graphs of $x^k$ and $x^{k+2}$ on $[-1, 1]$ look more and more alike as $k$ grows.
+
+\item \textbf{No extra cost}: with the recurrence,
+      each additional degree takes one
+      matrix-vector product, as cheap as
+      the monomials, $L^k\mathbf x = L(L^{k-1}\mathbf x)$. In both bases no
+      power of a matrix is ever formed.
 \end{enumerate}
 
 \subsubsection{The rescaling step}
 
-Chebyshev polynomials are well-behaved on $[-1, 1]$, but the eigenvalues
+The bound $\abs{T_k}\le1$ holds on $[-1, 1]$, but the eigenvalues
 of $L$ lie in $[0, \lambda_{\max}]$, with $\lambda_{\max} > 0$ as soon as the graph
 has an edge. We therefore rescale:
 
@@ -1416,41 +1762,52 @@ has an edge. We therefore rescale:
 \quad \in [-1, 1]
 \end{equation}
 
-Equivalently, we define the rescaled Laplacian:
+Equivalently, we define the rescaled Laplacian
 \begin{equation}
-\tilde{L} = \frac{2L}{\lambda_{\max}} - I
+\tilde{L} = \frac{2L}{\lambda_{\max}} - I ,
+\end{equation}
+which has the same eigenvectors as $L$ and the eigenvalues $\tilde\lambda_k$: from $L\mathbf u_k = \lambda_k\mathbf u_k$ we get $\tilde L\mathbf u_k = \bigl(\frac{2\lambda_k}{\lambda_{\max}} - 1\bigr)\mathbf u_k$.
+
+\medskip
+The ChebNet filter is then
+\begin{equation}
+\mathbf{y} = \sum_{k=0}^{K-1} \theta_k \, T_k(\tilde{L}) \, \mathbf{x} .
 \end{equation}
 
-Computing $\lambda_{\max}$ does not require the eigendecomposition: a few power
+\paragraph{Do we need the eigendecomposition for $\lambda_{\max}$?} No. A few power
 iterations give an estimate, and any upper bound also puts the spectrum of
-$\tilde L$ inside $[-1, 1]$. Such a bound is $2d_{\max}$, with $d_{\max}$ the
-largest degree: $(x_i - x_j)^2 \le 2x_i^2 + 2x_j^2$ gives
-$\mathbf x^\top L\mathbf x \le \sum_{i,j}A_{ij}(x_i^2 + x_j^2)
-= 2\sum_i d_ix_i^2 \le 2d_{\max}\norm{\mathbf x}^2$.
+$\tilde L$ inside $[-1, 1]$. Such a bound is $2d_{\max}$, where $d_{\max} = \max_i d_i$ is the
+largest degree.
 
-The ChebNet filter is then:
-\begin{equation}
-\mathbf{y} = \sum_{k=0}^{K-1} \theta_k \, T_k(\tilde{L}) \, \mathbf{x}
-\end{equation}
+\medskip
+To see this, use $(a - b)^2 \le 2a^2 + 2b^2$ (the difference of the two sides is $(a + b)^2$) in the quadratic form:
+\begin{align*}
+\mathbf x^\top L\mathbf x = \frac12\sum_{i,j}A_{ij}(x_i - x_j)^2
+&\le \sum_{i,j}A_{ij}x_i^2 + \sum_{i,j}A_{ij}x_j^2 \\
+&= \sum_id_ix_i^2 + \sum_jd_jx_j^2 = 2\sum_id_ix_i^2 \le 2d_{\max}\norm{\mathbf x}^2 .
+\end{align*}
+The second line uses $\sum_jA_{ij} = d_i$ and, since $A$ is symmetric, $\sum_iA_{ij} = d_j$. For a unit eigenvector $\mathbf x$ with the eigenvalue $\lambda_{\max}$ the left side is $\lambda_{\max}$; therefore $\lambda_{\max}\le2d_{\max}$.
+
+\medskip
+On the triangle, $\lambda_{\max} = 3$ and $2d_{\max} = 4$. On a cycle with an even number of nodes the bound is attained: $\lambda_{N/2} = 4 = 2\cdot2$.
 
 \subsubsection{Efficient computation via recurrence}
 
-Using the Chebyshev recurrence, we compute:
+Put $\bar{\mathbf x}_k = T_k(\tilde L)\mathbf x$. The recurrence of the polynomials, with $\tilde L$ in the place of $x$ and applied to the signal $\mathbf x$, gives
 \begin{align}
 \bar{\mathbf{x}}_0 &= \mathbf{x} \\
 \bar{\mathbf{x}}_1 &= \tilde{L} \mathbf{x} \\
-\bar{\mathbf{x}}_k &= 2\tilde{L} \bar{\mathbf{x}}_{k-1} - \bar{\mathbf{x}}_{k-2}, \qquad 2 \le k \le K-1 .
+\bar{\mathbf{x}}_k &= 2\tilde{L} \bar{\mathbf{x}}_{k-1} - \bar{\mathbf{x}}_{k-2}, \qquad 2 \le k \le K-1 ,
 \end{align}
-
-Then:
+and then
 \[
-\mathbf{y} = \sum_{k=0}^{K-1} \theta_k \bar{\mathbf{x}}_k
+\mathbf{y} = \sum_{k=0}^{K-1} \theta_k \bar{\mathbf{x}}_k .
 \]
 
 This requires only $K - 1$ sparse matrix-vector multiplications with $\tilde L$,
-giving complexity $O(K \cdot |E|)$ instead of $O(N^3)$. (The additions cost
+which cost $O(K \cdot |E|)$ instead of $O(N^3)$. (The additions cost
 $O(KN)$ more, which is of the same order when no node is isolated, since then
-$N \le 2|E|$.)
+$N \le \sum_i d_i = 2|E|$ on an unweighted graph.)
 
 \begin{example}[ChebNet computation on a triangle graph]
 Consider a triangle graph (3 nodes, each connected to the other two)
@@ -1488,136 +1845,184 @@ with $\lambda_{\max} = 3$. The rescaled Laplacian is:
 \begin{bmatrix} 1/3 & -2/3 & -2/3 \\ -2/3 & 1/3 & -2/3 \\ -2/3 & -2/3 & 1/3 \end{bmatrix}
 \]
 
-For $K=3$ (degree-2 polynomial), we compute:
+For $K=3$ (a polynomial of degree $2$), we compute:
 
+\medskip
 \emph{Step 1}: $\bar{\mathbf{x}}_0 = T_0(\tilde{L})\mathbf{x} = \mathbf{x} = (1, 0, 0)$
 
+\medskip
 \emph{Step 2}: $\bar{\mathbf{x}}_1 = T_1(\tilde{L})\mathbf{x} = \tilde{L}\mathbf{x} = (1/3, -2/3, -2/3)$
 
-\emph{Step 3}: $\bar{\mathbf{x}}_2 = 2\tilde{L}\bar{\mathbf{x}}_1 - \bar{\mathbf{x}}_0$. The columns of $\tilde L$ are those of the images $\tilde L\mathbf e_0, \tilde L\mathbf e_1, \tilde L\mathbf e_2$ of the standard basis vectors; combining these images with the weights $\frac13, -\frac23, -\frac23$,
-\[
-\tilde{L}\bar{\mathbf{x}}_1
-= \tfrac{1}{3}(1/3,\,-2/3,\,-2/3)
-- \tfrac{2}{3}(-2/3,\,1/3,\,-2/3)
-- \tfrac{2}{3}(-2/3,\,-2/3,\,1/3)
-= (1,\,0,\,0),
-\]
+\medskip
+\emph{Step 3}: $\bar{\mathbf{x}}_2 = 2\tilde{L}\bar{\mathbf{x}}_1 - \bar{\mathbf{x}}_0$. The three entries of $\tilde{L}\bar{\mathbf{x}}_1$ are
+\begin{align*}
+\text{node } 0:&\quad \tfrac13\cdot\tfrac13 + \bigl(-\tfrac23\bigr)\bigl(-\tfrac23\bigr) + \bigl(-\tfrac23\bigr)\bigl(-\tfrac23\bigr) = \tfrac19 + \tfrac49 + \tfrac49 = 1 , \\
+\text{node } 1:&\quad -\tfrac23\cdot\tfrac13 + \tfrac13\bigl(-\tfrac23\bigr) + \bigl(-\tfrac23\bigr)\bigl(-\tfrac23\bigr) = -\tfrac29 - \tfrac29 + \tfrac49 = 0 ,
+\end{align*}
+and $0$ at the node $2$, which plays the same role as the node $1$. So
 \[
 \bar{\mathbf{x}}_2 = 2\,(1,\,0,\,0) - (1,\,0,\,0) = (1,\,0,\,0).
 \]
-This is no accident: the eigenvalues of $L$ are $0, 3, 3$, so those of $\tilde L$ are $-1, 1, 1$, hence $\tilde L^2 = I$ and $T_2(\tilde L) = 2\tilde L^2 - I = I$.
 
-\emph{Step 4}: Output with learned weights $\theta_0, \theta_1, \theta_2$:
+\emph{Step 4}: the output, with the learned weights $\theta_0, \theta_1, \theta_2$, is
 \[
-\mathbf{y} = (\theta_0 + \theta_2) (1,\,0,\,0)
+\mathbf{y} = \theta_0\bar{\mathbf x}_0 + \theta_1\bar{\mathbf x}_1 + \theta_2\bar{\mathbf x}_2
+= (\theta_0 + \theta_2) (1,\,0,\,0)
 + \theta_1 (1/3,\,-2/3,\,-2/3).
 \]
 
-We computed this with two sparse matrix-vector products with $\tilde{L}$, without eigenvectors. The example also shows a limitation: a graph with only two distinct eigenvalues supports only a two-dimensional space of filters, and the third coefficient is redundant. In general a filter on a graph with $r$ distinct eigenvalues is determined by its values at those $r$ points, so polynomials of degree $r-1$ already give all spectral filters.
+\medskip
+We computed this with two sparse matrix-vector products with $\tilde{L}$, without eigenvectors.
+
+\medskip
+Why is $\bar{\mathbf x}_2 = \bar{\mathbf x}_0$? The eigenvalues of $L$ are $0, 3, 3$, so those of $\tilde L$ are $-1, 1, 1$. Hence $\tilde L^2 = I$ and $T_2(\tilde L) = 2\tilde L^2 - I = I$. A graph with only two distinct eigenvalues has only a two-dimensional space of filters (\cref{dft-to-gnn:prop:interpolation} with $r = 2$), and the third coefficient is redundant.
 \end{example}
 
 \subsection{GCN: the simplified first-order case}
 
-The Graph Convolutional Network (GCN) of Kipf and Welling (\emph{Semi-Supervised Classification with Graph Convolutional Networks}, 2017)
-simplifies ChebNet by keeping only polynomials of degree one (first-order neighbours) and making additional approximations. It uses the symmetric normalized Laplacian $L = L_{\text{sym}} = I - D^{-1/2}AD^{-1/2}$ of \cref{ch:graph-laplacians}, whose eigenvalues lie in $[0, 2]$; no node is isolated here, so that $D^{-1/2}$ exists.
+The graph convolutional network (GCN) of Kipf and Welling (\emph{Semi-Supervised Classification with Graph Convolutional Networks}, 2017)
+simplifies ChebNet: it keeps only polynomials of degree one (first-order neighbours) and makes additional approximations.
 
-Starting from a first-order Chebyshev filter ($K=2$ terms in our indexing):
-
+\medskip
+It uses the symmetric normalized Laplacian of \cref{ch:graph-laplacians},
 \[
-\mathbf{y} = \theta_0 \mathbf{x} + \theta_1 \tilde{L} \mathbf{x}
+L_{\text{sym}} = I - D^{-1/2}AD^{-1/2} ,
 \]
-where $\tilde{L} = \frac{2}{\lambda_{\max}}L - I$ is the rescaled Laplacian.
+whose eigenvalues lie in $[0, 2]$. No node is isolated here, so that $D^{-1/2}$ exists. In this subsection $L$ stands for $L_{\text{sym}}$, and $\lambda_k$ for its eigenvalues; what we said of polynomial filters used only that $L$ is symmetric and that $L_{ij} = 0$ when $i \ne j$ are not adjacent.
 
-GCN makes two simplifying assumptions:
+\medskip
+We start from a first-order Chebyshev filter ($K=2$ terms in our indexing):
+\[
+\mathbf{y} = \theta_0 \mathbf{x} + \theta_1 \tilde{L} \mathbf{x} ,
+\qquad \tilde{L} = \frac{2}{\lambda_{\max}}L - I .
+\]
+GCN makes two simplifications:
 \begin{enumerate}
-\item $\lambda_{\max} \approx 2$ (the upper bound of the spectrum of $L_{\text{sym}}$, attained if and only if some connected component of the graph is bipartite). This is an approximation: on the complete graph with $N$ nodes $\lambda_{\max} = \frac{N}{N-1}$, which is close to $1$. Kipf and Welling expect the learned weights to adapt to the change of scale.
-\item $\theta = \theta_0 = -\theta_1$ (tie the parameters). This is a restriction, not an approximation: it leaves one parameter for each filter instead of two.
+\item \emph{Set $\lambda_{\max} = 2$}, the upper bound of the spectrum of $L_{\text{sym}}$. This is an approximation. The bound is attained if and only if some connected component of the graph is bipartite (\cref{graph-laplacians:exr:3}); on the complete graph with $N$ nodes, $\lambda_{\max} = \frac{N}{N-1}$, which is close to $1$. Kipf and Welling expect the parameters of the network to adapt to the change of scale during training.
+\item \emph{Set $\theta_0 = -\theta_1 = \theta$} (tie the parameters). This is a restriction, not an approximation: it leaves one parameter for each filter instead of two.
 \end{enumerate}
 
-With these assumptions and $\lambda_{\max} = 2$, we have
-$\tilde{L} = L - I$, so:
-\[
-\mathbf{y} = \theta \mathbf{x} - \theta(L - I)\mathbf{x}
-           = \theta(2I - L)\mathbf{x}
-           = \theta(I + D^{-1/2} A D^{-1/2})\mathbf{x}
-\]
-where $A$ is the adjacency matrix and $D$ is the degree matrix.
+With $\lambda_{\max} = 2$ we have
+$\tilde{L} = L - I$, so
+\begin{align*}
+\mathbf{y} &= \theta \mathbf{x} - \theta(L - I)\mathbf{x}
+           = \theta(2I - L)\mathbf{x} \\
+           &= \theta\bigl(2I - I + D^{-1/2} A D^{-1/2}\bigr)\mathbf{x}
+           = \theta(I + D^{-1/2} A D^{-1/2})\mathbf{x} .
+\end{align*}
 
 \subsubsection{From filter to neural network layer}
 
 The expression $\theta(I + D^{-1/2} A D^{-1/2})\mathbf{x}$ is a spectral
-filter with a single learnable parameter $\theta$. To turn this into a
-useful neural network layer, we make three modifications:
+filter with a single learnable parameter $\theta$. Three modifications turn it into a
+useful neural network layer.
 
-\paragraph{Step 1: renormalization trick.} The term $I + D^{-1/2} A D^{-1/2}$
-combines the normalized adjacency with the identity. Its eigenvalues $2 - \lambda_k$ lie in $[0, 2]$, and $2$ is always one of them ($\lambda_0 = 0$). Applying the matrix $m$ times multiplies the component of $\lambda_0$ by $2^m$ and shrinks those with $2 - \lambda_k < 1$, so a deep stack of such layers can have exploding or vanishing activations and gradients. Kipf and Welling proposed a ``renormalization trick'': instead
+\paragraph{Step 1: the renormalization trick.} What happens when many such layers are stacked? Leave out the nonlinearity and take $\theta = 1$. Since $I + D^{-1/2} A D^{-1/2} = 2I - L$, the eigenvector $\mathbf u_k$ of $L$ is multiplied by $2 - \lambda_k$ in each layer, a number in $[0, 2]$, and by $(2 - \lambda_k)^m$ after $m$ layers.
+
+\medskip
+The factor $2$ is always present, because $\lambda_0 = 0$: ten layers multiply the component along $\mathbf u_0$ by $2^{10} = 1024$. A component with $\lambda_k = 1.5$ is multiplied by $0.5^{10}\approx0.001$. So a deep stack of such layers can have exploding or vanishing activations and gradients.
+
+\medskip
+Kipf and Welling proposed a ``renormalization trick'': instead
 of adding $I$ after normalizing, add self-loops \emph{before} normalizing.
-Define $\hat{A} = A + I$ (the adjacency matrix with self-loops added) and let $\hat{D}$ be the degree matrix of $\hat{A}$, that is
-$\hat{D}_{ii} = \sum_j \hat{A}_{ij} = D_{ii} + 1$.
-Then use $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ instead of
-$I + D^{-1/2} A D^{-1/2}$. Its eigenvalues $\mu$ satisfy
-$-1 + \frac{2}{d_{\max}+1} \le \mu \le 1$, where $d_{\max}$ is the largest
-degree (\cref{dft-to-gnn:exr:4}, whose solution proves both bounds
-directly from the quadratic forms of $\hat D - \hat A$ and
-$\hat D + \hat A$): the spectrum is now contained in $[-1, 1]$, and the
-self-loops keep it away from $-1$, so that repeated application of the
-matrix no longer amplifies any component.
-
-The trick is a change of filter, not an algebraic identity. As
-$\hat D - \hat A = D - A$,
+Let $\hat{A} = A + I$ be the adjacency matrix with self-loops, and let $\hat{D}$ be the degree matrix of $\hat{A}$, with the entries
+$\hat{D}_{ii} = \sum_j \hat{A}_{ij} = d_i + 1$.
+Then use
 \[
-\hat D^{-1/2}\hat A\hat D^{-1/2} = I - \hat L,
-\qquad \hat L = \hat D^{-1/2}(D - A)\hat D^{-1/2},
+\hat P = \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}
+\qquad\text{instead of}\qquad
+I + D^{-1/2} A D^{-1/2} .
 \]
-where $\hat L$ is the normalized Laplacian of the graph with self-loops,
-with eigenvalues $\hat\lambda = 1 - \mu$ in $[0,\, 2 - \frac{2}{d_{\max}+1}]$. The
-GCN propagation is the filter $g(\hat\lambda) = 1 - \hat\lambda$ on that graph.
-It equals $1$ at $\hat\lambda = 0$ and its modulus decreases on $[0, 1]$, which is
-why GCN is called low-pass; but for $\hat\lambda > 1$ the factor is negative and its
-modulus increases again, so the highest frequencies change sign and are not
-always the most attenuated. By contrast $2 - \lambda$, before the trick, is
-non-negative and decreasing on the whole of $[0, 2]$.
+The eigenvalues $\mu$ of $\hat P$ satisfy
+\[
+-1 + \frac{2}{d_{\max}+1} \le \mu \le 1
+\]
+(\cref{dft-to-gnn:exr:4}; its solution proves both bounds from the quadratic forms of $\hat D - \hat A$ and
+$\hat D + \hat A$). The spectrum is now contained in $[-1, 1]$, and the
+self-loops keep it away from $-1$. Hence repeated application of $\hat P$ no longer amplifies any component.
 
-\paragraph{Step 2: replace scalar $\theta$ with weight matrix $W$.}
-Instead of a single scalar parameter, we use a learnable weight matrix
-$W \in \mathbb{R}^{d \times d'}$ that transforms $d$-dimensional input
-features to $d'$-dimensional output features. This allows the layer to
-learn rich feature transformations.
+\paragraph{Which filter is it now?} The trick is a change of filter, not an algebraic identity. As
+$\hat D - \hat A = (D + I) - (A + I) = D - A$,
+\[
+\hat P = \hat D^{-1/2}\bigl(\hat D - (D - A)\bigr)\hat D^{-1/2} = I - \hat L,
+\qquad \hat L = \hat D^{-1/2}(D - A)\hat D^{-1/2} .
+\]
+The matrix $\hat L$ is the normalized Laplacian of the graph with self-loops. Its eigenvalues are $\hat\lambda = 1 - \mu$, in the interval $\bigl[0,\, 2 - \frac{2}{d_{\max}+1}\bigr]$. So $\hat P = g(\hat L)$ with $g(\hat\lambda) = 1 - \hat\lambda$: the renormalized filter is a filter on the graph with self-loops.
 
-\paragraph{Step 3: add nonlinearity.} To enable the network to learn
+\medskip
+\Cref{dft-to-gnn:fig:gcn-filter} compares the two filters on the graph with four nodes of \cref{dft-to-gnn:ex:gcn} below, for which $d_{\max} = 3$.
+
+\begin{figure}[H]
+\noindent
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.5\linewidth, height=5.2cm, title={Before: $2 - \lambda$},
+  xlabel={eigenvalue $\lambda$ of $L_{\text{sym}}$}, ylabel={factor}, xmin=0, xmax=2, ymin=-0.65, ymax=2.1,
+  title style={font=\small}, label style={font=\small}, tick label style={font=\footnotesize}]
+  \addplot[gray, thin, domain=0:2, samples=2] {0};
+  \addplot[blue, thick, domain=0:2, samples=2] {2-x};
+  \addplot[only marks, mark=*, mark size=2.2pt, blue] coordinates {(0,2) (1,1) (1.3333,0.6667) (1.6667,0.3333)};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.5\linewidth, height=5.2cm, title={After: $1 - \hat\lambda$},
+  xlabel={eigenvalue $\hat\lambda$ of $\hat L$}, ylabel={factor}, xmin=0, xmax=2, ymin=-0.65, ymax=2.1,
+  title style={font=\small}, label style={font=\small}, tick label style={font=\footnotesize}]
+  \addplot[gray, thin, domain=0:2, samples=2] {0};
+  \addplot[red, dashed, thick, domain=1:1.5, samples=2] {x-1};
+  \addplot[blue, thick, domain=0:1.5, samples=2] {1-x};
+  \addplot[only marks, mark=*, mark size=2.2pt, blue] coordinates {(0,1) (0.6667,0.3333) (1,0) (1.1667,-0.1667)};
+\end{axis}
+\end{tikzpicture}
+\caption{The factor that multiplies each frequency in one GCN layer, before and after
+  the renormalization trick (blue lines). The dots are at the eigenvalues of the
+  graph of \cref{dft-to-gnn:ex:gcn}: $\lambda = 0, 1, \frac43, \frac53$ on the left,
+  $\hat\lambda = 0, \frac23, 1, \frac76$ on the right. The red dashed line is the modulus
+  $\abs{1 - \hat\lambda}$ where it differs from the blue line, and the lines on the right stop at the bound $2 - \frac2{d_{\max}+1} = \frac32$.}
+\label{dft-to-gnn:fig:gcn-filter}
+\end{figure}
+
+\begin{itemize}
+\item Before the trick, $2 - \lambda$ is non-negative and decreasing on the whole of $[0, 2]$: the higher the frequency, the smaller the factor.
+\item After the trick, $1 - \hat\lambda$ equals $1$ at $\hat\lambda = 0$, and its modulus decreases on $[0, 1]$. This is why GCN is called low-pass. But for $\hat\lambda > 1$ the factor is negative, and its modulus increases again. So the highest frequencies change sign, and they are not always the most attenuated.
+\end{itemize}
+In the figure, the frequency $\hat\lambda = 1$ is removed completely, while the highest one, $\hat\lambda = \frac76$, is multiplied by $-\frac16$.
+
+\paragraph{Step 2: several features, and a weight matrix $W$.}
+So far each node carried one number. Usually it carries $d$ features (here $d$ is a number of features, not a degree), so there are $d$ input signals $\mathbf x_1, \ldots, \mathbf x_d$, and we want $d'$ output signals $\mathbf y_1, \ldots, \mathbf y_{d'}$. As in a CNN with several channels, there is one filter for each pair of an input and an output. Here a filter is one number, and we write $W_{pq}$ for the parameter $\theta$ of the pair $(p, q)$:
+\[
+\mathbf y_q = \sum_{p=1}^d W_{pq}\,\hat P\mathbf x_p , \qquad q = 1, \ldots, d' .
+\]
+Let $X\in\R^{N\times d}$ be the matrix whose columns are those of the $\mathbf x_p$, and $Y\in\R^{N\times d'}$ the one of the $\mathbf y_q$. The $d'$ equations are together
+\[
+Y = \hat PXW , \qquad W\in\R^{d\times d'} .
+\]
+The scalar $\theta$ has become a learnable \emph{weight matrix}.
+
+\paragraph{Step 3: a nonlinearity.} To enable the network to learn
 nonlinear functions, we apply an activation function $\sigma$ (typically
-ReLU) after the linear transformation.
+ReLU) to each entry after the linear transformation.
 
+\medskip
 \emph{The final GCN layer} combines these three modifications:
 
 \begin{equation}
 H^{(l+1)} = \sigma\left( \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}
-             H^{(l)} W^{(l)} \right)
+             H^{(l)} W^{(l)} \right) ,
 \end{equation}
 
 where:
 \begin{itemize}
     \item $H^{(l)} \in \mathbb{R}^{N \times d}$ is the matrix of node
-          features at layer $l$ ($N$ nodes, $d$ features each).
+          features at layer $l$ ($N$ nodes, $d$ features each). Its $i$-th row contains the coordinates of the \emph{feature vector} $\mathbf{h}_i \in \mathbb{R}^d$ of the node $i$.
     \item $W^{(l)} \in \mathbb{R}^{d \times d'}$ is the learnable weight
           matrix for layer $l$.
     \item $\sigma$ is a nonlinear activation (e.g.\ ReLU).
     \item $H^{(l+1)} \in \mathbb{R}^{N \times d'}$ is the output.
 \end{itemize}
 
-\begin{remark}[From scalars to matrices]
-In the original spectral filter, each node had a scalar signal value
-$x_i$, and $\theta$ was a scalar parameter. In the GCN layer:
-\begin{itemize}
-    \item Each node has a \emph{feature vector} $\mathbf{h}_i \in \mathbb{R}^d$,
-          and the coordinates of $\mathbf h_i$ are the entries of the $i$-th row of a matrix $H \in \mathbb{R}^{N \times d}$.
-    \item The scalar $\theta$ becomes a \emph{weight matrix}
-          $W \in \mathbb{R}^{d \times d'}$ that transforms features.
-\end{itemize}
-\end{remark}
-
-\begin{example}[GCN layer on a small graph]
-Consider a 4-node graph where each node has 2 features:
+\Needspace{16\baselineskip}
+\begin{example}[GCN layer on a small graph]\label{dft-to-gnn:ex:gcn}
+Consider a graph with 4 nodes, each with 2 features:
 
 \begin{center}
 \begin{tikzpicture}[scale=1.0]
@@ -1641,7 +2046,7 @@ Consider a 4-node graph where each node has 2 features:
 \end{center}
 
 \emph{Step 1: compute $\hat{A}$ and $\hat{D}$.}
-Adjacency matrix, without and with self-loops:
+The adjacency matrix, without and with self-loops, is
 \[
 A = \begin{bmatrix}
 0 & 1 & 1 & 1 \\
@@ -1657,9 +2062,10 @@ A = \begin{bmatrix}
 \end{bmatrix}
 \]
 
-Degrees: $\hat{D} = \diag(4, 3, 4, 3)$.
+The degrees with self-loops are the row sums of $\hat A$: $\hat{D} = \diag(4, 3, 4, 3)$.
 
-\emph{Step 2: compute the normalized adjacency.}
+\medskip
+\emph{Step 2: compute the normalized adjacency.} Its entry $(i, j)$ is $\hat A_{ij}/\sqrt{\hat D_{ii}\hat D_{jj}}$, for instance $1/\sqrt{4\cdot3} = \frac1{2\sqrt3}$ for $(0, 1)$.
 \[
 \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2} =
 {
@@ -1682,6 +2088,7 @@ Degrees: $\hat{D} = \diag(4, 3, 4, 3)$.
 \]
 (entries rounded to 2 decimal places)
 
+\medskip
 \emph{Step 3: apply GCN layer.} With weight matrix
 $W = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$ (identity, for simplicity):
 
@@ -1689,7 +2096,7 @@ $W = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$ (identity, for simplicity):
 H^{(1)} = \sigma\left( \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2} H^{(0)} W \right)
 \]
 
-First, aggregate features (before nonlinearity):
+First, aggregate the features (before the nonlinearity). The row of the node $1$, for instance, is $\frac1{2\sqrt3}[\,1\ \ 0\,] + \frac13[\,0\ \ 1\,] + \frac1{2\sqrt3}[\,1\ \ 1\,]$. In all,
 \[
 \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2} H^{(0)} =
 \begin{bmatrix}
@@ -1706,13 +2113,7 @@ First, aggregate features (before nonlinearity):
 \end{bmatrix}
 \]
 
-Each row is now a weighted sum of that node's features and its
-neighbours' features, with positive weights that sum to about $1$
-(here $\frac12 + \frac{1}{\sqrt 3} \approx 1.08$ for nodes $0$ and $2$,
-$\frac13 + \frac{1}{\sqrt 3} \approx 0.91$ for nodes $1$ and $3$; they sum
-to exactly $1$ at every node only if, in each connected component, all nodes
-have the same degree). Applying ReLU (all
-values positive, so unchanged):
+All the values are positive, so ReLU leaves them unchanged:
 \[
 H^{(1)} = \begin{bmatrix}
 0.50 & 0.54 \\
@@ -1722,28 +2123,60 @@ H^{(1)} = \begin{bmatrix}
 \end{bmatrix}
 \]
 
-(Row $i$ of the propagation matrix uses the entries of row $i$ only: for node $2$ these are $\frac14, \frac1{2\sqrt3}, \frac14, \frac1{2\sqrt3}$, the same as for node $0$.) Nodes $0$ and $2$ end up with identical features although their inputs $(1,0)$ and $(1,1)$ differ: each is adjacent to all other nodes, so their neighbourhoods with self-loops coincide ($\{0,1,2,3\}$), and so do their rows of $\hat D^{-1/2}\hat A\hat D^{-1/2}$. A GCN layer cannot separate nodes with the same closed neighbourhood. The eigenvalues of this propagation matrix are $1, \frac13, 0, -\frac16$: when it is applied again and again, all components but the first tend to $0$, and the rows of all nodes become multiples of a common one. This is \emph{over-smoothing} (\cref{ch:semi-supervised-graphs}).
+\medskip
+\emph{What the layer computes.} Each row is now a weighted sum of the features of that node and of its
+neighbours, with positive weights. The weights sum to about $1$:
+$\frac14 + \frac14 + 2\cdot\frac1{2\sqrt3} = \frac12 + \frac{1}{\sqrt 3} \approx 1.08$ for the nodes $0$ and $2$, and
+$\frac13 + \frac{1}{\sqrt 3} \approx 0.91$ for the nodes $1$ and $3$. \Cref{dft-to-gnn:lem:gcn-weights} says when they sum to exactly $1$.
+
+\medskip
+\emph{What it cannot see.} The nodes $0$ and $2$ end up with identical features although their inputs $(1,0)$ and $(1,1)$ differ. Each is adjacent to all other nodes, so their neighbourhoods with self-loops coincide ($\{0,1,2,3\}$), and so do their rows of $\hat P$, both $[\,\frac14\ \ \frac1{2\sqrt3}\ \ \frac14\ \ \frac1{2\sqrt3}\,]$. A GCN layer cannot separate nodes with the same closed neighbourhood.
+
+\medskip
+\emph{Many layers.} The eigenvalues of $\hat P$ are $1, \frac13, 0, -\frac16$. When $\hat P$ is applied $m$ times, without weights and nonlinearities, the components are multiplied by $1$, $(\frac13)^m$, $0$ and $(-\frac16)^m$: all but the first tend to $0$. The unit eigenvector for the eigenvalue $1$ is $\mathbf u = \frac1{\sqrt{14}}(2, \sqrt3, 2, \sqrt3)$, with the square roots of the degrees $4, 3, 4, 3$, so
+\[
+\hat P^mH^{(0)} \longrightarrow \mathbf u\,\mathbf u^\top H^{(0)} \approx
+\begin{bmatrix} 0.57 & 0.53 \\ 0.49 & 0.46 \\ 0.57 & 0.53 \\ 0.49 & 0.46 \end{bmatrix}
+\qquad (m\to\infty).
+\]
+The rows of all nodes become multiples of the single row $\mathbf u^\top H^{(0)}$: the features of the nodes are no longer distinguished. This is \emph{over-smoothing} (\cref{ch:semi-supervised-graphs}).
 \end{example}
+
+\begin{lemma}[When the weights of GCN sum to $1$]\label{dft-to-gnn:lem:gcn-weights}
+Let the graph be unweighted. The weights $1/\sqrt{\hat d_i\hat d_j}$, $j\in\{i\}\cup\{\text{neighbours of } i\}$, where $\hat d_i = d_i + 1$, sum to $1$ at every node $i$ if and only if, in each connected component, all nodes have the same degree.
+\end{lemma}
+
+\begin{proof}
+There are $\hat d_i$ weights at the node $i$. If all the degrees in the component of $i$ are equal, each weight is $1/\hat d_i$, and the sum is $1$.
+
+\medskip
+Conversely, let the sum be $1$ at every node, and let $i$ be a node of largest degree in its component. Then $\hat d_j\le\hat d_i$ for every neighbour $j$, so each of the $\hat d_i$ weights is at least $1/\hat d_i$. Their sum is $1$; therefore each weight is equal to $1/\hat d_i$, that is $\hat d_j = \hat d_i$ for every neighbour $j$ of $i$.
+
+\medskip
+So the neighbours of $i$ also have the largest degree, and the same argument applies to them, then to their neighbours, and so on. Since the component is connected, all its nodes are reached; hence they have the same degree.
+\end{proof}
 
 \subsubsection{Interpretation of GCN}
 
 The GCN layer can be interpreted as:
 \begin{enumerate}
-\item \textbf{Feature transformation}: Multiply by $W$ to learn
-      new feature representations.
-\item \textbf{Neighbourhood aggregation}: Multiply by
+\item \textbf{Feature transformation}: multiply by $W$ to compute
+      new features.
+\item \textbf{Neighbourhood aggregation}: multiply by
       $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ to combine each node's
       features with its neighbours' features.
-\item \textbf{Nonlinearity}: Apply $\sigma$ (e.g.\ ReLU) to enable
-      nonlinear decision boundaries.
+\item \textbf{Nonlinearity}: apply $\sigma$ (e.g.\ ReLU), so that several layers are not equivalent to one linear map.
 \end{enumerate}
 
 With two such layers Kipf and Welling report test accuracies of $70.3\,\%$,
-$81.5\,\%$ and $79.0\,\%$ on the citation networks Citeseer, Cora and Pubmed.
+$81.5\,\%$ and $79.0\,\%$ on the citation networks Citeseer, Cora and Pubmed, where each node is a paper and its class is a topic.
 
 \subsection{Summary: the spectral foundation of GNNs}
 
-\begin{center}
+\Cref{dft-to-gnn:fig:steps} shows the way from the DFT to GCN.
+
+\begin{figure}[H]
+\centering
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[node distance=2.3cm, auto,
     block/.style={rectangle, draw, fill=blue!10, align=center,
@@ -1776,20 +2209,25 @@ $81.5\,\%$ and $79.0\,\%$ on the citation networks Citeseer, Cora and Pubmed.
 
 \end{tikzpicture}%
 }
-\end{center}
+\caption{From the DFT to GCN. Under each step: the basis or the operator that it uses, and its cost.}
+\label{dft-to-gnn:fig:steps}
+\end{figure}
 
-\paragraph{Key insight.} The steps from the DFT to GCN trade the choice of the
-filter against the cost:
+\paragraph{Key insight.} Each step from the spectral convolution to GCN gives up some freedom in the choice of the
+filter, and gains speed:
 \begin{itemize}
-\item \textbf{Full spectral convolution}: any filter $g$, but the eigenvectors are
-      needed. The cycle is an exception, thanks to the FFT; the FFT uses the
-      structure of the exponentials, which a general graph does not have.
-\item \textbf{ChebNet}: any polynomial filter of degree at most $K-1$, with $K-1$
+\item \textbf{Full spectral convolution}: any filter $g$. The eigenvectors are
+      needed, and each application costs $O(N^2)$ after an eigendecomposition in $O(N^3)$.
+\item \textbf{ChebNet}: any polynomial filter of degree at most $K-1$. No eigenvector is needed, and each application costs $K-1$
       sparse products.
-\item \textbf{GCN}: one fixed filter of degree one, with one sparse product; what is
-      learned is the matrix $W$ that mixes the features.
+\item \textbf{GCN}: one fixed filter, of degree one, and one sparse product. What is
+      learned is no longer the filter, but the matrix $W$ that mixes the features.
 \end{itemize}
 
+The cycle is an exception to the first line: the FFT applies its eigenvectors in $O(N\log N)$. But the FFT uses the
+structure of the exponentials, which the eigenvectors of a general graph do not have.
+
+\medskip
 CNNs make the same choice on a grid: among all convolutions they use
 those with a small kernel, computed directly from the neighbouring samples.
 
@@ -1797,9 +2235,7 @@ those with a small kernel, computed directly from the neighbouring samples.
 \section{Limitations of the spectral approach}
 %==========================================================================
 
-The spectral approach to graph analysis is mathematically elegant, but
-it has important limitations that we must understand. Recognizing these
-limitations motivates the more general framework of message passing.
+We have a definition of convolution on graphs, and fast filters. Before going further, we look at what this construction leaves out. Three limitations follow: the analogy with the cycle is only an analogy; the construction needs a symmetric matrix, that is an undirected graph; and the eigenvectors are expensive. They motivate the more general framework of message passing.
 
 \subsection{The circular graph is special}
 
@@ -1808,17 +2244,17 @@ eigenvectors of the Laplacian because of \emph{translational
 symmetry}: every node ``looks the same'' as every other node. This is
 a very special property.
 
+\medskip
 \begin{remark}[Spectral convolution is a definition, not a theorem]
 For the circular graph, we \emph{proved} that convolution equals
-multiplication in the Fourier domain (the convolution theorem). For
+multiplication in the Fourier domain. For
 general graphs, we \emph{defined} convolution as multiplication in
 the spectral domain.
-
 This is an important distinction:
 \begin{itemize}
-    \item \textbf{Circle}: Convolution theorem is a \emph{theorem}
-          (forced by shift-invariance).
-    \item \textbf{General graph}: Spectral convolution is a
+    \item \textbf{Circle}: the convolution theorem is a \emph{theorem}
+          (forced by shift invariance).
+    \item \textbf{General graph}: the spectral convolution is a
           \emph{definition} (motivated by analogy).
 \end{itemize}
 
@@ -1845,7 +2281,7 @@ Consider the path graph $P_4$: four nodes in a line with no wrap-around.
         \node[below] at (\i, -0.1) {\footnotesize $\i$};
     }
     \draw[thick] (0,0) -- (1,0) -- (2,0) -- (3,0);
-    \node[below] at (1.5, -1) {No wrap-around};
+    \node[below] at (1.5, -1.25) {No wrap-around};
 
     % Circular graph
     \node[above] at (7, 1.1) {\textbf{Circular graph} $C_4$};
@@ -1858,7 +2294,7 @@ Consider the path graph $P_4$: four nodes in a line with no wrap-around.
                  ({7 + 0.7*cos(0)}, {0.7*sin(0)}) --
                  ({7 + 0.7*cos(-90)}, {0.7*sin(-90)}) --
                  ({7 + 0.7*cos(180)}, {0.7*sin(180)}) -- cycle;
-    \node[below] at (7, -1) {Wraps around};
+    \node[below] at (7, -1.25) {Wraps around};
 \end{tikzpicture}
 \end{center}
 
@@ -1879,21 +2315,17 @@ L_{\text{circle}} = \begin{bmatrix}
 \end{bmatrix}
 \]
 
-Key differences:
-\begin{itemize}
-    \item Path: endpoints have degree 1, interior nodes have degree 2.
-    \item Circle: all nodes have degree 2 (perfect symmetry).
-\end{itemize}
+The endpoints of the path have degree 1 and its interior nodes degree 2, while all the nodes of the circle have degree 2.
 
-\emph{Consequence}: The eigenvectors of the path graph are
-\emph{not} complex exponentials. They are related to the
-\emph{Discrete Cosine Transform (DCT)}, not the DFT:
+\medskip
+\emph{Consequence}: the eigenvectors of the path graph are
+\emph{not} complex exponentials. They are cosines, those of the
+\emph{Discrete Cosine Transform (DCT)}:
 \[
-u_k[n] \propto \cos\left(\frac{\pi k (n + \frac{1}{2})}{N}\right)
+u_k[n] \propto \cos\left(\frac{\pi k (n + \frac{1}{2})}{N}\right) .
 \]
-
-The boundary conditions fundamentally change the eigenvectors. See
-\cref{dft-to-gnn:app:dct-path} for a detailed derivation.
+The eigenvalues differ too: $0,\ 0.586,\ 2,\ 3.414$ on the path $P_4$ and $0, 2, 2, 4$ on the circle $C_4$. Removing one edge has changed the whole transform.
+\Cref{dft-to-gnn:app:dct-path} derives the eigenvectors of the path.
 \end{example}
 
 \subsection{Directed graphs: symmetry breaks down}
@@ -1901,10 +2333,9 @@ The boundary conditions fundamentally change the eigenvectors. See
 A more serious limitation arises with directed graphs.
 
 \begin{definition}[Directed graph]
-In a \emph{directed graph}, edges have direction: an edge from $i$
-to $j$ does not imply an edge from $j$ to $i$. The adjacency matrix
-satisfies $A_{ij} \neq A_{ji}$ in general. We take $A_{ij} > 0$ when there is an
-edge from $i$ to $j$; the row sum $d_i = \sum_j A_{ij}$ is then the
+In a \emph{directed graph}, edges have a direction: an edge from $i$
+to $j$ does not imply an edge from $j$ to $i$. We take $A_{ij} > 0$ when there is an
+edge from $i$ to $j$, and $A_{ij} = 0$ otherwise, so in general $A_{ij} \neq A_{ji}$. The row sum $d_i = \sum_j A_{ij}$ is then the
 \emph{out-degree} of $i$.
 \end{definition}
 
@@ -1923,7 +2354,7 @@ edge from $i$ to $j$; the row sum $d_i = \sum_j A_{ij}$ is then the
 
     \node[align=center] at (1.5, -1.3) {$A = A^\top$ (symmetric)\\
           $L$ has real eigenvalues\\
-          Eigenvectors orthogonal};
+          Orthonormal eigenbasis};
 
     % Directed graph
     \node[above] at (7.5, 2) {\textbf{Directed}};
@@ -1939,10 +2370,11 @@ edge from $i$ to $j$; the row sum $d_i = \sum_j A_{ij}$ is then the
           Eigenvectors need not be orthogonal};
 \end{tikzpicture}
 \caption{Directed graphs break the symmetry that spectral methods
-         rely on.}
+         rely on. Left: an undirected triangle; right: a directed one. Below each: what holds for all graphs of this kind.}
+\label{dft-to-gnn:fig:directed}
 \end{figure}
 
-For directed graphs:
+Without the symmetry of $A$ (\cref{dft-to-gnn:fig:directed}):
 \begin{enumerate}
     \item The Laplacian $L = D - A$ is \emph{not symmetric}.
     \item Eigenvalues can be \emph{non-real complex numbers}.
@@ -1951,17 +2383,17 @@ For directed graphs:
     \item The matrix may not even be \emph{diagonalizable}.
 \end{enumerate}
 
-This breaks the entire spectral framework:
+Every ingredient of the spectral framework is affected:
 \begin{itemize}
-    \item In general no real ``frequencies'' to interpret.
-    \item In general no orthonormal basis for a ``Fourier transform''.
+    \item In general there are no real ``frequencies'' to interpret.
+    \item In general there is no orthonormal basis for a ``Fourier transform''.
     \item The quadratic form $\mathbf{x}^\top L \mathbf{x}$ loses its
-          meaning as ``smoothness'': it can be negative, as the example below shows.
+          meaning as ``smoothness'': it can be negative.
 \end{itemize}
+The next two examples show each of these failures.
 
-\begin{example}[A simple directed graph]
-Consider a directed 3-cycle: $0 \to 1 \to 2 \to 0$.
-
+\begin{example}[The directed 3-cycle]
+Consider the directed cycle $0 \to 1 \to 2 \to 0$.
 \begin{center}
 \begin{tikzpicture}[scale=0.9,
     node/.style={circle, draw, fill=blue!20, minimum size=20pt},
@@ -1993,52 +2425,60 @@ L = D - A = \begin{bmatrix}
 \end{bmatrix}
 \]
 
-The eigenvalues of $L$ are:
+The matrix $A$ maps $(x_0, x_1, x_2)$ to $(x_1, x_2, x_0)$, so $A\mathbf v_k = e^{2\pi ik/3}\mathbf v_k$ for the DFT vectors $\mathbf v_k$, and the eigenvalues of $L = I - A$ are $1 - e^{2\pi ik/3}$ for $k = 0, 1, 2$:
 \[
-\lambda = 0, \quad \frac{3}{2} + \frac{\sqrt{3}}{2}i, \quad
-\frac{3}{2} - \frac{\sqrt{3}}{2}i
+0, \quad \frac{3}{2} - \frac{\sqrt{3}}{2}i, \quad
+\frac{3}{2} + \frac{\sqrt{3}}{2}i .
 \]
 
-Two of them are complex, so they cannot be ordered as ``frequencies''. This $L = I - A$ is still a circulant matrix, hence normal, and the complex DFT vectors are an orthonormal basis of eigenvectors; the directed cycle keeps its translation symmetry. Without that symmetry things are worse. For the directed path $0\to1\to2$, with out-degrees $D = \diag(1,1,0)$,
+Two of them are not real, so they cannot be ordered as ``frequencies''. But this $L$ is still a circulant matrix, and the $\mathbf v_k$ are an orthonormal basis of eigenvectors: the directed cycle keeps its translation symmetry.
+\end{example}
+
+\begin{example}[The directed path]
+Without the symmetry of the cycle, things are worse. For $0\to1\to2$, the out-degrees are $1, 1, 0$, and
 \[
-L = \begin{bmatrix} 1 & -1 & 0 \\ 0 & 1 & -1 \\ 0 & 0 & 0 \end{bmatrix}
+A = \begin{bmatrix} 0 & 1 & 0 \\ 0 & 0 & 1 \\ 0 & 0 & 0 \end{bmatrix}, \qquad
+L = \diag(1,1,0) - A = \begin{bmatrix} 1 & -1 & 0 \\ 0 & 1 & -1 \\ 0 & 0 & 0 \end{bmatrix} .
 \]
-has eigenvalues $1, 1, 0$, but $L - I$ has rank $2$, so the eigenvalue $1$ has a one-dimensional eigenspace: $L$ is not diagonalizable, and there is no eigenbasis at all in which to define a Fourier transform. The quadratic form of this $L$ is not a measure of smoothness either: for $\mathbf x = (0, 1, 2)$, $L\mathbf x = (-1, -1, 0)$ and $\mathbf x^\top L\mathbf x = -1 < 0$.
+
+\medskip
+\emph{No eigenbasis.} $L$ is triangular, so its eigenvalues are its diagonal entries $1, 1, 0$. An eigenvector for the eigenvalue $1$ satisfies $(L - I)\mathbf x = (-x_1, -x_2, -x_2) = \mathbf 0$, that is $x_1 = x_2 = 0$: the eigenspace has dimension one, although the eigenvalue is double. So $L$ is not diagonalizable, and there is no basis of eigenvectors at all in which to define a Fourier transform.
+
+\medskip
+\emph{No smoothness.} For $\mathbf x = (0, 1, 2)$, $L\mathbf x = (0 - 1,\ 1 - 2,\ 0) = (-1, -1, 0)$ and $\mathbf x^\top L\mathbf x = 0 - 1 + 0 = -1 < 0$: the quadratic form does not measure a variation.
 \end{example}
 
 \subsection{Approaches for directed graphs}
 
-Several approaches exist, but none are as clean as the undirected case:
+Several approaches exist, but none is as clean as the undirected case:
 
 \begin{enumerate}
-    \item \textbf{Symmetrization}: Replace $A$ with
-          $\frac{1}{2}(A + A^\top)$
+    \item \textbf{Symmetrization}: replace $A$ with
+          $\frac{1}{2}(A + A^\top)$.
 
-          \emph{Problem}: Loses the direction of the edges.
+          \emph{Problem}: this loses the direction of the edges.
 
-    \item \textbf{Magnetic Laplacian}: Encode direction as complex
-          phases $e^{i\theta_{ij}}$ on edges, with $\theta_{ji} = -\theta_{ij}$,
-          keeping the matrix Hermitian
+    \item \textbf{Magnetic Laplacian}: encode the direction in complex
+          phases $e^{i\theta_{ij}}$ on the edges, with $\theta_{ji} = -\theta_{ij}$. The entries $(i, j)$ and $(j, i)$ are then conjugate, and the matrix is Hermitian.
 
-          \emph{Advantage}: Eigenvalues stay real
+          \emph{Advantage}: the eigenvalues stay real and the eigenvectors orthogonal.
 
-          \emph{Problem}: How to choose the phases $\theta_{ij}$?
+          \emph{Problem}: how to choose the phases $\theta_{ij}$?
 
-    \item \textbf{Random walk Laplacian}: Use $L_{\text{rw}} = I - D^{-1}A$
+    \item \textbf{Random walk Laplacian}: use $L_{\text{rw}} = I - D^{-1}A$.
 
-          \emph{Problem}: On a directed graph it is still not symmetric,
+          \emph{Problem}: on a directed graph it is still not symmetric,
           and in general not similar to a symmetric matrix (on an undirected
           graph it is similar to $L_{\text{sym}}$); $D^{-1}$ exists only if
           every node has an outgoing edge.
 
-    \item \textbf{Abandon spectral methods}: Use spatial/message-passing
-          approaches instead (see next section).
+    \item \textbf{Abandon spectral methods}: use spatial (message-passing)
+          approaches instead (see the next section).
 \end{enumerate}
 
 \subsection{Computational cost}
 
-Even for undirected graphs, spectral methods have a practical problem:
-
+Even for undirected graphs, spectral methods have a practical problem. Compare them with a \emph{spatial} method, in which each node uses the values of its neighbours only:
 \begin{center}
 \begin{tabular}{lcc}
 \toprule
@@ -2051,26 +2491,16 @@ One convolution layer & $O(N^2)$ & $O(|E|)$ \\
 \end{tabular}
 \end{center}
 
-For large graphs (social networks with millions of nodes), $O(N^3)$
-eigendecomposition is completely infeasible. This motivated polynomial
-approximations (ChebNet, GCN), but these are really \emph{spatial}
-methods in disguise --- they aggregate information from neighbours without
+For large graphs (social networks with millions of nodes), the eigendecomposition is out of reach. This motivated ChebNet and GCN. They were derived from the spectrum, but they are really \emph{spatial}
+methods in disguise: they aggregate information from neighbours without
 ever computing eigenvectors.
 
 %==========================================================================
 \section{Message passing: the general framework}
 %==========================================================================
 
-Given the limitations of spectral methods, we now introduce
-\emph{message passing} (Gilmer et al., \emph{Neural Message Passing for Quantum Chemistry}, 2017), a more general framework
-that works on any graph, including directed and heterogeneous graphs.
-
-\subsection{The key insight}
-
-The polynomial approximations (ChebNet, GCN) suggest a pattern: instead
-of working in the spectral domain, we can directly aggregate information
-from neighbours. This is the essence of \emph{spatial} or
-\emph{message passing} methods.
+If the layers that we use in the end are spatial, we can start from there: say directly what a node does with the information of its neighbours, without a Laplacian. This is \emph{message passing} (Gilmer et al., \emph{Neural Message Passing for Quantum Chemistry}, 2017), a more general framework
+that works on any graph, including directed graphs and heterogeneous graphs (whose nodes or edges are of several types).
 
 \begin{keyidea}
 Instead of transforming to a global
@@ -2081,8 +2511,8 @@ neighbourhood and updates its representation accordingly.
 \subsection{The message passing paradigm}
 
 \begin{definition}[Message passing neural network]
-A \emph{Message Passing Neural Network (MPNN)} updates node
-representations through three steps:
+A \emph{message passing neural network (MPNN)} updates the
+representations of the nodes through three steps:
 
 \begin{enumerate}
     \item \textbf{Message}: Each neighbour $j$ creates a message to send
@@ -2097,14 +2527,14 @@ Formally, for node $i$ at layer $l$:
 \boxed{
 h_i^{(l+1)} = \phi\left( h_i^{(l)},
     \bigoplus_{j \in \mathcal{N}(i)} \psi(h_i^{(l)}, h_j^{(l)}, e_{ji})
-    \right)
+    \right) ,
 }
 \end{equation}
 where:
 \begin{itemize}
     \item $h_i^{(l)}$ = representation of node $i$ at layer $l$.
-    \item $\mathcal{N}(i)$ = neighbours of node $i$ (can be in-neighbours
-          for directed graphs).
+    \item $\mathcal{N}(i)$ = neighbours of node $i$ (on a directed graph, the
+          in-neighbours: the nodes $j$ with an edge from $j$ to $i$).
     \item $\psi$ = \emph{message function} (creates messages).
     \item $\bigoplus$ = \emph{aggregation function} (sum, mean, max,
           \ldots): its value must not depend on the order in which the
@@ -2116,14 +2546,25 @@ where:
 \end{itemize}
 \end{definition}
 
-Because the aggregation ignores the order of the neighbours and $\phi$, $\psi$ are
-the same functions at every node, renumbering the nodes only renumbers the
+\begin{example}[One round with numbers]
+Take the path $0 - 1 - 2$ with the numbers $h = (1, 2, 4)$ at the nodes. Let the message be the value of the sender, $\psi = h_j$, let the aggregation be the sum, and let the update be $\phi(h, m) = h + m$. Then
+\[
+h_0' = 1 + 2 = 3, \qquad h_1' = 2 + (1 + 4) = 7, \qquad h_2' = 4 + 2 = 6 .
+\]
+With the mean instead of the sum, node $1$ would receive $\frac{1 + 4}2 = 2.5$, and with the maximum $4$. All nodes compute at the same time, from the old values. After this round node $0$ knows nothing of node $2$; after a second one it does, because node $1$ passes the information on.
+\end{example}
+
+The aggregation ignores the order of the neighbours, and $\phi$, $\psi$ are
+the same functions at every node. So renumbering the nodes only renumbers the
 output: every such layer is permutation equivariant, like the spectral filters
 (\cref{dft-to-gnn:prop:filter}) and the GCN layer (\cref{dft-to-gnn:exr:5}).
 
+\medskip
+\Cref{dft-to-gnn:fig:three-steps} draws the three steps for a node $i$ with three neighbours.
+
 \begin{figure}[H]
 \centering
-\begin{tikzpicture}[scale=0.85,
+\begin{tikzpicture}[scale=0.72,
     node/.style={circle, draw, minimum size=22pt, font=\small},
     msg/.style={->, >=stealth, thick, blue!60},
     agg/.style={->, >=stealth, thick, red!60}]
@@ -2185,15 +2626,17 @@ output: every such layer is permutation equivariant, like the spectral filters
         {Combine old state\\with new info};
 
 \end{tikzpicture}
-\caption{The three steps of message passing: (1) neighbours create
-         messages, (2) messages are aggregated, (3) node updates
-         its representation.}
+\caption{The three steps of message passing for the node $i$ (yellow) and its neighbours
+         $j_1, j_2, j_3$: (1) each neighbour creates a
+         message $m_{j\to i}$ (blue arrows), (2) the messages are aggregated (red arrows), (3) the node updates
+         its representation from $h_i^{(l)}$ to $h_i^{(l+1)}$ (orange).}
+\label{dft-to-gnn:fig:three-steps}
 \end{figure}
 
 \subsection{Why message passing is more general}
 
-Message passing has several advantages over full spectral methods, that is
-methods that use the eigenvectors $U$:
+Message passing has several advantages over the \emph{full} spectral methods, that is
+the methods that use the eigenvectors $U$:
 
 \begin{center}
 \begin{tabular}{lcc}
@@ -2213,35 +2656,41 @@ Inductive learning & \color{red}\ding{55} &
 \end{tabular}
 \end{center}
 
-\emph{Inductive learning} deserves special mention: spectral methods
+\emph{Inductive learning} deserves special mention. It means that what was learned on one graph is applied to another one. Spectral methods
 that use the eigenvectors $U$ are tied to a particular graph:
-if the graph changes (new nodes added), $U$ must be recomputed, and coefficients
-learned for the old eigenvectors have no meaning for the new ones. Message
-passing methods learn a local rule that can be applied to a new, unseen graph; so do
+if new nodes are added, $U$ must be recomputed, and the coefficients
+learned for the old eigenvectors have no meaning for the new ones.
+
+\medskip
+Message
+passing methods learn a local rule that can be applied to a new, unseen graph. So do
 polynomial filters, whose coefficients $\theta_k$ do not refer to $U$. How well the
 rule works there depends on how much the new graph resembles the old one.
 
 \subsection{Three flavours of GNN layers}
 
 Bronstein et al.\ (\emph{Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges}, 2021) sort GNN layers into three
-``flavours'', by how they compute messages from neighbours (here $\mathcal N(u)$ may contain $u$ itself):
+``flavours'', by how the messages from the neighbours are computed.
+
+\medskip
+We use their notation here: $x_u$ is the representation of the receiver $u$ before the layer, $h_u$ the one after it, $v$ runs over the senders, and $\mathcal N(u)$ may contain $u$ itself.
 
 \begin{enumerate}
-    \item \textbf{Convolutional} (e.g.\ GCN): Messages are scaled by
-          fixed coefficients $c_{uv}$ that depend only on graph structure:
+    \item \textbf{Convolutional} (e.g.\ GCN): the messages are scaled by
+          fixed coefficients $c_{uv}$ that depend only on the structure of the graph:
           \[
           h_u = \phi\left(x_u, \bigoplus_{v \in \mathcal{N}(u)} c_{uv} \, \psi(x_v)\right)
           \]
 
-    \item \textbf{Attentional} (e.g.\ GAT): Coefficients are computed
-          dynamically via an attention mechanism:
+    \item \textbf{Attentional} (e.g.\ GAT): the coefficients are numbers computed
+          from the features by a function $a$, the \emph{attention mechanism}:
           \[
           h_u = \phi\left(x_u, \bigoplus_{v \in \mathcal{N}(u)}
               a(x_u, x_v) \, \psi(x_v)\right)
           \]
 
-    \item \textbf{Message-passing} (general): Full vector messages are
-          computed based on both sender and receiver:
+    \item \textbf{Message-passing} (general): the message is a full vector
+          computed from both the sender and the receiver:
           \[
           h_u = \phi\left(x_u, \bigoplus_{v \in \mathcal{N}(u)}
               \psi(x_u, x_v)\right)
@@ -2335,28 +2784,33 @@ update of one node $b$.
 }
 \caption{Three flavours of GNN layers (adapted from Bronstein et al., 2021),
          showing the dataflow for updating node $b$ from its neighbourhood.
-         Left: Convolutional --- sender node features are multiplied
+         Left: convolutional, the features of the senders are multiplied
          by constant weights $c_{uv}$ from the graph structure.
-         Middle: Attentional --- weights $\alpha_{uv} = a(\mathbf{x}_u, \mathbf{x}_v)$
-         are implicitly computed via attention (dotted arrows show the
-         receiver attending to senders).
-         Right: Message-passing --- vector messages
+         Middle: attentional, the weights $\alpha_{uv} = a(\mathbf{x}_u, \mathbf{x}_v)$
+         are computed from the features of the receiver and of the sender (dotted arrows).
+         Right: message-passing, the vector messages
          $\mathbf{m}_{uv} = \psi(\mathbf{x}_u, \mathbf{x}_v)$ are computed
-         based on both sender and receiver (dotted arrows), then aggregated
+         from both the sender and the receiver (dotted arrows), then aggregated
          (solid arrows).}
 \label{dft-to-gnn:fig:three-flavours}
 \end{figure}
 
-These form a hierarchy of expressiveness:
-\emph{convolutional $\subset$ attentional $\subset$ message-passing}.
-Attentional GNNs can represent convolutional GNNs by setting
-$a(x_u, x_v) = c_{uv}$, provided that the features determine the coefficient
-(for GCN they must contain the degrees of $u$ and $v$) and that $a$ is not
-restricted: the attention weights of GAT below are a softmax, with sum $1$ at
+The three flavours form a hierarchy:
+\emph{convolutional $\subset$ attentional $\subset$ message-passing}. Let us see in which sense.
+
+\medskip
+\emph{Convolutional layers are attentional}, with
+$a(x_u, x_v) = c_{uv}$, under two conditions. First, the features must determine the coefficient; for GCN they must contain the degrees of $u$ and $v$. Second, the function $a$ must not be
+restricted.
+
+\medskip
+The second condition fails for GAT, defined below. Its attention weights sum to $1$ at
 every node, so they cannot reproduce the weights of GCN when the sum of these is not
-$1$, which happens as soon as two nodes of one connected component have different
-degrees. Message-passing generalizes both by allowing
-vector-valued (rather than scalar) interactions between nodes.
+$1$; by \cref{dft-to-gnn:lem:gcn-weights}, this happens as soon as two nodes of one connected component have different
+degrees.
+
+\medskip
+\emph{Attentional layers are message-passing layers}, with the message $a(x_u, x_v)\,\psi(x_v)$. The general message is richer: it is a vector that can depend on the pair $(u, v)$ in any way, and not only the vector $\psi(x_v)$ multiplied by a number.
 
 \subsection{Example: GCN as message passing}
 
@@ -2368,9 +2822,10 @@ Recall from \cref{dft-to-gnn:sec:gcn} that the GCN layer in matrix form is:
 H^{(l+1)} = \sigma\left( \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}
              H^{(l)} W^{(l)} \right)
 \]
-where $\hat{A} = A + I$ (adjacency with self-loops), $\hat{D}$ is
-its degree matrix, and $H^{(l)} \in \mathbb{R}^{N \times d}$ has node
-features as rows.
+where $\hat{A} = A + I$, $\hat{D}$ is
+its degree matrix, and the $i$-th row of $H^{(l)} \in \mathbb{R}^{N \times d}$ contains the features of the node $i$.
+
+\medskip
 
 \emph{Deriving the per-node form.} The $(i,j)$ entry of
 $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ is:
@@ -2380,6 +2835,7 @@ $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ is:
 \]
 where $\hat{d}_i = d_i + 1$ is the degree including the self-loop.
 
+\medskip
 For an unweighted graph without self-loops, $\hat{A}_{ij} = 1$ if $j \in \mathcal{N}(i) \cup \{i\}$ and $0$
 otherwise, so the $i$-th row of $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2} H^{(l)}$ is:
 \[
@@ -2389,13 +2845,15 @@ otherwise, so the $i$-th row of $\hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2} H^{(l)}$ 
 where $h_j^{(l)}$ is the $j$-th row of $H^{(l)}$, a $1 \times d$ matrix that
 contains the coordinates of the feature vector of node $j$.
 
-Multiplying by $W^{(l)}$ on the right and applying $\sigma$, the
-updated feature vector for node $i$ is:
+\medskip
+Multiplying by $W^{(l)}$ on the right and applying $\sigma$, we get the
+$i$-th row of $H^{(l+1)}$, with the new features of the node $i$:
 \[
 h_i^{(l+1)} = \sigma\left( \sum_{j \in \mathcal{N}(i) \cup \{i\}}
     \frac{1}{\sqrt{d_i + 1}\sqrt{d_j + 1}} h_j^{(l)} W^{(l)} \right)
 \]
 
+\medskip
 \emph{In message passing terms:}
 \begin{itemize}
     \item \textbf{Message from $j$ to $i$}:
@@ -2419,9 +2877,10 @@ endpoints have high degrees.
 
 \subsection{Example: GraphSAGE}
 
-GraphSAGE (Hamilton, Ying and Leskovec, \emph{Inductive Representation Learning on Large Graphs}, 2017; ``sample and aggregate'') is a popular message passing variant:
+GraphSAGE (Hamilton, Ying and Leskovec, \emph{Inductive Representation Learning on Large Graphs}, 2017; ``sample and aggregate'') does not add the node's own features to those of its neighbours: it keeps them side by side.
 
 \begin{example}[GraphSAGE layer]
+With $\text{CONCAT}$ for the concatenation of two rows and $\text{AGG}$ for an aggregation function,
 \[
 h_i^{(l+1)} = \sigma\left(
     \text{CONCAT}\left(
@@ -2430,10 +2889,17 @@ h_i^{(l+1)} = \sigma\left(
 \]
 where the braces denote a list in which the same features can occur several
 times. (The size $2d$ is for an aggregate with $d$ entries, as many as
-$h_i^{(l)}$.) In the original algorithm the aggregate is taken over a random sample of
+$h_i^{(l)}$.)
+
+\medskip
+In the graph of \cref{dft-to-gnn:ex:gcn}, node $1$ has the features $(0, 1)$ and the neighbours $0$ and $2$, with the features $(1, 0)$ and $(1, 1)$. The mean of the neighbours is $(1, \frac12)$, and the row that is multiplied by $W^{(l)}$ is $[\,0\ \ 1\ \ 1\ \ \frac12\,]$: the first two entries are the node's own, the last two come from its neighbours.
+
+\medskip
+In the original algorithm the aggregate is taken over a random sample of
 the neighbours, of fixed size, and each new $h_i^{(l+1)}$ is divided by its
 Euclidean norm.
 
+\medskip
 Key features:
 \begin{itemize}
     \item \textbf{Message}: Identity (just use neighbour features); for
@@ -2446,21 +2912,22 @@ Key features:
           then linear transform by $W$.
 \end{itemize}
 
-The concatenation explicitly separates ``self'' information from
-``neighbour'' information.
+The concatenation separates the ``self'' information from the
+``neighbour'' information: $W$ can treat them differently, which GCN cannot do.
 \end{example}
 
 \subsection{Example: graph attention networks (GAT)}
 
-The graph attention network (GAT) of Veličković et al.\ (\emph{Graph Attention Networks}, 2018) introduces learnable attention weights:
+In GCN the weight of a neighbour comes from the degrees. The graph attention network (GAT) of Veličković et al.\ (\emph{Graph Attention Networks}, 2018) computes it from the features, with learnable parameters:
 
 \begin{example}[GAT layer]
+The new features of the node $i$ are
 \[
 h_i^{(l+1)} = \sigma\left( \sum_{j \in \mathcal{N}(i) \cup \{i\}}
     \alpha_{ij} \, h_j^{(l)} W \right)
 \]
 
-where the attention coefficients $\alpha_{ij}$ are computed as:
+where the attention coefficients $\alpha_{ij}$ are computed in two steps: a score for each pair, and a softmax over the senders $j\in\mathcal N(i)\cup\{i\}$, which makes them positive with the sum $1$:
 \[
 \alpha_{ij} = \frac{\exp\bigl(\text{LeakyReLU}(
     [h_i W \| h_j W] \, \mathbf{a})\bigr)}
@@ -2468,30 +2935,50 @@ where the attention coefficients $\alpha_{ij}$ are computed as:
     [h_i W \| h_k W] \, \mathbf{a})\bigr)}
 \]
 
-Here $[h_i W \| h_j W]$ denotes concatenation of the two transformed
+Here $[h_i W \| h_j W]$ denotes the concatenation of the two transformed
 rows (a $1 \times 2d'$ matrix), and
-$\mathbf{a} \in \mathbb{R}^{2d'}$ is a learnable attention vector. LeakyReLU is
-$t \mapsto \max(t, 0.2\,t)$. In the paper several such ``heads'', each with its own
+$\mathbf{a} \in \mathbb{R}^{2d'}$ is a learnable vector. LeakyReLU is
+$t \mapsto \max(t, 0.2\,t)$: $t$ for $t\ge0$ and $0.2\,t$ for $t < 0$.
+
+\medskip
+In the paper several such ``heads'', each with its own
 $W$ and $\mathbf a$, are computed in parallel, and their outputs are concatenated
 (averaged in the last layer).
-
-Key features:
-\begin{itemize}
-    \item \textbf{Message}: Weighted by learned attention $\alpha_{ij}$.
-    \item \textbf{Aggregation}: Weighted sum (attention-based).
-    \item The network \emph{learns} which neighbours are important, with a
-          limit: write $\mathbf a = (\mathbf a_1, \mathbf a_2)$ with
-          $\mathbf a_1, \mathbf a_2 \in \R^{d'}$. The score of the pair $(i, j)$ is
-          $\text{LeakyReLU}(h_iW\mathbf a_1 + h_jW\mathbf a_2)$, and LeakyReLU is
-          increasing, so every node $i$ ranks the senders $j$ in the
-          same order, that of $h_jW\mathbf a_2$ (Brody, Alon and Yahav,
-          \emph{How Attentive are Graph Attention Networks?}, 2022).
-\end{itemize}
 \end{example}
+
+\begin{example}[Attention weights on the graph with four nodes]\label{dft-to-gnn:ex:gat}
+Take the graph and the features $h_0, \ldots, h_3 = (1, 0), (0, 1), (1, 1), (0, 0)$ of \cref{dft-to-gnn:ex:gcn}, with $W = I$ and $\mathbf a = (1, 1, 1, 1)$. The product $[h_i\| h_j]\,\mathbf a$ is then the sum of the entries of $h_i$ plus the sum of the entries of $h_j$; these sums are $1, 1, 2, 0$ at the nodes $0, 1, 2, 3$. All the scores are $\ge0$, so LeakyReLU does not change them.
+\begin{itemize}
+\item \emph{Node $1$} receives from $0, 1, 2$, with the scores $1 + 1$, $1 + 1$, $1 + 2$. The common factor $e^2$ cancels in the softmax, and the weights are $\frac{1}{2 + e}, \frac1{2 + e}, \frac e{2 + e}\approx0.21, 0.21, 0.58$.
+\item \emph{Node $3$} receives from $0, 2, 3$, with the scores $0 + 1$, $0 + 2$, $0 + 0$. The weights are $\frac{e}{e + e^2 + 1}, \frac{e^2}{e + e^2 + 1}, \frac1{e + e^2 + 1}\approx0.24, 0.67, 0.09$.
+\end{itemize}
+Before the nonlinearity $\sigma$, node $1$ gets $0.21\,(1, 0) + 0.21\,(0, 1) + 0.58\,(1, 1) \approx (0.79, 0.79)$.
+\end{example}
+
+In both lists the sender $2$ has a larger weight than the sender $0$. This is not an accident of the numbers: the network learns which neighbours are important, but with a limit.
+
+\begin{proposition}[A GAT layer ranks the senders in one order]\label{dft-to-gnn:prop:gat-ranking}
+For given features, $W$ and $\mathbf a$, there are numbers $t_0, \ldots, t_{N-1}$, one for each node, such that for all nodes $i$ and all senders $j, k\in\mathcal N(i)\cup\{i\}$,
+\[
+\alpha_{ij} \ge \alpha_{ik} \iff t_j \ge t_k .
+\]
+\end{proposition}
+
+\begin{proof}
+Write $\mathbf a = (\mathbf a_1, \mathbf a_2)$ with
+$\mathbf a_1, \mathbf a_2 \in \R^{d'}$. Then $[h_iW\|h_jW]\,\mathbf a = h_iW\mathbf a_1 + h_jW\mathbf a_2$. Put $s_i = h_iW\mathbf a_1$ and $t_j = h_jW\mathbf a_2$; the score of the pair $(i, j)$ is
+$\text{LeakyReLU}(s_i + t_j)$.
+
+\medskip
+For a fixed $i$, the denominator of the softmax does not depend on the sender, and the functions $\exp$, LeakyReLU and $t\mapsto s_i + t$ are strictly increasing. Hence $\alpha_{ij}\ge\alpha_{ik}$ if and only if $t_j\ge t_k$. The numbers $t_j$ do not depend on $i$; therefore every node ranks its senders in the same order.
+\end{proof}
+
+The \emph{values} of the weights do depend on the receiver, as the example shows, but no receiver can prefer $0$ to $2$ while another prefers $2$ to $0$. The result is due to Brody, Alon and Yahav
+(\emph{How Attentive are Graph Attention Networks?}, 2022).
 
 \subsection{Spectral convolution as a special case of message passing}
 
-Here is the key insight that unifies everything:
+We can now close the circle: the polynomial filters, from which GCN came, are themselves message passing.
 
 \begin{theorem}[Spectral convolution is message passing]
 Any polynomial spectral filter
@@ -2500,34 +2987,59 @@ can be written as $K-1$ rounds of message passing.
 \end{theorem}
 
 \begin{proof}
-Give each node $i$ a state $(z_i, y_i)$, initialized to $z_i^{(0)} = x_i$ and
+The idea is to let the messages compute $L\mathbf x$, then $L^2\mathbf x$, and so on, while each node adds up the terms $\theta_kL^k\mathbf x$ as they come.
+
+\medskip
+Give each node $i$ a state with two numbers $(z_i, y_i)$, initialized to $z_i^{(0)} = x_i$ and
 $y_i^{(0)} = \theta_0 x_i$. In round $k = 1, \ldots, K-1$, node $j$ sends the
 message $\psi = A_{ij}\,(z_i^{(k-1)} - z_j^{(k-1)})$ to each neighbour $i$;
 node $i$ sums its messages and updates
 \[
 z_i^{(k)} = \sum_{j\sim i} A_{ij}\bigl(z_i^{(k-1)} - z_j^{(k-1)}\bigr), \qquad y_i^{(k)} = y_i^{(k-1)} + \theta_k z_i^{(k)} .
 \]
-By \eqref{dft-to-gnn:eq:local}, $\mathbf{z}^{(k)} = L\mathbf{z}^{(k-1)} =
-L^k\mathbf{x}$, so after $K-1$ rounds $\mathbf{y}^{(K-1)} =
-\sum_{k=0}^{K-1}\theta_kL^k\mathbf{x} = g(L)\mathbf{x}$. Each round uses only
-messages along edges, which is the form of the definition (with sum
-aggregation).
+
+\medskip
+By \eqref{dft-to-gnn:eq:local}, the first equation is $\mathbf{z}^{(k)} = L\mathbf{z}^{(k-1)}$; since $\mathbf z^{(0)} = \mathbf x$, it follows that $\mathbf z^{(k)} = L^k\mathbf{x}$. The second equation then gives, after $K-1$ rounds,
+\[
+\mathbf{y}^{(K-1)} = \theta_0\mathbf x + \sum_{k=1}^{K-1}\theta_kL^k\mathbf{x} = g(L)\mathbf{x} .
+\]
+Each round uses only
+messages along edges and a sum, which is the form of the definition.
 \end{proof}
 
-\begin{remark}
-Combined with the observation at the end of the ChebNet example
-(a filter is determined by its values at the $r$ distinct eigenvalues,
-so a polynomial of degree $r-1$ realizes it), the theorem says that
-\emph{every} spectral filter on a fixed graph is message passing, and that
-$r - 1$ rounds suffice; this is $N - 1$ rounds when all eigenvalues are distinct, as on
-a path. A polynomial of small degree $K-1$ is $(K-1)$-local
-(\cref{dft-to-gnn:lem:local}). The filter $e^{-tL}$, $t > 0$, is global: with
-$d_{\max}$ the largest degree, $M = d_{\max}I - L$ has non-negative
-entries, and
-$e^{-tL} = e^{-td_{\max}}\sum_{k\ge0}\frac{t^k}{k!}M^k$; if $\operatorname{dist}(i,j)
-= k$ is finite, then $(M^k)_{ij} > 0$, so on a connected graph every entry of
-$e^{-tL}$ is positive.
-\end{remark}
+How many rounds does a spectral filter need? On a fixed graph with $r$ distinct eigenvalues, every spectral filter is a polynomial in $L$ of degree at most $r - 1$ (\cref{dft-to-gnn:prop:interpolation}). So \emph{every} spectral filter is message passing with at most $r - 1$ rounds, which is $N - 1$ rounds when all eigenvalues are distinct, as on a path.
+
+\medskip
+A polynomial of small degree $K-1$ is local (\cref{dft-to-gnn:lem:local}). A filter that is not a polynomial of small degree can be global, and this is the case of the heat kernel, even for a very small $t$:
+
+\begin{proposition}[The heat kernel is global]\label{dft-to-gnn:prop:heat-global}
+On a connected graph, every entry of $e^{-tL}$ is positive, for every $t > 0$.
+\end{proposition}
+
+\begin{proof}
+The entries of $L$ have both signs. We first shift $L$ to a matrix with non-negative entries.
+
+\medskip
+\emph{Step 1: a non-negative matrix.} With $d_{\max}$ the largest degree, let $M = d_{\max}I - L = A + (d_{\max}I - D)$. Its entries are non-negative, and $M_{ij} = A_{ij} > 0$ when $i\sim j$.
+
+\medskip
+\emph{Step 2: the exponential of $M$.} We have $-tL = -td_{\max}I + tM$. The matrices $-td_{\max}I$ and $tM$ commute, so the exponential of their sum is the product of their exponentials:
+\[
+e^{-tL} = e^{-td_{\max}}\,e^{tM} = e^{-td_{\max}}\sum_{k=0}^\infty\frac{t^k}{k!}M^k .
+\]
+All the terms of this series are matrices with non-negative entries.
+
+\medskip
+\emph{Step 3: one positive term.} Let $i$ and $j$ be two nodes and $k = \operatorname{dist}(i, j)$, finite because the graph is connected. If $k = 0$, then $(M^0)_{ij} = 1$. If $k \ge 1$, let $i, m_1, \ldots, m_{k-1}, j$ be a shortest path. In the expansion of $(M^k)_{ij}$ as a sum of products, all the products are $\ge0$, and the one of this path is positive; so $(M^k)_{ij} > 0$. Therefore
+\[
+(e^{-tL})_{ij} \ge e^{-td_{\max}}\,\frac{t^k}{k!}\,(M^k)_{ij} > 0 . \qedhere
+\]
+\end{proof}
+
+We have seen it on the path $P_4$: the four entries of $e^{-L}\mathbf x\approx(0.524, 0.309, 0.124, 0.044)$ are positive, although the impulse was at one end. If the graph is not connected, the same proof gives a positive entry $(i, j)$ when $i$ and $j$ are in one component; the entry is $0$ when they are not, since no power of $L$ joins them.
+
+\medskip
+\Cref{dft-to-gnn:fig:hierarchy} collects these inclusions.
 
 \begin{figure}[H]
 \centering
@@ -2542,13 +3054,13 @@ $e^{-tL}$ is positive.
 \node[concept, fill=green!20, text width=12em] (mp) at (0, 3)
     {\textbf{Message passing}\\(most general)};
 
-\node[concept, fill=yellow!20, text width=10em] (spatial) at (0, 1.5)
+\node[concept, fill=yellow!20, text width=12em] (spatial) at (0, 1.5)
     {Spatial GNNs\\(GCN, GAT, GraphSAGE)};
 
-\node[concept, fill=orange!20, text width=10em] (poly) at (0, 0)
+\node[concept, fill=orange!20, text width=12em] (poly) at (0, 0)
     {Polynomial Spectral\\(ChebNet, GCN)};
 
-\node[concept, fill=red!20, text width=10em] (spectral) at (0, -1.5)
+\node[concept, fill=red!20, text width=12em] (spectral) at (0, -1.5)
     {Full Spectral\\(requires eigenvectors)};
 
 \node[concept, fill=purple!20, text width=12em] (classical) at (0, -3)
@@ -2581,27 +3093,24 @@ $e^{-tL}$ is positive.
     {Translation\\invariance};
 
 \end{tikzpicture}
-\caption{The hierarchy of graph neural network methods. Each level is
-         a special case of the one above: on a fixed graph every spectral filter is a polynomial in $L$ (of degree below the number of distinct eigenvalues), and classical circular convolution is a spectral filter when its kernel is symmetric. Message passing is the most
-         general of these frameworks.}
+\caption{The hierarchy of graph neural network methods: an arrow goes from a special case to a more general one. On a fixed graph every spectral filter is a polynomial in $L$ (of degree below the number of distinct eigenvalues), and circular convolution is a spectral filter when its kernel is symmetric.}
 \label{dft-to-gnn:fig:hierarchy}
 \end{figure}
 
 \subsection{When to use which approach}
 
 \begin{itemize}
-    \item \textbf{Full spectral methods}: Rarely used in practice due
-          to $O(N^3)$ cost. Useful for theoretical analysis and small
+    \item \textbf{Full spectral methods}: rarely used in practice, because of
+          the $O(N^3)$ cost. They are useful for theoretical analysis and for small
           graphs.
 
-    \item \textbf{Polynomial spectral (ChebNet, GCN)}: Good balance of
-          theory and practice. The spectral interpretation helps
-          understand what the network learns (low-pass vs.\ high-pass
-          filters). Like the next family, and unlike the previous one, it
-          can be applied to a new graph (inductive learning).
+    \item \textbf{Polynomial spectral (ChebNet, GCN)}: a good balance of
+          theory and practice. The spectral interpretation helps to
+          understand what the network learns (low-pass or high-pass
+          filters). These methods can be applied to a new graph (inductive learning).
 
-    \item \textbf{General message passing (GAT, GraphSAGE)}: Most
-          flexible. Use when you have directed graphs, edge features or
+    \item \textbf{General message passing (GAT, GraphSAGE)}: the most
+          flexible. Use it when you have directed graphs, edge features or
           heterogeneous node types.
 \end{itemize}
 
@@ -2611,17 +3120,16 @@ perspective remains valuable:
 
 \begin{enumerate}
     \item It describes the linear part of a GCN layer as a frequency filter.
-    \item It helps understand \emph{over-smoothing}: without weights and
+    \item It helps to understand \emph{over-smoothing}. Without weights and
           nonlinearities, $m$ GCN layers apply the filter
           $(1 - \hat\lambda)^m$, and $\abs{1 - \hat\lambda} < 1$ for every
           eigenvalue $\hat\lambda \ne 0$. On a connected graph only the
           component along $\hat D^{1/2}\mathbf 1$ survives as $m$ grows
           (\cref{ch:semi-supervised-graphs}).
     \item It provides design principles: if you want to preserve
-          high-frequency information, design filters accordingly.
-    \item It connects to classical signal processing intuition.
+          high-frequency information, choose a filter $g$ that is not small at the large eigenvalues.
+    \item It connects to classical signal processing.
 \end{enumerate}
-
 The spectral view serves mostly for \emph{understanding}, message passing for
 \emph{implementation}.
 \end{remark}
@@ -2658,7 +3166,6 @@ GCN layer & $H^{(l+1)} = \sigma(\hat{D}^{-1/2}\hat{A}
 \end{tabular}
 \end{center}
 
-
 \begin{chaptersummary}
 \begin{itemize}
 \item The Laplacian of the cycle $C_N$ is $L_N = 2I - A_N$; the DFT vectors $\mathbf{v}_k$ are an orthonormal basis of eigenvectors, with eigenvalues $4\sin^2(\pi k/N)$, so the DFT is, up to the factor $\sqrt N$, the expansion of a signal in an eigenbasis of $L_N$. Every matrix commuting with the cyclic shift has these eigenvectors.
@@ -2671,7 +3178,7 @@ the FFT then computes in
 $O(N_{\text{pad}}\log N_{\text{pad}})$, where $N_{\text{pad}}$ is the padded
 length.
 \item On a general undirected graph, $L = U\Lambda U^\top$ defines the graph Fourier transform $\hat{\mathbf{x}} = U^\top\mathbf{x}$ and spectral filters $g(L) = U g(\Lambda)U^\top$. The coefficients depend on the choice of $U$, the filters do not; they are permutation equivariant. This is a definition by analogy; on the cycle it recovers circular convolution with symmetric kernels.
-\item Polynomial filters $g(L) = \sum_k\theta_kL^k$ need no eigenvectors and
+\item On a fixed graph every spectral filter is a polynomial in $L$. Polynomial filters $g(L) = \sum_k\theta_kL^k$ need no eigenvectors and
 are local: a polynomial of degree $K-1$ only mixes nodes within distance
 $K-1$. ChebNet parametrizes them with Chebyshev polynomials of the rescaled
 Laplacian; GCN keeps degree one, sets $\lambda_{\max} = 2$, ties the two
@@ -2688,22 +3195,15 @@ polynomial spectral filter of degree $K-1$ is $K-1$ rounds of message passing.
 \label{dft-to-gnn:app:translation-invariance}
 %==========================================================================
 
-This appendix provides a detailed proof of why complex exponentials
-are eigenfunctions of the circular graph Laplacian. The key insight
-is that this is forced by \emph{translation invariance}.
-
-\subsection{The fundamental question}
-
-We showed in \cref{dft-to-gnn:thm:circular-eigenvectors} that the complex
-exponentials $e^{2\pi i kn/N}$ are a basis of eigenvectors of the circular graph Laplacian. But \emph{why}
-are complex exponentials special? Why not some other basis?
+\Cref{dft-to-gnn:thm:circular-eigenvectors} found that the complex
+exponentials $e^{2\pi i kn/N}$ give a basis of eigenvectors of the Laplacian of the cycle. The proof was a computation, and it does not say \emph{why}
+the exponentials are special. This appendix gives the reason: they are the eigenvectors of the shift, and every operator that commutes with the shift inherits them.
 
 \subsection{Translation invariance}
 
 A system is \emph{translation-invariant} (or shift-invariant) if
 shifting the input shifts the output by the same amount. For a discrete
-system on the circle, define the shift operator $S_a$ (we write $S$
-rather than $T$, which denotes the Chebyshev polynomials):
+system on the circle, define the shift operator $S_a$ (the letter $T$ is kept for the Chebyshev polynomials):
 \[
 (S_a \mathbf{x})_n = x_{(n-a) \bmod N}
 \]
@@ -2713,17 +3213,19 @@ invariant if it commutes with every shift:
 B S_a = S_a B \quad \text{for all } a .
 \]
 
-The circular graph Laplacian satisfies this property because every node
-``looks the same'' as every other node --- the graph has perfect rotational
-symmetry. Indeed, with indices modulo $N$,
-$(L_N\mathbf{x})_n = 2x_n - x_{n-1} - x_{n+1}$, so
+For example, with $N = 3$ and $a = 1$, $S_1(x_0, x_1, x_2) = (x_2, x_0, x_1)$. Since $S_a = S_1^a$ (shifting $a$ times by one), it is enough to check that $B$ commutes with $S_1$.
+
+\medskip
+The circular graph Laplacian has this property, because every node
+``looks the same'' as every other node. Let us verify it by a computation. With indices modulo $N$,
+$(L_N\mathbf{x})_n = 2x_n - x_{n-1} - x_{n+1}$. Replace $\mathbf x$ by $S_1\mathbf x$, whose entry $n$ is $x_{n-1}$:
 \[
 (L_N S_1\mathbf{x})_n
   = 2x_{n-1} - x_{n-2} - x_n
   = (L_N\mathbf{x})_{n-1}
-  = (S_1 L_N\mathbf{x})_n ,
+  = (S_1 L_N\mathbf{x})_n .
 \]
-that is $L_N S_1 = S_1 L_N$; and since $S_a = S_1^a$, $L_N$ commutes with
+Therefore $L_N S_1 = S_1 L_N$, and $L_N$ commutes with
 every $S_a$.
 
 \subsection{The main theorem}
@@ -2739,57 +3241,72 @@ eigenvectors are multiples of a single $\mathbf{v}_k$.
 \end{theorem}
 
 \begin{proof}
-\emph{Step 1: the eigenvectors of the shift.} Write $S = S_1$, so
-$(S\mathbf{x})_n = x_{(n-1)\bmod N}$ and $S_a = S^a$. Suppose
-$S\mathbf{v} = \mu\mathbf{v}$ with $\mathbf{v} \ne 0$. Going once around
+The proof first finds the eigenvectors of the shift itself, and then uses that commuting matrices preserve each other's eigenspaces. Write $S = S_1$, so
+$(S\mathbf{x})_n = x_{(n-1)\bmod N}$.
+
+\medskip
+\emph{Step 1: every eigenvector of $S$ is a multiple of some $\mathbf v_k$.} Suppose
+$S\mathbf{v} = \mu\mathbf{v}$ with $\mathbf{v} \ne \mathbf 0$. Going once around
 the circle, $S^N = I$, so $\mathbf{v} = S^N\mathbf{v} = \mu^N\mathbf{v}$
-and $\mu^N = 1$; in particular $\mu \ne 0$, and
-$\mu = e^{-2\pi i k/N}$ for some $k\in\{0, \ldots, N-1\}$. Componentwise,
-$v_{n-1} = \mu v_n$ (indices modulo $N$), so $v_n = \mu^{-n}v_0$ for
-$n = 0, \ldots, N-1$, that is $v_n = v_0\,e^{2\pi i kn/N}$, and
-$v_0 \ne 0$ because $\mathbf{v} \ne 0$: every eigenvector of $S$ is a
-multiple of some $\mathbf{v}_k$. Conversely, each $\mathbf{v}_k$ is an
-eigenvector: by the $N$-periodicity of $n \mapsto e^{2\pi i kn/N}$,
+and $\mu^N = 1$. So
+$\mu = e^{-2\pi i k/N}$ for some $k\in\{0, \ldots, N-1\}$; in particular $\mu\ne0$.
+
+\medskip
+Read entry by entry, $S\mathbf v = \mu\mathbf v$ is
+$v_{n-1} = \mu v_n$ (indices modulo $N$), that is $v_n = \mu^{-1}v_{n-1}$. So $v_n = \mu^{-n}v_0 = v_0\,e^{2\pi i kn/N}$ for
+$n = 0, \ldots, N-1$, and
+$v_0 \ne 0$ because $\mathbf{v} \ne \mathbf 0$. Hence $\mathbf v = \sqrt N\,v_0\,\mathbf{v}_k$.
+
+\medskip
+\emph{Step 2: each $\mathbf{v}_k$ is an eigenvector of $S$, and the eigenspaces of $S$ are lines.} By the $N$-periodicity of $n \mapsto e^{2\pi i kn/N}$,
 \[
 (S\mathbf{v}_k)_n = \mathbf{v}_k[(n-1)\bmod N]
   = e^{-2\pi i k/N}\,\mathbf{v}_k[n],
 \qquad\text{so}\qquad
 S\mathbf{v}_k = \mu_k\mathbf{v}_k, \quad \mu_k = e^{-2\pi i k/N} .
 \]
-So the eigenvectors of $S$ are exactly the non-zero multiples of the
-$\mathbf{v}_k$. The $N$ eigenvalues $\mu_k$ are distinct, so each
-eigenspace of $S$ is one-dimensional.
+The $N$ eigenvalues $\mu_0, \ldots, \mu_{N-1}$ are distinct, and $S$ is an $N\times N$ matrix; therefore each
+eigenspace has dimension one, and that of $\mu_k$ is spanned by $\mathbf v_k$.
 
-\emph{Step 2: commuting matrices preserve eigenspaces.} Since
-$S\mathbf{v}_k = \mu_k\mathbf{v}_k$, we have
-$S(B\mathbf{v}_k) = B(S\mathbf{v}_k) = \mu_k(B\mathbf{v}_k)$, so
+\medskip
+\emph{Step 3: $\mathbf v_k$ is an eigenvector of $B$.} Since $SB = BS$,
+\[
+S(B\mathbf{v}_k) = B(S\mathbf{v}_k) = \mu_k(B\mathbf{v}_k) ,
+\]
+so
 $B\mathbf{v}_k$ lies in the eigenspace of $S$ for $\mu_k$. That space is
-spanned by $\mathbf{v}_k$, hence $B\mathbf{v}_k = c_k\mathbf{v}_k$ for
-some scalar $c_k$.
+spanned by $\mathbf{v}_k$; hence $B\mathbf{v}_k = c_k\mathbf{v}_k$ for
+some number $c_k$.
 
-\emph{Step 3: conclusion.} The $\mathbf{v}_k$ are orthonormal
+\medskip
+\emph{Step 4: the last two claims.} The $\mathbf{v}_k$ are orthonormal
 (\cref{dft-to-gnn:thm:circular-eigenvectors}) and
 $B\mathbf{v}_k = c_k\mathbf{v}_k$, so
 \[
 B = Q\diag(c_0,\ldots,c_{N-1})Q^*
 \qquad\text{with}\qquad
-Q = [\mathbf{v}_0|\cdots|\mathbf{v}_{N-1}] = F^*/\sqrt N .
+Q = [\,\mathbf{v}_0\ \cdots\ \mathbf{v}_{N-1}\,] = F^*/\sqrt N .
 \]
 If an
-eigenvalue $c$ is simple, it equals $c_k$ for exactly one $k$, and its
+eigenvalue $c$ of $B$ is simple, it equals $c_k$ for exactly one $k$, and its
 eigenspace is spanned by $\mathbf{v}_k$.
 \end{proof}
 
 \begin{remark}
 The argument does not say that \emph{every} eigenvector of $B$ is an
 exponential. For the cycle Laplacian $B = L_N$, $c_k = c_{N-k}$, and
-$\cos(2\pi kn/N)$ is an eigenvector of $L_N$ without being an
-eigenvector of $S$. What the symmetry forces is a common eigenbasis: the
+the vector with entries $\cos(2\pi kn/N)$ is an eigenvector of $L_N$ without being, in general, an
+eigenvector of $S$.
+
+\medskip
+What the symmetry forces is a common eigenbasis. The shift is itself one of the shift-invariant operators, and Step 1 found all its eigenvectors. So the
 exponentials are, up to order and scalar factors, the only basis that diagonalizes
-every shift-invariant operator simultaneously (the shift is one of these operators,
-and Step 1 found all its eigenvectors), which is why one transform serves all of them. The
+every shift-invariant operator at the same time: one transform serves all of them.
+
+\medskip
+The
 same idea on $\Z$ or $\R$ leads to the convolution theorem of
-\cref{ch:fourier-analysis}: the exponentials $e^{i\omega t}$ are again multiplied by a
+\cref{ch:fourier-analysis}. The exponentials $e^{i\omega t}$ are again multiplied by a
 number by every translation, but they are not square-integrable, and an integral
 over $\omega$ replaces the sum over $k$.
 \end{remark}
@@ -2838,8 +3355,7 @@ it has the translation symmetry that forces the exponential basis.
 %==========================================================================
 
 Just as the circular graph leads to the DFT, the \emph{path graph}
-leads to the \emph{Discrete Cosine Transform (DCT)}. This appendix
-proves this connection and explains why boundary conditions matter.
+leads to the \emph{Discrete Cosine Transform (DCT)}. The equation at the interior nodes is the same as on the cycle; the difference is at the two ends. We solve the equation at the interior nodes, and then choose among the solutions those that fit the ends.
 
 \subsection{The path graph Laplacian}
 
@@ -2870,9 +3386,8 @@ L_{P_N} = \begin{bmatrix}
 0 & 0 & \cdots & -1 & 1
 \end{bmatrix}
 \]
-
-Note the \emph{boundary conditions}: the corner entries are $1$ (not
-$2$) because the endpoints have degree $1$.
+The corner entries are $1$, not
+$2$, because the endpoints have degree $1$.
 
 \subsection{Finding the eigenvectors}
 
@@ -2882,76 +3397,109 @@ $L_{P_N}\mathbf{u} = \lambda \mathbf{u}$ gives:
 -u_{n-1} + 2u_n - u_{n+1} = \lambda u_n
 \]
 
-This is the same recurrence as for the circular graph. So we try
-$u_n = e^{i\omega n}$, which gives:
+This is the same recurrence as for the circular graph. With
+$u_n = e^{i\omega n}$ (here $\omega$ is an angle, no longer the root of unity of the DFT matrix) it gives, after division by $e^{i\omega n}$,
 \[
 -e^{-i\omega} + 2 - e^{i\omega} = \lambda
-\quad \Rightarrow \quad
-\lambda = 2 - 2\cos\omega = 4\sin^2(\omega/2)
+\quad \Longrightarrow \quad
+\lambda = 2 - 2\cos\omega = 4\sin^2(\omega/2) .
 \]
 
-Since the recurrence is linear and $e^{-i\omega n}$ satisfies it for
-the same $\lambda$, so does every combination
-$u_n = \gamma_1 e^{i\omega n} + \gamma_2 e^{-i\omega n}$ with constants
-$\gamma_1, \gamma_2$, or equivalently:
+The recurrence is linear, and $e^{-i\omega n}$ satisfies it for
+the same $\lambda$. So does every combination of the two sequences, in particular
 \[
-u_n = \gamma_3 \cos(\omega n) + \gamma_4 \sin(\omega n)
+\cos(\omega n) = \tfrac12\bigl(e^{i\omega n} + e^{-i\omega n}\bigr), \qquad
+\sin(\omega n) = \tfrac1{2i}\bigl(e^{i\omega n} - e^{-i\omega n}\bigr) ,
 \]
-with constants $\gamma_3 = \gamma_1 + \gamma_2$ and
-$\gamma_4 = i(\gamma_1 - \gamma_2)$.
+and every combination $\gamma_1\cos(\omega n) + \gamma_2\sin(\omega n)$ with constants $\gamma_1$ and $\gamma_2$.
 
 \subsection{Applying boundary conditions}
 
-Now we apply the boundary conditions. At $n = 0$:
+The equations at the two end nodes are different. At $n = 0$ the row of the matrix is $[\,1\ \ {-1}\ \ 0\ \cdots\,]$, and at $n = N-1$ it is $[\,\cdots\ 0\ \ {-1}\ \ 1\,]$:
 \[
-u_0 - u_1 = \lambda u_0 \quad \Rightarrow \quad
-u_1 = (1 - \lambda) u_0
+u_0 - u_1 = \lambda u_0 , \qquad\qquad
+-u_{N-2} + u_{N-1} = \lambda u_{N-1} .
 \]
 
-At $n = N-1$:
+\medskip
+\emph{Ghost nodes.} A convenient trick gives these two equations the same form as the others. Add a node $-1$ before the path and a node $N$ after it, with the values $u_{-1} = u_0$ and $u_N = u_{N-1}$. The interior equation $-u_{n-1} + 2u_n - u_{n+1} = \lambda u_n$ then reads
+\begin{align*}
+n = 0:&\quad -u_0 + 2u_0 - u_1 = u_0 - u_1 = \lambda u_0 , \\
+n = N-1:&\quad -u_{N-2} + 2u_{N-1} - u_{N-1} = -u_{N-2} + u_{N-1} = \lambda u_{N-1} ,
+\end{align*}
+which are the two boundary equations. So we need a solution of the interior recurrence on $n = -1, \ldots, N$ with $u_{-1} = u_0$ and $u_N = u_{N-1}$. These are \emph{Neumann-like} boundary conditions, the discrete
+analogue of $\frac{du}{dx} = 0$ at the boundary: the signal does not change between an end node and its ghost.
+
+\medskip
+\emph{The left end.} The condition $u_{-1} = u_0$ holds if $\mathbf u$ is symmetric about the point $n =
+-\frac12$, halfway between the two nodes. This suggests
 \[
--u_{N-2} + u_{N-1} = \lambda u_{N-1} \quad \Rightarrow \quad
-u_{N-2} = (1 - \lambda) u_{N-1}
+u_n = \cos\bigl(\omega(n+\tfrac12)\bigr) = \cos\tfrac\omega2\cos(\omega n) - \sin\tfrac\omega2\sin(\omega n) ,
 \]
+a combination of $\cos(\omega n)$ and $\sin(\omega n)$, hence a solution
+of the interior recurrence with $\lambda = 2 - 2\cos\omega$. Indeed $u_{-1}
+= \cos(-\omega/2) = \cos(\omega/2) = u_0$ (\cref{dft-to-gnn:fig:ghost}).
 
-These are \emph{Neumann-like} boundary conditions (the discrete
-analogue of $\frac{du}{dx} = 0$ at the boundary).
-
-A convenient way to impose them is the \emph{ghost-node} trick. Extend $\mathbf u$ by $u_{-1} = u_0$ and $u_N = u_{N-1}$. Then the interior equation $-u_{n-1} + 2u_n - u_{n+1} = \lambda u_n$ at $n = 0$ reads $-u_0 + 2u_0 - u_1 = \lambda u_0$, which is the first boundary equation, and likewise at $n = N-1$. So we need a solution of the interior recurrence on $n = -1, \ldots, N$ with $u_{-1} = u_0$ and $u_N = u_{N-1}$.
-
-The condition $u_{-1} = u_0$ says that $\mathbf u$ is symmetric about $n =
--\frac12$, which suggests the ansatz $u_n = \cos\bigl(\omega(n+\frac12)\bigr)$
-(a combination of $\cos(\omega n)$ and $\sin(\omega n)$, hence a solution
-of the interior recurrence with $\lambda = 2 - 2\cos\omega$). Indeed, $u_{-1}
-= \cos(-\omega/2) = \cos(\omega/2) = u_0$. At the other end, using $\cos a -
+\medskip
+\emph{The right end.} With $\cos a -
 \cos b = -2\sin\frac{a+b}{2}\sin\frac{a-b}{2}$,
 \[
 u_N - u_{N-1} = \cos\bigl(\omega(N+\tfrac12)\bigr) - \cos\bigl(\omega(N-\tfrac12)\bigr) = -2\sin(\omega N)\sin(\omega/2),
 \]
-which vanishes when $\omega N = k\pi$. The values $k = 0, 1, \ldots, N-1$ give
-$\omega \in [0, \pi)$ and $N$ distinct eigenvalues $2 - 2\cos(\pi k/N)$,
-provided the corresponding vectors are non-zero, which we check now
-(other integers $k$ repeat these, up to sign, or give $u = 0$).
+which vanishes when $\omega N = k\pi$ for an integer $k$.
 
-\paragraph{Non-zero, orthogonal, and their norms.} For
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.72\linewidth, height=5.2cm, xlabel={node $n$}, ylabel={$u_n$},
+  xmin=-1.5, xmax=4.5, ymin=-1.2, ymax=1.2, xtick={-1,0,1,2,3,4}]
+  \addplot[gray, thin, domain=-1.5:4.5, samples=2] {0};
+  \draw[gray, dashed] (axis cs:-0.5,-1.2) -- (axis cs:-0.5,1.2);
+  \draw[gray, dashed] (axis cs:3.5,-1.2) -- (axis cs:3.5,1.2);
+  \addplot[blue!50, domain=-1.5:4.5, samples=120] {cos(deg(pi*(x+0.5)/4))};
+  \addplot[only marks, mark=*, mark size=2.4pt, blue] coordinates
+    {(0,0.9239) (1,0.3827) (2,-0.3827) (3,-0.9239)};
+  \addplot[only marks, mark=o, mark size=2.8pt, thick, red] coordinates
+    {(-1,0.9239) (4,-0.9239)};
+\end{axis}
+\end{tikzpicture}
+\caption{The vector $u_n = \cos\bigl(\frac\pi4(n + \frac12)\bigr)$ on the path with $N = 4$ nodes
+  (blue dots, $k = 1$). The curve (light blue) is symmetric about each of the two dashed lines, at $-\frac12$ and at $\frac72$, so
+  each ghost node (red circle) has the value of the end node next to it.}
+\label{dft-to-gnn:fig:ghost}
+\end{figure}
+
+\medskip
+\emph{Which values of $k$?} We take $\omega = \pi k/N$ with $k = 0, 1, \ldots, N-1$. The other integers give nothing new. For $k = N$ the entries are $\cos(\pi(n + \frac12)) = 0$. Replacing $k$ by $-k$ does not change the cosine, and replacing $k$ by $2N - k$ gives
+\[
+\cos\frac{\pi(2N-k)(n+\frac12)}{N} = \cos\Bigl(2\pi n + \pi - \frac{\pi k(n+\frac12)}{N}\Bigr) = -\cos\frac{\pi k(n+\frac12)}{N} ,
+\]
+the opposite vector.
+
+\paragraph{Non-zero and orthogonal.} For
 $0 \le k \le N-1$ the vector with entries
 $\cos\bigl(\pi k(n+\frac12)/N\bigr)$ is non-zero, since its entry
 $n = 0$ is $\cos(\pi k/(2N))$ with $0 \le \pi k/(2N) < \pi/2$. So it is an
-eigenvector of $L_{P_N}$ for $\lambda_k = 2 - 2\cos(\pi k/N)$. These $N$
+eigenvector of $L_{P_N}$ for $\lambda_k = 2 - 2\cos(\pi k/N)$.
+
+\medskip
+These $N$
 eigenvalues are distinct ($\cos$ is decreasing on $[0, \pi)$), and
 eigenvectors of a symmetric matrix for distinct eigenvalues are
-orthogonal; so the $N$ vectors are orthogonal, and form a basis of
-$\R^N$. For the norms, $\cos^2 a = \frac12(1 + \cos 2a)$ gives
-\[
+orthogonal. So the $N$ vectors are orthogonal; therefore they form a basis of
+$\R^N$.
+
+\paragraph{Their norms.} With $\cos^2 a = \frac12(1 + \cos 2a)$,
+\begin{align*}
 \sum_{n=0}^{N-1}\cos^2\frac{\pi k(n+\frac12)}{N}
- = \frac N2 + \frac12\sum_{n=0}^{N-1}\cos\frac{\pi k(2n+1)}{N}
- = \frac N2 + \frac12\operatorname{Re}\Bigl(e^{i\pi k/N}
+ &= \frac N2 + \frac12\sum_{n=0}^{N-1}\cos\frac{\pi k(2n+1)}{N} \\
+ &= \frac N2 + \frac12\operatorname{Re}\Bigl(e^{i\pi k/N}
    \sum_{n=0}^{N-1} e^{2\pi i kn/N}\Bigr) .
-\]
+\end{align*}
 For $1 \le k \le N-1$ the geometric sum vanishes (its ratio
 $e^{2\pi i k/N}$ is not $1$ and its $N$-th power is $1$, as in the proof
 of \cref{dft-to-gnn:thm:circular-eigenvectors}), so the squared norm is
-$N/2$; for $k = 0$ every term of the left side is $1$ and the squared
+$N/2$. For $k = 0$ every term of the left side is $1$, and the squared
 norm is $N$. Dividing by the norms gives unit vectors.
 
 \subsection{The DCT-II basis}
@@ -2984,9 +3532,12 @@ orthogonal, and of unit norm after division by $\sqrt{N}$ ($k = 0$) or
 $\sqrt{N/2}$ ($k \ge 1$).
 \end{proof}
 
+For $N = 4$ and $k = 1$: $u_1[0] = \sqrt{\frac24}\cos\frac\pi8 \approx 0.7071\cdot0.9239 \approx 0.653$ and $u_1[1] = \sqrt{\frac24}\cos\frac{3\pi}8\approx0.7071\cdot0.3827\approx0.271$, the numbers found above for $P_4$, and $\lambda_1 = 2 - 2\cos\frac\pi4 = 2 - \sqrt2$.
+
+\Needspace{20\baselineskip}
 These are exactly the basis vectors of the \emph{DCT-II} (the most
-common DCT variant, often just called ``the DCT'');
-\cref{dft-to-gnn:fig:dct-basis} shows the first four for $N = 8$.
+common DCT variant, often just called ``the DCT'').
+\Cref{dft-to-gnn:fig:dct-basis} shows the first four for $N = 8$.
 
 \begin{figure}[H]
 \centering
@@ -3030,9 +3581,10 @@ common DCT variant, often just called ``the DCT'');
 \addlegendentry{$k=3$}
 \end{axis}
 \end{tikzpicture}
-\caption{The first four DCT basis vectors for $N=8$. Compare with
-         the cycle eigenvectors of \cref{dft-to-gnn:fig:cycle-eigvecs}: same qualitative behaviour (increasing oscillation
-         with $k$) but adapted to path boundary conditions.}
+\caption{The first four DCT basis vectors for $N=8$: $k = 0$ (blue), $1$ (red), $2$ (green)
+         and $3$ (orange). As for
+         the cycle (\cref{dft-to-gnn:fig:cycle-eigvecs}), they oscillate more and more
+         when $k$ grows; here they are adapted to the two ends of the path.}
 \label{dft-to-gnn:fig:dct-basis}
 \end{figure}
 
@@ -3068,11 +3620,13 @@ Symmetry & Translation invariance & Reflection symmetry \\
       \end{itemize}
 
 \item \textbf{The DCT is widely used in practice.} JPEG image compression
-      applies a two-dimensional DCT to blocks of $8 \times 8$ pixels. The DFT treats a
+      applies a two-dimensional DCT to blocks of $8 \times 8$ pixels.
+
+      The DFT treats a
       block as one period of a periodic signal, with a jump wherever the
-      two ends of the block differ; the DCT extends the block by
-      reflection ($u_{-1} = u_0$), which creates no jump, so for a smooth
-      block the coefficients decrease faster and more of them can be dropped.
+      two ends of the block differ. The DCT extends the block by
+      reflection ($u_{-1} = u_0$), which creates no jump. So for a smooth
+      block the coefficients decrease faster, and more of them can be dropped.
 
 \item \textbf{General graphs have no such structure.} For an arbitrary
       graph there is no closed formula for the eigenvectors, and they are
@@ -3080,15 +3634,21 @@ Symmetry & Translation invariance & Reflection symmetry \\
       their regularity allows closed-form solutions.
 \end{enumerate}
 
-
 %==========================================================================
 \section{Efficient matrix implementation for GPUs}
 \label{dft-to-gnn:app:matrix-implementation}
 %==========================================================================
 
-The per-node message passing formulas are conceptually clear but
-computationally inefficient. For GPU acceleration, we must express
-everything as matrix operations. This appendix shows how.
+The formula of a layer for one node is easy to understand, but a program that treats the nodes one after another is slow. A GPU is fast when the same operation is applied to large arrays. This appendix rewrites the GCN and GAT layers as operations on matrices.
+
+\medskip
+\emph{Names used in the listings.} The layers are written in the style of PyTorch, with short names for three library functions:
+\begin{itemize}[nosep]
+\item \texttt{relu} stands for \texttt{torch.relu};
+\item \texttt{leaky\_relu} stands for \texttt{torch.nn.functional.leaky\_relu};
+\item \texttt{sparse\_mm} stands for \texttt{torch.sparse.mm}, the product of a sparse matrix (stored as the list of its non-zero entries) and a dense one.
+\end{itemize}
+The sign \texttt{@} is the matrix product, and \texttt{H}, \texttt{W}, \texttt{Z}, \texttt{s1}, \texttt{s2} hold the entries of $H$, $W$, $Z$, $\mathbf s_1$, $\mathbf s_2$.
 
 \subsection{The challenge}
 
@@ -3098,7 +3658,7 @@ h_i^{(l+1)} = \sigma\left( \sum_{j \in \mathcal{N}(i) \cup \{i\}}
     \frac{1}{\sqrt{\hat{d}_i}\sqrt{\hat{d}_j}} h_j^{(l)} W^{(l)} \right)
 \]
 
-A naive implementation would loop over nodes and neighbours:
+A naive implementation loops over the nodes and their neighbours:
 \begin{lstlisting}[language=Python]
 for i in range(N):
     h_new[i] = 0
@@ -3107,13 +3667,13 @@ for i in range(N):
     h_new[i] = relu(h_new[i])
 \end{lstlisting}
 
-This performs $O(N\bar d)$ small vector-matrix products one after another, where $\bar d$ is the average degree; GPUs are fast at a few large matrix operations, not at many small sequential ones.
+This performs about $N(\bar d + 1)$ small vector-matrix products one after another, where $\bar d$ is the average degree.
 
 \subsection{Matrix form of GCN}
 
-The key insight is that the normalized adjacency matrix
-$\hat{P} = \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ encodes all the
-neighbourhood structure and normalization:
+The matrix
+$\hat{P} = \hat{D}^{-1/2} \hat{A} \hat{D}^{-1/2}$ contains all the information on the
+neighbourhoods and the normalization. On an unweighted graph
 \[
 \hat{P}_{ij} = \begin{cases}
 \frac{1}{\sqrt{\hat{d}_i}\sqrt{\hat{d}_j}} & \text{if } j \in \mathcal{N}(i) \cup \{i\} \\
@@ -3121,7 +3681,7 @@ neighbourhood structure and normalization:
 \end{cases}
 \]
 
-Then the entire GCN layer becomes:
+and the entire GCN layer is
 \[
 H^{(l+1)} = \sigma\left( \hat{P} \, H^{(l)} \, W^{(l)} \right)
 \]
@@ -3131,25 +3691,25 @@ In code (PyTorch-style):
 H_new = relu(P_hat @ H @ W)
 \end{lstlisting}
 
-This is just two matrix multiplications and an elementwise nonlinearity --- highly
-optimized on GPUs.
+These are two matrix products and an elementwise nonlinearity, operations for which GPUs are
+highly optimized.
 
 \subsection{Sparse matrix operations}
 
 For large graphs, $\hat{P}$ is sparse (most entries are zero). We store
-it in sparse format and use sparse-dense matrix multiplication:
+only its non-zero entries and use a product of a sparse and a dense matrix:
 
 \begin{lstlisting}[language=Python]
 # P_hat is sparse (N x N), H is dense (N x d), W is dense (d x d')
 H_new = relu(sparse_mm(P_hat, H) @ W)
 \end{lstlisting}
 
-Complexity: $O((N + |E|) \cdot d + N \cdot d \cdot d')$ instead of $O(N^2 \cdot d + N \cdot d \cdot d')$ with a dense $\hat P$.
+\emph{Cost.} The matrix $\hat P$ has $N + 2\abs E$ non-zero entries: the self-loops, and each edge in both directions. Each of them multiplies one row of $H$, that is $d$ numbers. Then the $N\times d$ result is multiplied by the $d\times d'$ matrix $W$. The total is $O((N + |E|) \cdot d + N \cdot d \cdot d')$, instead of $O(N^2 \cdot d + N \cdot d \cdot d')$ with a dense $\hat P$.
 
 \subsection{Matrix form of GAT}
 
-GAT is trickier because attention weights depend on node features. The
-key steps are:
+In GAT the weights are not known in advance: they depend on the node features, and must be computed for every edge in each layer. The idea is to work with the list of the edges. The
+steps are:
 
 \paragraph{Step 1: compute all transformed features.}
 \[
@@ -3160,6 +3720,7 @@ features of node $i$.
 
 \paragraph{Step 2: compute attention scores for all edges.}
 
+\medskip
 For each edge $(i,j)$, we need to compute an attention score. Following
 the GAT formula, this involves:
 \begin{itemize}
@@ -3170,7 +3731,7 @@ the GAT formula, this involves:
           $\mathbf a$, a number.
 \end{itemize}
 
-\paragraph{The decomposition trick.} Naively computing $[z_i \| z_j]$ for
+\paragraph{The decomposition trick.} Forming $[z_i \| z_j]$ for
 all $|E|$ edges is expensive. Instead, we split $\mathbf{a}$ into two
 halves:
 \[
@@ -3178,32 +3739,36 @@ halves:
 \quad \text{where } \mathbf{a}_1, \mathbf{a}_2 \in \mathbb{R}^{d'}
 \]
 
-Then:
+Then
 \[
-[z_i \| z_j] \mathbf{a} = [z_i \| z_j] \begin{bmatrix} \mathbf{a}_1 \\ \mathbf{a}_2 \end{bmatrix}
+[\,z_i \| z_j\,]\, \mathbf{a} = [\,z_i\ \ z_j\,] \begin{bmatrix} \mathbf{a}_1 \\ \mathbf{a}_2 \end{bmatrix}
 = z_i \mathbf{a}_1 + z_j \mathbf{a}_2
 \]
 
-So we can precompute two vectors of size $N$ (one per node):
+So we can compute in advance two vectors with $N$ entries, one per node:
 \begin{align*}
 \mathbf{s}_1 &= Z \mathbf{a}_1 \in \mathbb{R}^{N} \quad \text{(score contribution from the receiving node $i$)} \\
 \mathbf{s}_2 &= Z \mathbf{a}_2 \in \mathbb{R}^{N} \quad \text{(score contribution from the sending node $j$)}
 \end{align*}
 
-The attention score for edge $(i,j)$, written $\rho_{ij}$ (the
-letter $e$ is kept for edge features), is then simply:
+The attention score for the edge $(i,j)$, written $\rho_{ij}$ (the
+letter $e$ is kept for edge features), is then
 \[
-\rho_{ij} = \text{LeakyReLU}(s_{1,i} + s_{2,j})
+\rho_{ij} = \text{LeakyReLU}(s_{1,i} + s_{2,j}) .
 \]
-
-This avoids forming $|E|$ concatenated vectors --- we just index into two
-precomputed vectors of size $N$.
+No concatenated vector is formed: for each edge we look up two numbers in the two vectors.
 
 \paragraph{Step 3: evaluate the scores on the edge list.}
-We compute $\rho_{ij}$ only for pairs in which $j$ sends to $i$, that
+We compute $\rho_{ij}$ only for the pairs in which $j$ sends to $i$, that
 is $j \in \mathcal N(i)\cup\{i\}$. The edge list therefore contains
 each undirected edge in both directions and one self-loop per node:
-$M_E = 2\abs{E} + N$ directed pairs. In $\rho_{ij}$ the receiving node $i$
+$M_E = 2\abs{E} + N$ directed pairs.
+
+\medskip
+For the graph with two nodes and one edge, $M_E = 2 + 2 = 4$: the senders are $(0, 1, 0, 1)$ and the receivers $(1, 0, 0, 1)$. The $e$-th sender and the $e$-th receiver form the $e$-th pair.
+
+\medskip
+In $\rho_{ij}$ the receiving node $i$
 uses $\mathbf a_1$ and the sender $j$ uses $\mathbf a_2$:
 \begin{lstlisting}[language=Python]
 # edge_index: (2, M_E) tensor, M_E = 2|E| + N directed pairs
@@ -3216,8 +3781,9 @@ rho = leaky_relu(s1[dst] + s2[src], negative_slope=0.2)
 
 \paragraph{Step 4: softmax per node.}
 
-Apply softmax over each node's incoming edges (all edges with the same
-target node):
+\medskip
+Apply a softmax over the incoming edges of each node, that is over all the pairs with the same
+receiver:
 \begin{lstlisting}[language=Python]
 def sparse_softmax(rho, index, num_nodes):
     w = torch.exp(rho)
@@ -3231,7 +3797,8 @@ alpha = sparse_softmax(rho, index=dst, num_nodes=N)
 
 \paragraph{Step 5: aggregate.}
 
-Construct a sparse attention matrix $A_{\text{att}}$ with $(A_{\text{att}})_{ij} = \alpha_{ij}$ when $j$ sends to $i$ and $0$ otherwise (row $i$ = receiver), so that row $i$ of $A_{\text{att}}Z$ is $\sum_j\alpha_{ij}z_j$. The final aggregation is:
+\medskip
+Build a sparse attention matrix $A_{\text{att}}$ with $(A_{\text{att}})_{ij} = \alpha_{ij}$ when $j$ sends to $i$ and $0$ otherwise. Its row $i$ belongs to the receiver $i$, so that the row $i$ of $A_{\text{att}}Z$ is $\sum_j\alpha_{ij}z_j$. The final aggregation is:
 \begin{lstlisting}[language=Python]
 # A_att: (N, N) sparse matrix, alpha_ij in row i (receiver), column j (sender)
 A_att = torch.sparse_coo_tensor(torch.stack([dst, src]), alpha, (N, N))
@@ -3246,7 +3813,7 @@ h_i^{(l+1)} = \phi\left( h_i^{(l)}, \bigoplus_{j \in \mathcal{N}(i)}
     \psi(h_i^{(l)}, h_j^{(l)}, e_{ji}) \right)
 \]
 
-The matrix implementation depends on the specific $\psi$ and $\bigoplus$:
+The matrix implementation depends on $\psi$ and $\bigoplus$. When the message is the features of the sender, $\psi(h_i, h_j, e_{ji}) = h_j$ (for the attention, multiplied by its weight $\alpha_{ij}$):
 
 \begin{center}
 \renewcommand{\arraystretch}{1.3}
@@ -3256,22 +3823,30 @@ Aggregation $\bigoplus$ & Matrix operation & Notes \\
 \midrule
 Sum & $A \cdot H$ & Sparse matrix multiply \\
 Mean & $D^{-1} A \cdot H$ & Row-normalized \\
-Max & \texttt{scatter\_max} & Requires scatter ops \\
+Max & \texttt{Tensor.scatter\_reduce} & Works on the edge list \\
 Attention & $\text{Softmax}(R) \cdot H$, $R = (\rho_{ij})$
           & Row-wise softmax over neighbours only \\
 \bottomrule
 \end{tabular}
 \end{center}
-The first two rows are for an undirected graph and the message
-$\psi(h_i, h_j, e_{ji}) = h_j$; the mean needs $d_i > 0$. On a directed graph, with
-$A_{ij} > 0$ for an edge from $i$ to $j$, the in-neighbours of $i$ are read in the
-$i$-th column of $A$, so $A$ is replaced by $A^\top$ and $D$ by the diagonal matrix of
-the in-degrees.
+The first two rows are for an undirected, unweighted graph; the mean needs $d_i > 0$. Indeed the row $i$ of $A\cdot H$ is $\sum_jA_{ij}h_j$, the sum over the neighbours of $i$. In the third row, the PyTorch function with the option \texttt{reduce="amax"} takes the maximum of the messages of each receiver.
+
+\medskip
+\emph{Directed graphs.} We keep the convention $A_{ij} = 1$ for an edge from $i$ to $j$. The senders to $i$ are then found in the $i$-th \emph{column} of $A$, not in its row, and the sum is
+\[
+\sum_{j\,:\,j\to i}h_j = \sum_jA_{ji}h_j = \text{row $i$ of } A^\top H .
+\]
+So $A$ is replaced by $A^\top$ in the table, and $D$ by the diagonal matrix of
+the in-degrees. For the directed path $0\to1\to2$,
+\[
+A^\top H = \begin{bmatrix} 0 & 0 & 0 \\ 1 & 0 & 0 \\ 0 & 1 & 0 \end{bmatrix}H :
+\]
+node $1$ receives $h_0$, node $2$ receives $h_1$, and node $0$ receives nothing.
 
 \subsection{Example: complete GCN forward pass}
 
 \begin{example}[GCN in PyTorch]
-Here is a complete GCN layer implementation:
+Here is a complete GCN layer, with the full names of the functions:
 
 \begin{lstlisting}[language=Python]
 import torch
@@ -3308,8 +3883,8 @@ def compute_P_hat(A, N):
 
 \subsection{Batching multiple graphs}
 
-For batching multiple graphs (common in graph classification), we
-create a block-diagonal adjacency matrix:
+In graph classification one trains on many small graphs. To treat several graphs at once, we
+put their adjacency matrices on the diagonal of a large one and stack the features:
 
 \[
 A_{\text{batch}} = \begin{bmatrix}
@@ -3322,14 +3897,18 @@ H_1 \\ H_2 \\ H_3
 \end{bmatrix}
 \]
 
-The same matrix operations work on the batched data, with no
-cross-graph message passing (ensured by the block structure).
+The same operations work on the batched data. The blocks that are $0$ ensure that no message goes from one graph to another.
 
 %==========================================================================
 \section*{Further reading}
 \addcontentsline{toc}{section}{Further reading}
-Shuman et al.\ (\emph{The Emerging Field of Signal Processing on Graphs}, 2013) survey graph Fourier transforms and filters; Chung (\emph{Spectral Graph Theory}, 1997) is the classical reference for Laplacian spectra, and Strang (\emph{The Discrete Cosine Transform}, 1999) explains the DCT through boundary conditions, as in the appendix. Spectral graph networks start with Bruna et al.\ (\emph{Spectral Networks and Locally Connected Networks on Graphs}, 2014); ChebNet is due to Defferrard, Bresson and Vandergheynst (2016) and GCN to Kipf and Welling (2017). Message passing was formulated by Gilmer et al.\ (2017); GraphSAGE and GAT are by Hamilton, Ying and Leskovec (2017) and Veličković et al.\ (2018). Bronstein et al.\ (\emph{Geometric Deep Learning}, 2021) place all of these in a framework of symmetries, and Wu et al.\ (\emph{A Comprehensive Survey on Graph Neural Networks}, 2020) is a broad survey. Calder and Olver (\emph{Linear Algebra, Data Science, and Machine Learning}, 2025) treat graph Laplacians and their spectra at textbook level.
+Shuman et al.\ (\emph{The Emerging Field of Signal Processing on Graphs}, 2013) survey graph Fourier transforms and filters. Chung (\emph{Spectral Graph Theory}, 1997) is the classical reference for Laplacian spectra, and Strang (\emph{The Discrete Cosine Transform}, 1999) explains the DCT through boundary conditions, as in the appendix. Calder and Olver (\emph{Linear Algebra, Data Science, and Machine Learning}, 2025) treat graph Laplacians and their spectra at textbook level.
 
+\medskip
+Spectral graph networks start with Bruna et al.\ (\emph{Spectral Networks and Locally Connected Networks on Graphs}, 2014); ChebNet is due to Defferrard, Bresson and Vandergheynst (2016) and GCN to Kipf and Welling (2017). Message passing was formulated by Gilmer et al.\ (2017); GraphSAGE and GAT are by Hamilton, Ying and Leskovec (2017) and Veličković et al.\ (2018).
+
+\medskip
+Bronstein et al.\ (\emph{Geometric Deep Learning}, 2021) place all of these in a framework of symmetries, and Wu et al.\ (\emph{A Comprehensive Survey on Graph Neural Networks}, 2020) is a broad survey.
 
 \section*{Exercises}
 \addcontentsline{toc}{section}{Exercises}
