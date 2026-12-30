@@ -10,269 +10,292 @@ terms are complementary, and an encoder that reads adjacency rows gives
 equal embeddings to nodes with equal rows. GAE and VGAE replace the
 encoder by a GCN on node features and the decoder by an inner product.}
 
-\esssection{Autoencoders on graphs and the SDNE model}
+\esssection{The SDNE model}
 
-\begin{essdef}[2]{SDNE: an autoencoder on adjacency rows}%
-{ch:graph-autoencoders}
-Let $A\in\R^{n\times n}$ be the adjacency matrix of an undirected
-graph with $n$ nodes and edge set $E$, without self-loops, and $\mathbf A_i
-\in\R^n$ the vector of the entries of its $i$-th row. A classical autoencoder is an encoder
-$f:\R^n\to\R^d$ with $d\ll n$, a decoder $g:\R^d\to\R^n$, and the
-reconstruction loss $\norm{x-g(f(x))}^2$. SDNE (structural deep network
-embedding; Wang, Cui and Zhu, 2016) applies one to each row, with $f$
-and $g$ multilayer perceptrons:
+\begin{essdef}[3]{SDNE: an autoencoder on adjacency rows}{graph-autoencoders:sec:sdne}
+An \emph{autoencoder} is an encoder $f:\R^n\to\R^d$ with $d\ll n$, followed by a decoder
+$g:\R^d\to\R^n$. It is trained to reproduce its input $x$, with the loss $\norm{x-g(f(x))}^2$. The
+\emph{code} $f(x)$ must keep what is most useful to reconstruct $x$.
+
+SDNE (structural deep network embedding; Wang, Cui and Zhu, 2016) applies it to a graph with $n$ nodes.
+The input of the node $i$ is the vector $\mathbf A_i\in\R^n$ of the entries of its row in the adjacency
+matrix:
 \[
-  \mathbf y_i=f(\mathbf A_i)\in\R^d\quad\text{(the embedding of node $i$)},
-  \qquad
-  \tilde{\mathbf A}_i=g(\mathbf y_i)\in\R^n\quad\text{(its reconstructed row)}.
+  \mathbf y_i=f(\mathbf A_i)\in\R^d\quad\text{(embedding of $i$)},\qquad
+  \tilde{\mathbf A}_i=g(\mathbf y_i)\in\R^n\quad\text{(reconstructed row)}.
 \]
-Row $i$ of $Y\in\R^{n\times d}$ and of
-$\tilde{A}\in\R^{n\times n}$ contains the coordinates of $\mathbf y_i$
-and of $\tilde{\mathbf A}_i$. The parameters are the weight
-matrices $W^{(\ell)}$ (and biases) of the layers of $f$ and $g$,
-trained on
-\[
-  \mathcal L_{total}=\mathcal L_{2^{nd}}+\alpha\,\mathcal L_{1^{st}}
-  +\lambda\,\mathcal L_{reg},\qquad
-  \mathcal L_{reg}=\sum_\ell\norm{W^{(\ell)}}_F^2,
-\]
-with $\alpha\ge0$, $\lambda\ge0$, the Frobenius norm $\norm\cdot_F$, and
-the two terms of the next boxes.
+The same multilayer perceptrons $f$ and $g$ serve for all the nodes.
 \end{essdef}
 
-\begin{essdef}[3]{Second-order loss: weighted reconstruction}%
-{graph-autoencoders:eq:l2_loss}
-With the notation of the previous box and a hyperparameter $\beta>1$,
+\esstikz{\begin{tikzpicture}[font=\small,
+    nd/.style={circle, draw, thick, minimum size=0.6cm, inner sep=0pt},
+    cell/.style={draw, minimum width=0.85cm, minimum height=0.44cm, inner sep=0pt, font=\footnotesize}]
+  \node[nd, fill=bookexample!40] (1) at (0,0.55) {1};
+  \node[nd] (2) at (1.2,0.55) {2};
+  \node[nd] (3) at (0,-0.55) {3};
+  \node[nd] (4) at (1.2,-0.55) {4};
+  \draw[thick] (1)--(2) (1)--(3) (2)--(4) (3)--(4);
+  \foreach \v/\k in {0/0, 1/1, 1/2, 0/3}
+    \node[cell, fill=bookexample!15] at (3,0.66-0.44*\k) {\v};
+  \node at (3,1.15) {$\mathbf A_1$};
+  \draw[thick, fill=bookaccent!10] (4.1,0.88) -- (5.7,0.42) -- (5.7,-0.42) -- (4.1,-0.88) -- cycle;
+  \node at (4.9,0) {$f$};
+  \foreach \v/\k in {0.5/0, 0.5/1}
+    \node[cell, fill=bookdef!20] at (6.8,0.22-0.44*\k) {\v};
+  \node at (6.8,0.72) {$\mathbf y_1$};
+  \draw[thick, fill=bookaccent!10] (7.9,0.42) -- (9.5,0.88) -- (9.5,-0.88) -- (7.9,-0.42) -- cycle;
+  \node at (8.7,0) {$g$};
+  \foreach \v/\k in {0.05/0, 0.90/1, 0.85/2, 0.10/3}
+    \node[cell, fill=bookexample!15] at (10.6,0.66-0.44*\k) {\v};
+  \node at (10.6,1.2) {$\tilde{\mathbf A}_1$};
+  \draw[-{Stealth}, thick] (3.5,0)--(4.05,0);
+  \draw[-{Stealth}, thick] (5.75,0)--(6.3,0);
+  \draw[-{Stealth}, thick] (7.3,0)--(7.85,0);
+  \draw[-{Stealth}, thick] (9.55,0)--(10.1,0);
+\end{tikzpicture}}{SDNE for the node $1$ (orange) of a cycle. The encoder $f$ maps the entries of its row,
+$\mathbf A_1$, to the code $\mathbf y_1$ (green); the decoder $g$ computes the reconstruction
+$\tilde{\mathbf A}_1$ (book, Figure~\bk{graph-autoencoders:fig:sdne}).}
+
+\begin{essdef}[3]{The loss of SDNE}{graph-autoencoders:eq:total_loss}
+SDNE encodes the row $\mathbf A_i$ of each node $i$ into $\mathbf y_i\in\R^d$ and decodes it into
+$\tilde{\mathbf A}_i$. The weight matrices $W^{(\ell)}$ of the encoder and of the decoder, and the
+biases, are trained by minimizing
 \[
-  \mathcal L_{2^{nd}}=\sum_{i=1}^n
-  \norm{(\mathbf A_i-\tilde{\mathbf A}_i)\odot\mathbf B_i}^2,\qquad
-  B_{ij}=\begin{cases}\beta&\text{if }A_{ij}=1,\\
-  1&\text{if }A_{ij}=0,\end{cases}
+  \mathcal L_{total}=\mathcal L_{2^{nd}}+\alpha\,\mathcal L_{1^{st}}+\lambda\,\mathcal L_{reg},
+  \qquad\alpha\ge0,\ \lambda\ge0.
 \]
-where $\odot$ is the coordinatewise product and $\norm\cdot$ the Euclidean
-norm. The weight multiplies the error \emph{before} squaring: an error
-on an edge counts $\beta^2$ times as much as the same error on a
-non-edge.
-\esswords{rows are sparse, an absent edge is weak evidence of
-dissimilarity, and predicting $0$ everywhere already has a small mean
-error; the weights make the model give priority to the edges.
-Nodes with similar rows (similar neighbourhoods) then tend to get
-similar embeddings, hence ``second-order''. This is a tendency, not a
-theorem: a flexible decoder could map different codes to similar rows.}
+\begin{tight}
+  \item $\mathcal L_{2^{nd}}$ is a weighted reconstruction error of the rows (second-order proximity:
+        similar neighbourhoods).
+  \item $\mathcal L_{1^{st}}=\sum_{i,j}A_{ij}\norm{\mathbf y_i-\mathbf y_j}^2$ shortens the edges
+        (first-order proximity).
+  \item $\mathcal L_{reg}=\sum_\ell\norm{W^{(\ell)}}_F^2$ is a penalty on the weights, against
+        overfitting.
+\end{tight}
 \end{essdef}
 
-\begin{essex}[2]{Second-order loss of one row}%
-{graph-autoencoders:eq:l2_loss}
-$\mathbf A_i=(0,1,1,0,1)$, reconstruction
-$\tilde{\mathbf A}_i=(0.1,0.8,0.9,0.05,0.7)$, $\beta=5$, so
-$\mathbf B_i=(1,5,5,1,5)$. Error $(-0.1,0.2,0.1,-0.05,0.3)$, weighted error
-$(-0.1,1.0,0.5,-0.05,1.5)$, squared norm
-$0.01+1+0.25+0.0025+2.25=3.5125$. Without weights ($\beta=1$):
-$0.1525$, about $23$ times less.
+\esssection{The second-order loss}
+
+\begin{essex}[2]{Why the plain loss is a poor guide}{graph-autoencoders:sec:sparsity}
+Let a graph have $n$ nodes and the average degree $\bar d$. The output $0$ everywhere has the squared
+error $1$ at each entry $A_{ij}=1$ and $0$ elsewhere. Its mean squared error over the $n^2$ entries is
+\[
+  \frac{n\bar d}{n^2}=\frac{\bar d}n .
+\]
+For $34$ nodes and $78$ edges this is $2\cdot78/34^2\approx0.13$: a small loss for a useless output.
+
+\emph{Constants do not help.} The best constant output, $\bar d/n$, lowers the sum of the squared errors
+only from $n\bar d$ to $n\bar d-\bar d^2$. A model of limited capacity, or one that is not trained to
+the end, stays close to $0$ and sacrifices the edges.
 \end{essex}
 
-\begin{essex}[2]{Why the plain loss is a poor guide on a sparse graph}%
-{graph-autoencoders:exr:1}
-A graph with $n$ nodes and average degree $\bar d$. Unweighted loss
-$\sum_i\norm{\mathbf A_i-\tilde{\mathbf A}_i}^2$: the output $\tilde{A}=0$
-costs $n\bar d$ (one per entry equal to $1$), and the best constant
-output $c=\bar d/n$ costs $n\bar d-\bar d^2$, a gain negligible against
-$n\bar d$ when $\bar d\ll n$: a constant output has almost nothing to
-gain from being different from $0$. With the SDNE weights, the zero output costs
-$\beta^2n\bar d$ and the constant $\frac12$ costs
-$\frac14(\beta^2n\bar d+n(n-\bar d))$, smaller as soon as
-$\beta^2>\frac{n-\bar d}{3\bar d}$; for $n=1000$, $\bar d=10$ this is
-$\beta>5.74$, slightly more than the value $\beta=5$ of the examples.
+\begin{essdef}[3]{Second-order loss: weighted reconstruction}{graph-autoencoders:eq:l2_loss}
+Let $\mathbf A_i$ be the $i$-th row of the adjacency matrix of a graph with $n$ nodes,
+$\tilde{\mathbf A}_i$ its reconstruction, and $\beta>1$. Then
+\[
+  \mathcal L_{2^{nd}}=\sum_{i=1}^n\norm{(\mathbf A_i-\tilde{\mathbf A}_i)\odot\mathbf B_i}^2,\qquad
+  B_{ij}=\begin{cases}\beta&\text{if }A_{ij}=1,\\1&\text{if }A_{ij}=0,\end{cases}
+\]
+with $\odot$ the product coordinate by coordinate.
+\esswords{an error on an edge counts $\beta^2$ times as much as the same error on a non-edge, because
+the weight is inside the square. The model must first reconstruct the edges.}
+
+\emph{Why ``second-order''?} Nodes with similar rows, that is, similar neighbourhoods, tend to get
+similar embeddings: the encoder is continuous. This is a tendency and not a theorem, except for equal
+rows.
+\end{essdef}
+
+\begin{essex}[2]{The second-order loss of one node}{graph-autoencoders:ex:l2}
+In a graph with $5$ nodes the node $1$ is joined to $2$, $3$ and $5$. With the weight $\beta=5$ on the
+edges:
+\begin{center}
+\begin{tabular}{lcccccc}
+node $j$ & $1$ & $2$ & $3$ & $4$ & $5$ & sum\\
+\hline
+\rule{0pt}{2.5ex}$A_{1j}$ & $0$ & $1$ & $1$ & $0$ & $1$\\
+$\tilde A_{1j}$ & $0.1$ & $0.8$ & $0.9$ & $0.05$ & $0.7$\\
+error & $-0.1$ & $0.2$ & $0.1$ & $-0.05$ & $0.3$\\
+weighted error & $-0.1$ & $1.0$ & $0.5$ & $-0.05$ & $1.5$\\
+its square & $0.01$ & $1$ & $0.25$ & $0.0025$ & $2.25$ & $3.5125$
+\end{tabular}
+\end{center}
+Without the weights the sum is $0.1525$, about $23$ times less.
 \end{essex}
 
-\esssection{The first-order loss and the Laplacian}
+\esssection{The first-order loss}
 
-\begin{essthm}[3]{First-order loss is a Laplacian quadratic form}%
-{graph-autoencoders:eq:l1_trace}
-Let $A$ be the symmetric adjacency matrix ($A_{ij}$ is $0$ or $1$ for an unweighted graph, the edge weight otherwise), $d_i=\sum_jA_{ij}$, $D=\diag(d_1,\dots,d_n)$ and $L=D-A$
-the graph Laplacian. For embeddings $\mathbf y_i\in\R^d$, whose coordinates
-are in the rows of $Y$, the first-order loss is
+\begin{essthm}[3]{The first-order loss is a Laplacian quadratic form}{graph-autoencoders:eq:l1_trace}
+Let $A$ be the symmetric adjacency matrix of a graph ($A_{ij}\ge0$, the weight of the edge),
+$d_i=\sum_jA_{ij}$, $D=\diag(d_1,\dots,d_n)$ and $L=D-A$. Let the $i$-th row of $Y\in\R^{n\times d}$
+contain the coordinates of the embedding $\mathbf y_i$. Then
 \[
   \mathcal L_{1^{st}}=\sum_{i,j}A_{ij}\norm{\mathbf y_i-\mathbf y_j}^2
   =2\sum_id_i\norm{\mathbf y_i}^2-2\sum_{i,j}A_{ij}\,\mathbf y_i^\top\mathbf y_j
   =2\tr\bigl(Y^\top LY\bigr).
 \]
-The double sum counts each edge twice, as $(i,j)$ and as $(j,i)$.
-Consequences: $\mathcal L_{1^{st}}\ge0$, with value $0$ when every node
-has the same embedding; on a connected graph these are the only
-minimizers (\exr{graph-autoencoders:exr:2}). On its own the term is
-therefore degenerate: Laplacian eigenmaps add the constraints
-$Y^\top DY=I$ and
-$Y^\top D\mathbf 1=\mathbf 0$, SDNE adds the reconstruction term. Its
-gradient with respect to $Y$ is $4\,LY$.
-\esswords{each edge is a spring pulling its two endpoints together,
-stiffer when $A_{ij}$ is larger; non-edges contribute nothing, so
-nothing pushes nodes apart.}
+\esswords{each edge is a spring that pulls its two ends together. Non-edges have no spring: nothing
+pushes two nodes apart.}
+
+\emph{Useless alone.} The loss is $0$ when all the nodes have the same embedding, and on a connected
+graph only then. Laplacian eigenmaps exclude this solution by the constraints $Y^\top DY=I$ and
+$Y^\top D\mathbf 1=\mathbf0$; SDNE adds the reconstruction term.
 \end{essthm}
 
-\begin{essproof}[2]{Expand the square, sum by rows}%
-{graph-autoencoders:eq:l1_trace}
-$\norm{\mathbf y_i-\mathbf y_j}^2=\norm{\mathbf y_i}^2-2\mathbf y_i^\top\mathbf y_j
-+\norm{\mathbf y_j}^2$. Summing $A_{ij}\norm{\mathbf y_i}^2$ over $j$ gives
-$d_i\norm{\mathbf y_i}^2$, and by symmetry of $A$ the last term gives
-the same total: $2\sum_id_i\norm{\mathbf y_i}^2=2\tr(Y^\top DY)$.
-The cross term is $2\sum_{i,j}A_{ij}\mathbf y_i^\top\mathbf y_j
-=2\tr(Y^\top AY)$. For the minimizers: every term
-$A_{ij}\norm{\mathbf y_i-\mathbf y_j}^2$ is non-negative, so the loss is $0$ if
-and only if $\mathbf y_i=\mathbf y_j$ whenever $A_{ij}>0$, and on a connected
-graph this propagates along paths.
+\begin{essproof}[1]{Expand the square}{graph-autoencoders:exr:2}
+Let $A$ be symmetric with non-negative entries, $d_i=\sum_jA_{ij}$ and $L=D-A$.
+
+\emph{Formula.} $\norm{\mathbf y_i-\mathbf y_j}^2
+=\norm{\mathbf y_i}^2-2\,\mathbf y_i^\top\mathbf y_j+\norm{\mathbf y_j}^2$. Multiply by $A_{ij}$ and sum.
+The first term gives $\sum_id_i\norm{\mathbf y_i}^2=\tr(Y^\top DY)$, and so does the last one, by symmetry. The
+middle one gives $-2\tr(Y^\top AY)$.
+
+\emph{Minimizers.} Every term of the sum is non-negative. If the sum is $0$, then
+$\mathbf y_i=\mathbf y_j$ for every edge, hence along every path: on a connected graph all are equal.
 \end{essproof}
 
-\begin{essex}[2]{First-order loss on the path $1-2-3$}%
-{graph-autoencoders:eq:l1_loss}
-Edges $\{1,2\}$, $\{2,3\}$, without weights. With $\mathbf y_1=(0,0)$,
-$\mathbf y_2=(1,0)$, $\mathbf y_3=(2,0)$: $\mathcal L_{1^{st}}=2(1+1)=4$. With
-$(0,0)$, $(5,5)$, $(10,10)$: $2(50+50)=200$, fifty times more, for the
-same shape $\sqrt{50}$ times as large. With the
-constraints of Laplacian eigenmaps for $d=1$ ($\mathbf y^\top D\mathbf y=1$,
-$\mathbf y^\top D\mathbf 1=0$), the minimum is
-$\mathbf y=\pm(1/\sqrt2,0,-1/\sqrt2)$, the generalized eigenvector
-($L\mathbf y=\mu D\mathbf y$) of the smallest allowed eigenvalue $\mu=1$,
-with $\mathcal L_{1^{st}}=2$ (\exr{graph-autoencoders:exr:3}).
+\begin{essex}[2]{The first-order loss of a path}{graph-autoencoders:ex:l1}
+On the path $1-2-3$ without weights, each of the two edges appears twice in the double sum:
+$\mathcal L_{1^{st}}=2\bigl(\norm{\mathbf y_1-\mathbf y_2}^2+\norm{\mathbf y_2-\mathbf y_3}^2\bigr)$.
+\begin{tight}
+  \item Embeddings $(0,0)$, $(1,0)$, $(2,0)$: $\mathcal L_{1^{st}}=2(1+1)=4$.
+  \item Embeddings $(0,0)$, $(5,5)$, $(10,10)$: $\mathcal L_{1^{st}}=2(50+50)=200$.
+\end{tight}
+The two configurations have the same shape, three equally spaced points on a line. The loss measures the
+lengths of the edges, not the quality of the arrangement; shrinking the embedding lowers it.
 \end{essex}
 
-\begin{essthm}[2]{The two terms are complementary}%
-{graph-autoencoders:eq:total_loss}
-In $\mathcal L_{total}=\mathcal L_{2^{nd}}+\alpha\mathcal L_{1^{st}}
-+\lambda\mathcal L_{reg}$:
+\esssection{The two terms together}
+
+\begin{essthm}[2]{Why SDNE needs both terms}{graph-autoencoders:sec:both}
+SDNE minimizes $\mathcal L_{2^{nd}}+\alpha\,\mathcal L_{1^{st}}+\lambda\,\mathcal L_{reg}$: a
+reconstruction of the rows, a penalty on the lengths of the edges, a penalty on the weights.
 \begin{tight}
-  \item $\mathcal L_{2^{nd}}$ alone only asks that each embedding carry
-        enough information to reconstruct its row; nothing makes
-        neighbours close, and two adjacent nodes with dissimilar
-        neighbourhoods (the two ends of a bridge between communities)
-        can be far apart;
-  \item $\mathcal L_{1^{st}}$ alone collapses all embeddings of a connected
-        graph;
-  \item together, reconstruction keeps the embeddings informative and
-        the first-order term arranges them so that edges are short.
+  \item \emph{Reconstruction alone}: nothing brings neighbours close.
+  \item \emph{First-order term alone}: all the embeddings of a connected graph can coincide.
+  \item \emph{Together}: the first keeps the embeddings informative, the second makes the edges short.
 \end{tight}
-Small $\alpha$ emphasizes reconstruction and leaves the global
-arrangement unconstrained; too large an $\alpha$ pulls all embeddings
-together. There is no universal value: $\mathcal L_{2^{nd}}$ sums $n^2$
-entries, $\mathcal L_{1^{st}}$ only $2\abs E$, and the size of the codes
-is not fixed, so $\alpha$ (like $\beta$ and $\lambda$) is tuned on each
-graph.
+\emph{Example.} Two complete graphs $\{1,2,3,4\}$ and $\{5,6,7,8\}$ are joined by the edge $\{2,5\}$.
+The nodes $2$ and $5$ have the neighbours $1,3,4,5$ and $2,6,7,8$: none in common. Only the first-order
+term brings them close.
+
+\emph{The choice of $\alpha$.} It is tuned on each graph: $\mathcal L_{2^{nd}}$ sums $n^2$ entries,
+$\mathcal L_{1^{st}}$ only $2\abs E$, and the size of the codes is not fixed. Too large an $\alpha$ pulls
+all the embeddings together.
 \end{essthm}
+
+\begin{essex}[1]{The complete loss on a cycle}{graph-autoencoders:ex:complete}
+Take the cycle $1-2-4-3-1$, with $\beta=5$, $\alpha=1$ and $\lambda=0.001$. The nodes $1$ and $4$ have
+the same row, and so have $2$ and $3$. Let $\mathbf y_1=\mathbf y_4=(0.5,0.5)$ and
+$\mathbf y_2=\mathbf y_3=(1,0.5)$, and let the decoder give
+\[
+\begin{aligned}
+  \mathbf A_1&=(0,1,1,0), & \tilde{\mathbf A}_1&=(0.05,0.90,0.85,0.10),\\
+  \mathbf A_2&=(1,0,0,1), & \tilde{\mathbf A}_2&=(0.90,0.05,0.10,0.92).
+\end{aligned}
+\]
+
+\emph{Second-order loss.} The node $1$ gives $0.0025+0.25+0.5625+0.01=0.825$, the node $2$ gives
+$0.25+0.0025+0.01+0.16=0.4225$. The two other nodes repeat them:
+$\mathcal L_{2^{nd}}=2(0.825+0.4225)=2.495$.
+
+\emph{First-order loss.} Each of the four edges has the squared length $0.5^2=0.25$ and counts twice:
+$\mathcal L_{1^{st}}=2$.
+
+\emph{Total}, with $\mathcal L_{reg}=100$: $2.495+2+0.1=4.595$.
+\end{essex}
 
 \esssection{What an adjacency-row encoder can distinguish}
 
-\begin{essthm}[3]{Identical rows give identical embeddings}%
-{graph-autoencoders:rem:identical}
-In SDNE the embedding is a function of the adjacency row,
-$\mathbf y_i=f(\mathbf A_i)$. If $\mathbf A_i=\mathbf A_j$, then $\mathbf y_i=\mathbf y_j$,
-whatever the loss and whatever the training. Moreover, in an undirected
-graph without self-loops, two nodes $i\ne j$ with identical rows are not
-adjacent and are structurally equivalent: the permutation that
-exchanges them and fixes the other nodes is an automorphism of the
-graph (a permutation $\pi$ with $A_{\pi(u)\pi(v)}=A_{uv}$ for all
-$u,v$). Consequently no method that uses the graph alone and commutes
-with a relabelling of the nodes can tell them apart. The converse is
-false: structurally
-equivalent nodes that are adjacent have different rows.
-\esswords{in the path $1-2-3$ nodes $1$ and $3$ always coincide; in a
-star all leaves do. The first-order term cannot change this: it acts on
-the parameters of $f$, and it never pushes nodes apart. Shallow
-embeddings can separate such nodes, but the graph does not say which
-one gets which vector: the choice comes from the initialization or from
-the sign of an eigenvector. To distinguish them the input must contain more than
-the structure: node features, or a one-hot identity ($X=I$ in
-the GAE below).}
+\begin{essthm}[3]{Identical rows give identical embeddings}{graph-autoencoders:rem:identical}
+Let $A$ be the adjacency matrix of an undirected graph without self-loops, and let two nodes $i\ne j$
+have identical rows, $\mathbf A_i=\mathbf A_j$.
+\begin{tight}
+  \item If the embedding is a function of the row, $\mathbf y_i=f(\mathbf A_i)$ as in SDNE, then
+        $\mathbf y_i=\mathbf y_j$, whatever the loss and the training.
+  \item The nodes $i$ and $j$ are not adjacent, and the permutation that exchanges them and fixes the
+        others is an automorphism: they are structurally equivalent.
+\end{tight}
+\esswords{the encoder sees a node only through its neighbours. In the path $1-2-3$ the nodes $1$ and $3$
+always coincide; in a star all the leaves do.}
+
+\emph{The converse is false.} Structurally equivalent nodes that are adjacent have different rows.
+
+\emph{How to separate such nodes?} The graph alone does not say which node gets which vector. The input
+must contain more: node features, or a different one-hot vector for each node.
 \end{essthm}
 
-\esstikz{\begin{tikzpicture}[font=\small,
+\esstikz{\begin{tikzpicture}[font=\small, baseline=(cap.base),
   nd/.style={circle, draw, thick, minimum size=0.6cm, inner sep=0pt}]
-  \begin{scope}
-    \node[nd, fill=orange!40] (a) at (0,0) {1};
-    \node[nd] (b) at (1.3,0) {2};
-    \node[nd, fill=orange!40] (c) at (2.6,0) {3};
+    \node[nd, fill=bookexample!40] (a) at (0,0) {1};
+    \node[nd] (b) at (1.2,0) {2};
+    \node[nd, fill=bookexample!40] (c) at (2.4,0) {3};
     \draw[thick] (a)--(b)--(c);
-    \node[font=\footnotesize] at (1.3,-1.4)
-      {$\mathbf A_1=\mathbf A_3=(0,1,0)$};
-  \end{scope}
-  \begin{scope}[xshift=5.2cm]
+    \node[font=\footnotesize] (cap) at (1.2,-1.4) {$\mathbf A_1=\mathbf A_3=(0,1,0)$};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[font=\small, baseline=(cap.base),
+  nd/.style={circle, draw, thick, minimum size=0.6cm, inner sep=0pt}]
     \node[nd] (o) at (0,0) {1};
     \foreach \k/\ang in {2/90,3/210,4/330}
-      {\node[nd, fill=orange!40] (l\k) at (\ang:1.05) {\k};
+      {\node[nd, fill=bookexample!40] (l\k) at (\ang:1.05) {\k};
        \draw[thick] (o)--(l\k);}
-    \node[font=\footnotesize] at (0,-1.4)
-      {$\mathbf A_2=\mathbf A_3=\mathbf A_4=(1,0,0,0)$};
-  \end{scope}
-  \begin{scope}[xshift=9.6cm]
-    \node[nd, fill=blue!25] (p) at (0,0.6) {1};
+    \node[font=\footnotesize] (cap) at (0,-1.4) {$\mathbf A_2=\mathbf A_3=\mathbf A_4=(1,0,0,0)$};
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[font=\small, baseline=(cap.base),
+  nd/.style={circle, draw, thick, minimum size=0.6cm, inner sep=0pt}]
+    \node[nd, fill=bookaccent!25] (p) at (0,0.6) {1};
     \node[nd] (q) at (1.1,0) {2};
-    \node[nd, fill=blue!25] (r) at (0,-0.6) {3};
+    \node[nd, fill=bookaccent!25] (r) at (0,-0.6) {3};
     \node[nd] (s) at (2.5,0) {4};
     \node[nd] (t) at (3.6,0.6) {5};
     \node[nd] (v) at (3.6,-0.6) {6};
-    \draw[thick] (p)--(q) (p)--(r) (q)--(r) (q)--(s) (s)--(t) (s)--(v)
-      (t)--(v);
-    \node[font=\footnotesize, align=center] at (1.8,-1.4)
-      {$\mathbf A_1=(0,1,1,0,0,0)\ne\mathbf A_3=(1,1,0,0,0,0)$};
-  \end{scope}
-\end{tikzpicture}}{Left and middle: nodes with identical adjacency rows
-(orange), the two ends of a path with three nodes and the three leaves
-of a star with centre $1$; SDNE gives the nodes of each orange group the
-same embedding. Right: in the running example of
-Chapter~\bk{ch:shallow-embeddings}, nodes $1$ and $3$ (blue) are
-exchanged by an automorphism but are adjacent, so their rows differ and
-SDNE can give them different embeddings.}
+    \draw[thick] (p)--(q) (p)--(r) (q)--(r) (q)--(s) (s)--(t) (s)--(v) (t)--(v);
+    \node[font=\footnotesize] (cap) at (1.8,-1.4) {$\mathbf A_1\ne\mathbf A_3$};
+\end{tikzpicture}}{Left and middle: the orange nodes of each graph have the same row, and SDNE gives them the
+same embedding. Right: the blue nodes $1$ and $3$ are exchanged by an automorphism but they are adjacent;
+their rows $(0,1,1,0,0,0)$ and $(1,1,0,0,0,0)$ differ, and SDNE can separate them (book,
+Figure~\bk{graph-autoencoders:fig:identical-rows}).}
 
 \esssection{Training and the karate club experiment}
 
 \begin{essmethod}[1]{train SDNE}
+Input: the adjacency matrix of a graph with $n$ nodes and $\abs E$ edges, the dimension $d$ of the
+embeddings, $\alpha$, $\beta$, $\lambda$. Output: the embeddings $\mathbf y_i$.
 \begin{steps}
   \item Initialize the weights of the encoder and of the decoder.
-  \item For each batch $\mathcal B$ of nodes: encode the rows, decode,
-        and compute $\mathcal L_{2^{nd}}$ over $i\in\mathcal B$,
-        $\mathcal L_{1^{st}}$ over $i,j\in\mathcal B$,
-        $\mathcal L_{reg}$ and $\mathcal L_{total}$; backpropagate and
-        update the weights (Adam, for instance).
-  \item Return the codes $\mathbf y_i$.
+  \item For each batch of nodes, encode their rows and decode the codes.
+  \item Compute the reconstruction term on the nodes of the batch, the first-order term on the edges
+        inside the batch, and the penalty on the weights.
+  \item Backpropagate and update the weights, with Adam for instance. Repeat for many epochs.
 \end{steps}
-Cost: the input and output layers have width $n$ and every entry of
-each reconstructed row enters the loss, so with a first hidden layer of
-width $h$ one epoch costs $O(n^2h)$ for $\mathcal L_{2^{nd}}$;
-$\mathcal L_{1^{st}}$ costs $O(\abs Ed)$. SDNE uses no
-node features and suits graphs of moderate size ($n^2$ entries per
-epoch). A new node whose links to the $n$ nodes are known can be encoded
-without retraining; the encoder does not apply to another graph. With
-batches, $\mathcal L_{1^{st}}$ sees only the edges inside a batch.
+\emph{Cost.} The input and output layers have the width $n$. With a first hidden layer of width $h$ one
+epoch costs $O(n^2h)$, and the first-order term $O(\abs Ed)$: SDNE suits graphs of moderate size.
+
+\emph{Limits.} SDNE uses no node features. A new node whose links to the $n$ nodes are known can be
+encoded without retraining, but the encoder does not apply to another graph.
 \end{essmethod}
 
-\begin{essex}[2]{SDNE on Zachary's karate club}%
-{graph-autoencoders:tab:karate}
-$34$ members, $78$ edges, two factions after the split of the club
-(instructor ``Mr.\ Hi'', node $0$, against the officer, node $33$).
-Encoder $34\to16\to2$, decoder $2\to16\to34$, $\tanh$ hidden units,
-linear code, sigmoid outputs, $\beta=5$, $\lambda=10^{-4}$, Adam, $3000$
-full-batch steps; a least-squares linear classifier on the two
-coordinates counts the members on the side of their faction; $20$ seeds
-per value of $\alpha$:
-\begin{center}\small
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-$\alpha$ & $0$ & $0.01$ & $0.1$ & $1$\\ \midrule
-Members on the correct side, mean & $87\%$ & $92\%$ & $93\%$ & $96\%$\\
-\quad worst and best run & $59$--$97\%$ & $62$--$97\%$ & $65$--$97\%$
-  & $85$--$97\%$\\
-Largest $\abs{y_{i,k}}$ (median over runs) & $18.3$ & $2.0$ & $0.92$
-  & $0.44$\\
-Mean squared reconstruction error & $0.026$ & $0.033$ & $0.043$
-  & $0.084$\\ \bottomrule
+\begin{essex}[2]{SDNE on Zachary's karate club}{graph-autoencoders:tab:karate}
+The graph has $34$ members of a club and $78$ edges. The club split into two factions, that of Mr.\ Hi
+(member $0$) and that of the officer (member $33$).
+
+SDNE is trained in dimension $2$ with $\beta=5$, without the factions. Then a linear classifier is fitted
+to the embeddings, and the members on the side of their own faction are counted. Over $20$ random
+initializations for each $\alpha$:
+\begin{center}
+\begin{tabular}{lcccc}
+weight $\alpha$ of the first-order term & $0$ & $0.01$ & $0.1$ & $1$\\
+\hline
+\rule{0pt}{2.5ex}correct side, mean & $87\%$ & $92\%$ & $93\%$ & $96\%$\\
+correct side, worst run & $59\%$ & $62\%$ & $65\%$ & $85\%$\\
+largest coordinate, median & $18.3$ & $2.0$ & $0.92$ & $0.44$\\
+mean squared reconstruction error & $0.026$ & $0.033$ & $0.043$ & $0.084$
 \end{tabular}
 \end{center}
-Reconstruction alone usually separates the factions (members of a
-faction have similar rows) but leaves the arrangement to the
-initialization; the first-order term makes the separation more reliable
-and contracts the codes, at the price of a reconstruction error about
-three times larger. For $\alpha=1$ node $8$ is misclassified in $19$
-runs out of $20$ (alone in $14$); it is also the one member that
-Zachary's minimum cut misassigned.
+\emph{Reconstruction alone} often separates the factions, whose members have similar rows, but the
+arrangement depends on the initialization.
+
+\emph{The first-order term} makes the separation more reliable and contracts the codes. The price is a
+larger reconstruction error.
 \end{essex}
 
 \esstikz{\begin{tikzpicture}
@@ -282,14 +305,14 @@ Zachary's minimum cut misassigned.
   legend pos=outer north east, legend style={font=\scriptsize},
   legend cell align=left, tick label style={font=\scriptsize},
   label style={font=\small}]
-\addplot[only marks, mark=*, mark size=2pt, blue!70] coordinates {
+\addplot[only marks, mark=*, mark size=2.2pt, bookaccent] coordinates {
   (-0.254,0.140) (-0.157,0.166) (0.088,0.123) (-0.197,0.064)
   (-0.339,-0.155) (-0.414,-0.171) (-0.408,-0.177) (-0.163,0.023)
   (0.048,-0.052) (-0.280,-0.146) (-0.218,-0.140) (-0.207,-0.012)
   (-0.103,0.012) (-0.359,-0.395) (-0.209,-0.071) (-0.125,-0.065)
   (-0.209,-0.071)};
 \addlegendentry{Mr.\ Hi's faction}
-\addplot[only marks, mark=square*, mark size=2pt, red!70] coordinates {
+\addplot[only marks, mark=square*, mark size=2.2pt, bookpitfall] coordinates {
   (0.011,-0.121) (0.055,-0.215) (0.055,-0.215) (0.055,-0.215)
   (0.055,-0.215) (0.055,-0.215) (0.118,-0.277) (0.101,-0.160)
   (0.149,-0.169) (-0.005,-0.365) (0.145,-0.181) (0.057,-0.112)
@@ -303,147 +326,199 @@ Zachary's minimum cut misassigned.
 \node[font=\scriptsize, anchor=west] at (axis cs:0.275,-0.10) {33};
 \node[font=\scriptsize, anchor=north west] at (axis cs:0.05,-0.05) {8};
 \end{axis}
-\end{tikzpicture}}{SDNE embedding of the karate club graph ($d=2$,
-$\alpha=1$, seed $0$; the book's computed values,
-Figure~\bk{graph-autoencoders:fig:karate}). Blue discs: Mr.\ Hi's
-faction; red squares: the officer's faction; nodes with identical
-adjacency rows are superposed. Dashed line: the least-squares linear
-separator $y_{i,2}=1.513\,y_{i,1}-0.034$. Node $0$ is the instructor, node $33$
-the officer; node $8$, of Mr.\ Hi's faction, is the only member on the
-wrong side.}
+\end{tikzpicture}}{SDNE embedding of the karate club graph in dimension $2$, for $\alpha=1$ and one initialization. Blue
+discs: Mr.\ Hi's faction; red squares: the officer's faction. Members with identical rows are superposed.
+The dashed line separates the factions; the member $8$, of Mr.\ Hi's faction, is the only one on the
+wrong side (book, Figure~\bk{graph-autoencoders:fig:karate}).}
 
 \esssection{Graph autoencoders with a GNN encoder: GAE and VGAE}
 
-\begin{essdef}[3]{Graph autoencoder (GAE)}{ch:graph-autoencoders}
-Kipf and Welling (2016). Given $r$ features per node, in the rows of $X\in\R^{n\times r}$ (or $X=I$ without features), the encoder is a two-layer GCN that
-computes all embeddings at once,
+\begin{essdef}[3]{Graph autoencoder (GAE)}{graph-autoencoders:def:gae}
+Let a graph with $n$ nodes have the adjacency matrix $A$ and $r$ features per node, in the rows of
+$X\in\R^{n\times r}$ ($X=I$ without features). The model is due to Kipf and Welling (2016).
+
+\emph{Encoder}: a graph convolutional network (GCN) with two layers and the weights
+$W^{(0)}$, $W^{(1)}$,
 \[
-  Y=\hat P\,\mathrm{ReLU}\bigl(\hat PXW^{(0)}
-  \bigr)W^{(1)}\in\R^{n\times d},\qquad
+  Y=\hat P\,\mathrm{ReLU}\bigl(\hat PXW^{(0)}\bigr)W^{(1)}\in\R^{n\times d},\qquad
   \hat P=\hat D^{-1/2}\hat A\hat D^{-1/2},
 \]
-where $\hat A=A+I$ is the adjacency matrix with self-loops,
-$\hat D$ its diagonal degree matrix, and $W^{(0)},W^{(1)}$
-the weights of the two layers; $\mathbf y_i$ is the vector of the entries of
-row $i$ of $Y$. The decoder predicts each edge from an
-inner product, $\tilde A_{ij}=\sigma(\mathbf y_i^\top\mathbf y_j)$ with
-$\sigma(x)=1/(1+e^{-x})$, and training minimizes the weighted binary
-cross-entropy
+with $\hat A=A+I$ and its diagonal degree matrix $\hat D$. The embedding $\mathbf y_i$ is read in the
+$i$-th row of $Y$.
+
+\emph{Decoder}: the probability of the edge $\{i,j\}$ is $\tilde A_{ij}=\sigma(\mathbf y_i^\top\mathbf y_j)$,
+with $\sigma(x)=1/(1+e^{-x})$.
+
+\emph{Loss}: the weighted cross-entropy
 \[
   \mathcal L_{\text{GAE}}=-\sum_{i\ne j}\Bigl[w\,A_{ij}\log\tilde A_{ij}
   +(1-A_{ij})\log(1-\tilde A_{ij})\Bigr],
 \]
-where $w$, the ratio of non-edges to edges, plays the role of SDNE's
-$\beta^2$. (The diagonal is left out, since
-$\sigma(\norm{\mathbf y_i}^2)\ge\frac12$; Kipf and Welling keep it with
-$A_{ii}=1$.)
-\esswords{the decoder has no parameters, so, as for shallow embeddings,
-the geometry of the embeddings must itself encode the edges. Because
-the encoder is a GCN, it uses node features and applies to nodes or
-graphs not seen in training whenever their features and neighbourhoods
-are known; the number of parameters then does not depend on $n$, but the
-sum over all pairs costs $O(n^2d)$ unless non-edges are sampled.}
+where $w$ is the number of non-edges divided by the number of edges.
+\esswords{the decoder has no parameters, so the geometry of the embeddings must encode the edges. With
+true features the encoder applies to nodes and graphs not seen in training.}
 \end{essdef}
 
-\begin{essthm}[2]{A limit of the inner-product decoder}%
-{graph-autoencoders:prop:decoder-limit}
-$\sigma(\mathbf y_i^\top\mathbf y_j)>\frac12$ exactly when
-$\mathbf y_i^\top\mathbf y_j>0$. If a node $c$ is adjacent to $m\ge1$ nodes, no two of
-which are adjacent, and all these pairs are predicted correctly
-($\mathbf y_c^\top\mathbf y_i>0$, and $\mathbf y_i^\top\mathbf y_j<0$ for $i\ne j$), then
-$\mathbf y_1,\dots,\mathbf y_m\in\R^d$ are linearly independent, so $m\le d$.
-\esswords{a star with more than $d$ leaves cannot be represented at the
-threshold $\frac12$, whatever the encoder ($d$ leaves can); a bias in the decoder,
-$\sigma(\mathbf y_i^\top\mathbf y_j+b)$, removes this obstruction.}
+\begin{essex}[2]{An inner-product decoder on a path}{graph-autoencoders:ex:gae}
+Let the path $1-2-3$ have the embeddings $\mathbf y_1=(1,2)$, $\mathbf y_2=(2,0)$, $\mathbf y_3=(1,-2)$.
+The inner products are $2$ for the two edges and $1-4=-3$ for the pair $\{1,3\}$, which is not an edge.
+
+The predicted probabilities are $\sigma(2)\approx0.88$ and $\sigma(-3)\approx0.05$, with $\sigma$ the
+sigmoid: all the pairs are on the right side of $\frac12$.
+
+\emph{Loss} with the weight $w=1$, each pair counted in its two orders:
+$2(2\cdot0.127+0.049)\approx0.60$.
+\end{essex}
+
+\begin{essthm}[2]{A limit of the inner-product decoder}{graph-autoencoders:prop:decoder-limit}
+A decoder $\sigma(\mathbf y_i^\top\mathbf y_j)$, with $\sigma$ the sigmoid, predicts an edge (a probability
+greater than $\frac12$) exactly when $\mathbf y_i^\top\mathbf y_j>0$, that is, when the angle of the two
+vectors is acute.
+
+Let a node $c$ be adjacent to $m\ge1$ nodes $1,\dots,m$, no two of which are adjacent. Suppose that
+embeddings in $\R^d$ predict all these pairs correctly:
+\[
+  \mathbf y_c^\top\mathbf y_i>0\ \text{ for }i\le m,\qquad
+  \mathbf y_i^\top\mathbf y_j<0\ \text{ for }i\ne j .
+\]
+Then $\mathbf y_1,\dots,\mathbf y_m$ are linearly independent; therefore $m\le d$.
+\esswords{a star with more than $d$ leaves is out of reach in dimension $d$, whatever the encoder. With
+$d$ leaves it is possible.}
+
+\emph{A bias removes the obstruction.} With $\sigma(\mathbf y_i^\top\mathbf y_j+b)$, $d=1$ and $b=-2$, give
+$3$ to the centre and $1$ to every leaf: $3-2=1>0$ for the edges, $1-2=-1<0$ for two leaves, whatever
+their number.
 \end{essthm}
 
-\begin{essdef}[2]{Variational graph autoencoder (VGAE)}%
-{ch:graph-autoencoders}
-With the notation of the GAE box, two GCN heads output for each node a
-mean $\boldsymbol\mu_i\in\R^d$ and log-variances $\log\mathbf s_i^2\in\R^d$
-(standard deviations $\mathbf s_i$; the letter $\sigma$ is the sigmoid). The
-approximate posterior has independent Gaussian coordinates,
-$q(Y\mid X,A)=\prod_{i=1}^n\mathcal N\bigl(\mathbf y_i;
-\boldsymbol\mu_i,\diag(\mathbf s_i^2)\bigr)$, sampled by the
-reparametrization trick $\mathbf y_i=\boldsymbol\mu_i+\mathbf s_i\odot
-\boldsymbol\varepsilon_i$, $\boldsymbol\varepsilon_i\sim\mathcal
-N(0,I)$. The prior is $\mathbf y_i\sim\mathcal N(0,I)$, independent,
-and the loss is the negative evidence lower bound
+\esstikz{\begin{tikzpicture}[scale=0.85, baseline=(current bounding box.north), font=\small, >={Stealth}]
+  \fill[bookaccent!10] (0,-2.3) rectangle (2.6,2.3);
+  \draw[dashed, gray] (0,-2.3) -- (0,2.3);
+  \draw[->, very thick, bookaccent] (0,0) -- (2,0) node[right] {$\mathbf y_c$};
+  \draw[->, very thick, bookexample] (0,0) -- (1,2) node[right] {$\mathbf y_1$};
+  \draw[->, very thick, bookexample] (0,0) -- (1,-2) node[right] {$\mathbf y_2$};
+  \fill (0,0) circle (1.6pt);
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[scale=0.85, baseline=(current bounding box.north), font=\small, >={Stealth}]
+  \begin{scope}
+    \clip (-2.4,-2.3) rectangle (2.4,2.3);
+    \fill[bookaccent!10, rotate=30] (0,-4) rectangle (4,4);
+    \draw[dashed, gray, rotate=30] (0,-4) -- (0,4);
+  \end{scope}
+  \draw[->, very thick, bookaccent] (0,0) -- (30:1.8) node[above right=-2pt] {$\mathbf y_c$};
+  \foreach \a/\k/\p in {90/1/left, 210/2/below, 330/3/below}
+    \draw[->, very thick, bookexample] (0,0) -- (\a:1.8) node[\p] {$\mathbf y_{\k}$};
+  \fill (0,0) circle (1.6pt);
+\end{tikzpicture}}{A centre $\mathbf y_c$ (blue) and its leaves (orange) in the plane. The vectors that make an
+acute angle with the centre fill the light blue half-plane. Left: two leaves with an obtuse angle.
+Right: three leaves with an angle of $120^\circ$ between any two; no half-plane contains the three, and
+here $\mathbf y_2$ is outside (book, Figure~\bk{graph-autoencoders:fig:star}).}
+
+\begin{essproof}[1]{One vector written in two ways}{graph-autoencoders:prop:decoder-limit}
+Let $\mathbf y_c^\top\mathbf y_i>0$ for $i\le m$ and $\mathbf y_i^\top\mathbf y_j<0$ for $i\ne j$. Suppose
+that $\sum_ia_i\mathbf y_i=\mathbf0$, and separate the signs of the coefficients:
+\[
+  \mathbf v=\sum_{a_i>0}a_i\,\mathbf y_i=\sum_{a_j<0}\abs{a_j}\,\mathbf y_j .
+\]
+
+\emph{The vector is $\mathbf0$.} The product of the two forms is
+$\norm{\mathbf v}^2=\sum a_i\abs{a_j}\,\mathbf y_i^\top\mathbf y_j\le0$, because $i\ne j$ in every term.
+
+\emph{No coefficient is left.} $0=\mathbf y_c^\top\mathbf v=\sum_{a_i>0}a_i\,\mathbf y_c^\top\mathbf y_i$ is a sum
+of positive terms, so there are none; likewise for the second form. All the $a_i$ are $0$: the vectors are
+linearly independent.
+\end{essproof}
+
+\begin{essdef}[2]{Variational graph autoencoder (VGAE)}{graph-autoencoders:sec:vgae}
+Let a graph have $n$ nodes, the adjacency matrix $A$ and the features $X$. The encoder gives a
+distribution for each embedding instead of a point.
+
+\emph{Model.} The embeddings $\mathbf y_1,\dots,\mathbf y_n\in\R^d$ are independent, each
+$\mathcal N(\mathbf0,I)$. Given them the edges are independent, with
+$p(A_{ij}=1\mid\mathbf y_i,\mathbf y_j)=\sigma(\mathbf y_i^\top\mathbf y_j)$ for $i<j$, $\sigma$ being the
+sigmoid.
+
+\emph{Approximate posterior.} A GCN with two output layers gives for each node a mean $\boldsymbol\mu_i$
+and a vector $\log\mathbf s_i^2$ of log-variances:
+$q(Y\mid X,A)=\prod_i\mathcal N\bigl(\mathbf y_i;\boldsymbol\mu_i,\diag(\mathbf s_i^2)\bigr)$. A sample
+is $\mathbf y_i=\boldsymbol\mu_i+\mathbf s_i\odot\boldsymbol\varepsilon_i$ with
+$\boldsymbol\varepsilon_i\sim\mathcal N(\mathbf0,I)$, so that gradients pass through
+$\boldsymbol\mu_i$ and $\mathbf s_i$.
+
+\emph{Loss}: the negative evidence lower bound, at least $-\log p(A)$,
 \[
   -\E_q\Bigl[\sum_{i<j}\log p(A_{ij}\mid\mathbf y_i,\mathbf y_j)\Bigr]
-  +\sum_i\mathrm{KL}\bigl(\mathcal N(\boldsymbol\mu_i,\diag(\mathbf s_i^2))
-  \,\|\,\mathcal N(0,I)\bigr),
+  +\sum_{i=1}^n\mathrm{KL}\bigl(\mathcal N(\boldsymbol\mu_i,\diag(\mathbf s_i^2))
+  \,\|\,\mathcal N(\mathbf0,I)\bigr).
 \]
-with the inner-product likelihood $p(A_{ij}=1\mid\mathbf y_i,\mathbf y_j)
-=\sigma(\mathbf y_i^\top\mathbf y_j)$, the expectation being over
-$Y\sim q(\cdot\mid X,A)$. The KL
-term has the closed form (\exr{graph-autoencoders:exr:4})
-\[
-  \mathrm{KL}\bigl(\mathcal N(\boldsymbol\mu,\diag(\mathbf s^2))\,\|\,
-  \mathcal N(0,I)\bigr)
-  =\frac12\sum_{k=1}^d\bigl(\mu_k^2+s_k^2-1-\log s_k^2\bigr);
-\]
-for $\boldsymbol\mu=(1,0)$, $\mathbf s=(1,\frac12)$ it is
-$\frac12(1+0.636)\approx0.818$.
-
-\emph{Link prediction}: edges are removed before training, and the model
-must score them above as many random non-edges. The AUC is the proportion
-of couples (removed edge, non-edge) in the right order, a tie counting
-for $\frac12$; the average precision averages, over the removed edges,
-the proportion of removed edges among the pairs ranked at or above it.
-Kipf and Welling report (three citation networks;
-quoted in the book) that GAE and VGAE without node features are comparable
-to spectral clustering and DeepWalk, and that the node features improve
-their results significantly.
+\esswords{the first term asks for a good reconstruction, the second keeps the posterior of each node
+close to the prior.}
 \end{essdef}
 
-\begin{essdef}[0]{Other variants}{ch:graph-autoencoders}
-\emph{Graph attention autoencoders} replace
-the fixed weights $\hat P_{ij}$ of the GCN aggregation by weights
-$a_{ij}\ge0$ computed by the network, and reconstruct the node features. \emph{Deep Graph Infomax} drops
-reconstruction and trains the encoder to make the mutual information
-between node embeddings and a summary of the whole graph large, through a
-contrastive objective.
+\begin{essthm}[2]{The divergence from the standard Gaussian}{graph-autoencoders:exr:4}
+For $\boldsymbol\mu\in\R^d$ and standard deviations $\mathbf s\in\R^d$ with positive coordinates,
+\[
+  \mathrm{KL}\bigl(\mathcal N(\boldsymbol\mu,\diag(\mathbf s^2))\,\|\,\mathcal N(\mathbf0,I)\bigr)
+  =\frac12\sum_{k=1}^d\bigl(\mu_k^2+s_k^2-1-\log s_k^2\bigr).
+\]
+\esswords{it is $0$ only for $\boldsymbol\mu=\mathbf0$ and all $s_k=1$.}
+
+\emph{Example.} For $\boldsymbol\mu=(1,0)$ and $\mathbf s=(1,\frac12)$ the two coordinates give $1$ and
+$\frac14-1+\log4\approx0.636$, so the divergence is $\frac12(1+0.636)\approx0.818$.
+\end{essthm}
+
+\begin{essdef}[2]{Evaluation by link prediction: AUC and AP}{graph-autoencoders:sec:link-prediction}
+Some edges are removed before the training. Then the model gives a score to the removed edges and to as
+many random pairs that are not edges.
+
+\emph{AUC}: the proportion of the couples (removed edge, non-edge) in which the removed edge has the
+larger score, a tie counting for $\frac12$. Scores without information give about $\frac12$.
+
+\emph{AP} (average precision): rank all the pairs by decreasing score. For each removed edge take the
+proportion of removed edges among the pairs ranked at or above it, and average.
+
+\emph{Example.} The removed edges have the scores $0.9$ and $0.6$, the non-edges $0.7$ and $0.2$. Only the
+couple $(0.6,0.7)$ is in the wrong order: AUC $=\frac34$. The removed edges are at the ranks $1$ and $3$:
+AP $=\frac12\bigl(1+\frac23\bigr)=\frac56\approx0.83$.
+\end{essdef}
+
+\begin{essdef}{Two other models}{graph-autoencoders:sec:variants}
+\emph{Graph attention autoencoders} replace the fixed weights of the GCN by attention weights that the
+network computes, and they reconstruct the node features.
+
+\emph{Deep Graph Infomax} reconstructs nothing. It trains the encoder with a contrastive objective: a
+classifier must tell the pairs (embedding of a node, summary of the graph) from pairs whose embedding
+comes from a corrupted graph.
 \end{essdef}
 
 \begin{esspitfall}
 \begin{tight}
-  \item Training a graph autoencoder with the plain squared error: on a
-        sparse graph the all-zero output has a small mean error,
-        $\bar d/n$, and a weak model stops near it.
-  \item Thinking that an edge weighs $\beta$ times a non-edge in
-        $\mathcal L_{2^{nd}}$: the factor is inside the square, so it is
-        $\beta^2$. In GAE the weight $w$ multiplies the log term
-        directly.
-  \item Forgetting the factor $2$ in $\mathcal L_{1^{st}}$: the double
-        sum over $(i,j)$ visits each edge twice. Alone, or with a very
-        large $\alpha$, this term collapses all embeddings to one point.
-  \item Expecting SDNE to separate nodes with identical rows by
-        changing the loss or training longer: $\mathbf y_i=f(\mathbf A_i)$
-        makes it impossible.
-  \item Believing that structurally equivalent nodes always get the
-        same SDNE embedding: only identical rows force it, and adjacent
-        equivalent nodes have different rows.
-  \item Judging an embedding from a single run: on the karate club the
-        result for $\alpha=0$ ranges from $59\%$ to $97\%$ over $20$
-        seeds.
+  \item \emph{The weight is inside the square}: in the second-order loss of SDNE an edge weighs
+        $\beta^2$ times a non-edge, not $\beta$ times. In the GAE the weight $w$ multiplies the
+        logarithm directly.
+  \item \emph{The factor $2$}: the sum over $(i,j)$ in the first-order loss visits each edge twice.
+  \item \emph{Longer training does not separate two nodes with identical rows}: SDNE computes the
+        embedding from the row.
+  \item \emph{Structurally equivalent nodes can have different embeddings} in SDNE: only identical rows
+        force equality.
+  \item \emph{One run proves little}: on the karate club, without the first-order term, the members on
+        the correct side go from $59\%$ to $97\%$ over $20$ initializations.
+  \item \emph{The diagonal is left out of the loss of the GAE}: $\norm{\mathbf y_i}^2\ge0$, so the decoder
+        gives at least $\frac12$ to the pair $(i,i)$. Kipf and Welling keep these pairs, with
+        $A_{ii}=1$.
 \end{tight}
 \end{esspitfall}
 
 \begin{essexercises}
 \begin{tight}
-  \item \exr{graph-autoencoders:exr:1}: compare the reconstruction
-        losses of the zero and constant outputs on a sparse graph, and
-        find the $\beta$ from which predicting edges pays.
-  \item \exr{graph-autoencoders:exr:2}: prove
-        $\mathcal L_{1^{st}}=2\tr(Y^\top LY)$ and find its
-        minimizers on a connected graph.
-  \item \exr{graph-autoencoders:exr:3}: Laplacian eigenmaps on the path
-        with three nodes through the generalized eigenproblem
-        $L\mathbf y=\mu D\mathbf y$; why free embeddings can separate
-        nodes $1$ and $3$ while SDNE cannot.
-  \item \exr{graph-autoencoders:exr:4}: closed form of the KL divergence
-        between a diagonal Gaussian and the standard Gaussian, and a
-        numerical value.
+  \item \exr{graph-autoencoders:exr:1}: with the weights of SDNE the constant output $\frac12$ is better
+        than the output $0$ when $\beta^2>\frac{n-\bar d}{3\bar d}$; for $n=1000$ nodes of average degree
+        $\bar d=10$, $\beta>5.74$.
+  \item \exr{graph-autoencoders:exr:2}: $\mathcal L_{1^{st}}=2\tr(Y^\top LY)$, and on a connected graph
+        the minimizers are the configurations with equal embeddings.
+  \item \exr{graph-autoencoders:exr:3}: on the path $1-2-3$ Laplacian eigenmaps in dimension $1$ give
+        $\pm(\frac1{\sqrt2},0,-\frac1{\sqrt2})$. The nodes $1$ and $3$ are separated, because the
+        embeddings are free variables and not functions of the rows.
+  \item \exr{graph-autoencoders:exr:4}: the closed form of the divergence of the VGAE; $0.818$ for
+        $\boldsymbol\mu=(1,0)$, $\mathbf s=(1,\frac12)$.
 \end{tight}
 \end{essexercises}
