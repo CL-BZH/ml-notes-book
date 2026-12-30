@@ -2646,11 +2646,13 @@ one with the identity Jacobian: each loss acts only on the step that produced it
 dependency across steps is learned through the gradient.
 
 \emph{In the example.} The first chunk gives $0$ because $h_0 = 0$. The third one gives the same $\delta_3h_2^\top$ as the full backward pass, because there is no loss after $t = 3$. In the second one, $W_{ho}^\top\bar o_2 = (0.3447,\ -1.0342)$ is multiplied by $1 - h_2^2 = (0.4077,\ 0.9243)$, which gives $(0.1405,\ -0.9559)$ instead of $\delta_2 = (0.1511,\ -0.5742)$. The sum is
-\begin{align*}
-  \begin{bmatrix}0.1405\\ -0.9559\end{bmatrix}\begin{bmatrix}0.7616 & -0.4621\end{bmatrix} + \begin{bmatrix}-0.2138 & 0.0765\\ 0.6343 & -0.2268\end{bmatrix}
-  &= \begin{bmatrix}0.1070 & -0.0649\\ -0.7280 & 0.4417\end{bmatrix} + \begin{bmatrix}-0.2138 & 0.0765\\ 0.6343 & -0.2268\end{bmatrix}\\
-  &= \begin{bmatrix}-0.1067 & 0.0115\\ -0.0937 & 0.2149\end{bmatrix} ,
-\end{align*}
+\[
+  \begin{bmatrix}0.1405\\ -0.9559\end{bmatrix}\begin{bmatrix}0.7616 & -0.4621\end{bmatrix} + \delta_3h_2^\top
+  = \begin{bmatrix}0.1070 & -0.0649\\ -0.7280 & 0.4417\end{bmatrix} + \begin{bmatrix}-0.2138 & 0.0765\\ 0.6343 & -0.2268\end{bmatrix}
+\]
+\[
+  = \begin{bmatrix}-0.1067 & 0.0115\\ -0.0937 & 0.2149\end{bmatrix} ,
+\]
 rounded to four decimals after a computation in full precision.
 
 \solution{rnn-bptt:exr:6}
@@ -2694,8 +2696,15 @@ mixture.
 \section{\nameref*{ch:sequence-models}}
 
 \solution{sequence-models:exr:1}
-$h'_1$ has seen $x_5$ and is stored at $t = 5$; $h'_2$: $x_{4:5}$, at $t = 4$; $h'_3$: $x_{3:5}$, at $t = 3$; $h'_4$: $x_{2:5}$, at $t = 2$; $h'_5$: $x_{1:5}$, at $t = 1$. In
-general $h'_k$ is stored at $t = T - k + 1$ and has seen $x_{t:T}$.
+The forward RNN reads $(x_5, x_4, x_3, x_2, x_1)$, so $h'_k$ has seen the first $k$ of these elements, and the second flip sends the position $k$ to $t = 5 - k + 1 = 6 - k$:
+\begin{center}
+\begin{tabular}{l|ccccc}
+state & $h'_1$ & $h'_2$ & $h'_3$ & $h'_4$ & $h'_5$\\\hline
+inputs seen & $x_5$ & $x_{4:5}$ & $x_{3:5}$ & $x_{2:5}$ & $x_{1:5}$\\
+stored at $t$ & $5$ & $4$ & $3$ & $2$ & $1$
+\end{tabular}
+\end{center}
+In general $h'_k$ is stored at $t = T - k + 1$ and has seen $x_{t:T}$.
 
 \solution{sequence-models:exr:2}
 Take the state $s_t = (h_t, c_t)$: the LSTM equations define $s_t = F(s_{t-1}, x_t)$ with $s_0$ fixed, so the induction of
@@ -2717,11 +2726,18 @@ any single distribution. The proof of \cref{sequence-models:prop:normalized} fai
 factor of $x_1$ depends on $x_1$ through its conditioning.
 
 \solution{sequence-models:exr:5}
-$-\log\mathcal N(x_t;\mu_t,\sigma^2I) = \frac d2\log(2\pi\sigma^2) + \norm{x_t - \mu_t}^2/(2\sigma^2)$. With $\sigma$ fixed, the first term is a constant and the second
-is proportional to the squared error, so the negative log-likelihood is an increasing affine
-function of $\sum_t\norm{x_t - \mu_t}^2$. If the network outputs $\log\sigma_t^2$, the loss becomes
-$\frac12\sum_{t,j}\bigl(\log\sigma_{t,j}^2 + (x_{t,j} - \mu_{t,j})^2/\sigma_{t,j}^2\bigr)$ plus a constant: a squared error weighted by the predicted
-precision, plus a penalty on large variances. The model can declare itself uncertain where
+The density of $\mathcal N(\mu_t, \sigma^2I)$ at $x_t$ is $(2\pi\sigma^2)^{-d/2}\exp\bigl(-\norm{x_t - \mu_t}^2/(2\sigma^2)\bigr)$. Summing over $t$,
+\[
+  -\log p_\theta(x_{1:T}) = -\sum_{t=1}^T\log p_\theta(x_t\mid x_{<t}) = \frac{Td}2\log(2\pi\sigma^2) + \frac1{2\sigma^2}\sum_{t=1}^T\norm{x_t - \mu_t}^2 .
+\]
+With $\sigma$ fixed, the first term does not depend on the parameters $\theta$, and the factor $1/(2\sigma^2)$ is positive. So maximizing the likelihood is the same as minimizing $\sum_t\norm{x_t - \mu_t}^2$.
+
+If the network also outputs the numbers $\log\sigma_{t,j}^2$, the density of $x_t$ is a product of $d$ Gaussian densities in one variable, and the loss becomes
+\[
+  \frac12\sum_{t=1}^T\sum_{j=1}^d\Bigl(\log\sigma_{t,j}^2 + \frac{(x_{t,j} - \mu_{t,j})^2}{\sigma_{t,j}^2}\Bigr) + \frac{Td}2\log(2\pi) :
+\]
+a squared error weighted by the predicted
+precision $1/\sigma_{t,j}^2$, plus a penalty on large variances. The model can declare itself uncertain where
 errors are large; the variance must be kept away from $0$ in practice (a lower bound or a
 softplus), since the loss tends to $-\infty$ if an error is exactly $0$ and its variance shrinks.
 
