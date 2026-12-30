@@ -3327,30 +3327,69 @@ repulsion.
 \section{\nameref*{ch:contrastive-practice}}
 
 \solution{contrastive-practice:exr:1}
-For view $3$ the logits are $s_{31}/\tau = -0.3473$, $s_{32}/\tau = 0.3473$ and $s_{34}/\tau = 1.5321$ (partner), with exponentials $0.7066$, $1.4152$, $4.6278$.
-So $\ell_3 = -\log(4.6278/6.7496) = 0.3774$. As $\tau\to0$, every anchor's partner has a strictly larger similarity than its
-negatives (check each row of $S$), so every $\ell_i\to0$ and $\mathcal L\to0$. As $\tau\to\infty$, every softmax becomes uniform over the
-$3$ candidates and $\mathcal L\to\log3 = 1.0986$.
+\emph{The loss of view $3$.} The partner is view $4$. With $\tau = 0.5$ the logits are $s_{31}/\tau = -0.3473$, $s_{32}/\tau = 0.3473$ and $s_{34}/\tau = 1.5321$, with the exponentials $0.7066$, $1.4152$ and $4.6278$, whose sum is $6.7496$.
+So $\ell_3 = -\log(4.6278/6.7496) = 0.3774$.
+
+\smallskip
+\emph{Small $\tau$.} In each row of $S$ the similarity of the partner is strictly larger than those of the two negatives: $0.9397$ against $-0.1736$ and $-0.7660$ in row $1$; $0.9397$ against $0.1736$ and $-0.5$ in row $2$; $0.7660$ against $-0.1736$ and $0.1736$ in row $3$; $0.7660$ against $-0.7660$ and $-0.5$ in row $4$. By \cref{contrastive-learning:prop:temperature}, every $\ell_i\to0$ as $\tau\to0$, and $\mathcal L\to0$.
+
+\smallskip
+\emph{Large $\tau$.} By the same proposition, $\ell_i\to\log3$ as $\tau\to\infty$, since each view has $3$ candidates: every softmax becomes uniform. Hence $\mathcal L\to\log3 = 1.0986$.
 
 \solution{contrastive-practice:exr:2}
-$\norm{a - b}^2 = \norm a^2 + \norm b^2 - 2a^\top b = 2 - 2a^\top b$. Hence $\phi(x)^\top\phi(y) = 1 - \frac12\norm{\phi(x) - \phi(y)}^2$, and taking expectations over positive pairs,
-$-\frac1\tau\E[\phi(x)^\top\phi(y)] = -\frac1\tau + \frac1{2\tau}\mathcal L_{\mathrm{align}}$.
+For unit vectors,
+\[
+  \norm{a - b}^2 = (a - b)^\top(a - b) = \norm a^2 - 2a^\top b + \norm b^2 = 2 - 2a^\top b .
+\]
+With $a = \phi(x)$ and $b = \phi(y)$ this gives $\phi(x)^\top\phi(y) = 1 - \frac12\norm{\phi(x) - \phi(y)}^2$. Take the expectation over the positive pairs $(x, y)$ and multiply by $-\frac1\tau$:
+\[
+  -\frac1\tau\E\bigl[\phi(x)^\top\phi(y)\bigr] = -\frac1\tau + \frac1{2\tau}\E\bigl[\norm{\phi(x) - \phi(y)}^2\bigr] = \frac1{2\tau}\mathcal L_{\mathrm{align}} - \frac1\tau .
+\]
 
 \solution{contrastive-practice:exr:3}
-SimCLR: each of the $2B = 8192$ views has $2B - 2 = 8190$ negatives, and all $8192$ embeddings carry gradients.
-MoCo: each of the $256$ queries has $65\,536$ negatives from the queue; only the $256$ queries carry gradients, the $256$ new
-keys are computed without gradient, and the queued keys are not recomputed.
+\emph{SimCLR.} A batch of $B = 4096$ images gives $2B = 8192$ views. Each view is an anchor, and its negatives are all the views except itself and its partner: $2B - 2 = 8190$ negatives. All the $8192$ embeddings are computed by the encoder that is trained, and the gradient flows through all of them: the memory of the backward pass grows with $B$.
+
+\smallskip
+\emph{MoCo.} Each of the $B = 256$ queries has $K = 65\,536$ negatives, all from the queue. Each step computes $256$ queries with the query encoder, and the gradient flows through these $256$ embeddings only. It also computes the $256$ new
+keys with the key encoder, without gradient. The keys of the queue are stored vectors, which are not recomputed. So MoCo has eight times as many negatives as this SimCLR, and $32$ times fewer embeddings in the backward pass.
 
 \solution{contrastive-practice:exr:4}
-Unrolling, $\theta_k^{(t)} = m^t\theta_k^{(0)} + (1 - m)\sum_{j=0}^{t-1}m^j\theta_q^{(t-j)}$: the query parameters of $j$ steps ago have weight $(1 - m)m^j$. For $j = 1000$:
-$0.001\times0.999^{1000} = 0.001\times0.368 = 3.7\times10^{-4}$. The last $n$ steps have total weight $1 - m^n$, which is $1 - e^{-1}\approx63\%$ for
-$n = -1/\log m\approx1000$: the key encoder averages the query encoder over about the last thousand steps.
+Write $\theta_k^{(t)}$ and $\theta_q^{(t)}$ for the parameters of the two encoders at the step $t$, with $\theta_k^{(t)} = m\,\theta_k^{(t-1)} + (1 - m)\,\theta_q^{(t)}$.
+
+\smallskip
+\emph{Unrolling.} Replace $\theta_k^{(t-1)}$ by its own formula:
+\[
+  \theta_k^{(t)} = (1 - m)\,\theta_q^{(t)} + m(1 - m)\,\theta_q^{(t-1)} + m^2\,\theta_k^{(t-2)} .
+\]
+After $t$ replacements,
+\[
+  \theta_k^{(t)} = (1 - m)\sum_{j=0}^{t-1}m^j\,\theta_q^{(t-j)} + m^t\,\theta_k^{(0)} .
+\]
+\emph{The weight of one step.} The query parameters of $j$ steps ago have the weight $(1 - m)m^j$. For $j = 1000$ this is
+$0.001\times0.999^{1000} = 0.001\times0.368 = 3.7\times10^{-4}$, against $10^{-3}$ for the present parameters.
+
+\smallskip
+\emph{The weight of the last $n$ steps.} It is a geometric sum,
+\[
+  (1 - m)\sum_{j=0}^{n-1}m^j = (1 - m)\,\frac{1 - m^n}{1 - m} = 1 - m^n .
+\]
+It is $1 - e^{-1}\approx63\%$ when $m^n = e^{-1}$, that is for
+$n = -1/\log m = -1/\log0.999 = 999.5\approx1000$. In this sense the key encoder averages the query encoder over about the last thousand steps.
 
 \solution{contrastive-practice:exr:5}
-If every embedding is the same vector, each dimension has mean equal to its value and standard
-deviation $0$; centred values are $0$, and dividing by $0 + \varepsilon$ leaves $0$. So $C = 0$ and the loss is $\sum_i(1 - 0)^2 = d$, whatever $\lambda$:
-complete collapse is heavily penalized. If the standardized embeddings of the two views are equal and
-their dimensions uncorrelated, then, neglecting $\varepsilon$, $C_{ii} = 1$ and $C_{ij} = 0$ for $i\neq j$, and the loss is $0$, its minimum.
+\emph{Complete collapse.} Every embedding is the same vector, so each coordinate is constant over the batch. Its mean is this constant, its centred values are $0$, and its standard
+deviation is $0$. Dividing $0$ by $0 + \varepsilon$ gives $0$: all the standardized values $\hat z_{b,i}$ and $\hat z'_{b,i}$ are $0$. So $C_{ij} = \frac1B\sum_b0\cdot0 = 0$ for all $i$ and $j$, and the loss is
+\[
+  \sum_{i=1}^d(1 - 0)^2 + \lambda\sum_{i\neq j}0^2 = d ,
+\]
+whatever $\lambda$. Complete collapse is heavily penalized.
+
+\smallskip
+\emph{Equal views, uncorrelated dimensions.} Now $\hat z_{b,i} = \hat z'_{b,i}$, so
+\[
+  C_{ii} = \frac1B\sum_{b=1}^B\hat z_{b,i}^2 = 1 ,
+\]
+the variance of a standardized coordinate ($\varepsilon$ is neglected), and for $i\neq j$ the number $C_{ij}$ is the correlation of the coordinates $i$ and $j$, which is $0$. The loss is $\sum_i(1 - 1)^2 + \lambda\cdot0 = 0$, the smallest possible value.
 
 % bold-letter macros used by the graph chapters (local to those chapters)
 \providecommand{\bD}{\mathbf{D}}\providecommand{\bI}{\mathbf{I}}\providecommand{\bL}{\mathbf{L}}

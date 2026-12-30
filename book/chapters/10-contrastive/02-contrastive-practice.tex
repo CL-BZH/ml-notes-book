@@ -6,11 +6,11 @@
 The InfoNCE loss of \cref{ch:contrastive-learning} became a practical way to learn visual
 representations without labels around 2020, when a few design choices made contrastive
 pretraining competitive with supervised pretraining: strong augmentations, a projection
-head, many negatives, normalized embeddings and a small temperature. This chapter
+head, many negatives, normalized embeddings and a small temperature. (An \emph{embedding} is here the output vector on which the loss is computed.) This chapter
 describes the main frameworks, each through the problem it solves, with verified code for
 their losses, and the geometric view of what they learn: alignment of positives and uniformity
 on the sphere. It ends with the methods that dispense with negatives, and with the precise
-sense in which they avoid collapse. You will learn
+sense in which they avoid collapse, that is an encoder that gives the same vector to all the inputs. You will learn
 \begin{itemize}[nosep]
   \item SimCLR: two augmented views, a projection head and the NT-Xent loss over $2B$ views;
   \item how representations are evaluated: linear probing, fine-tuning, $k$-nearest neighbours;
@@ -40,7 +40,7 @@ of Visual Representations}, 2020) has four components (\cref{contrastive-practic
         $\phi_\theta$ of \cref{ch:contrastive-learning}, with $\theta$ dropped
         from the notation) maps each view to a representation
         $h = \phi(\tilde x)$, the vector used downstream.
-  \item \textbf{Projection head.} A small MLP $g$ maps $h$ to $z = g(h)$, of dimension $128$, on which the loss is computed.
+  \item \textbf{Projection head.} A small multilayer perceptron (MLP) $g$ with one hidden layer maps $h$ to $z = g(h)$, of dimension $128$, on which the loss is computed.
   \item \textbf{Loss.} The NT-Xent loss (normalized temperature-scaled cross-entropy), an InfoNCE over the
         $2B$ views of the batch.
 \end{itemize}
@@ -77,10 +77,16 @@ the partner of view $i$. Each view is an anchor whose candidates are the $2B - 1
   \ell_i = -\log\frac{e^{s_{i\pi(i)}/\tau}}{\sum_{l\neq
   i}e^{s_{il}/\tau}},\qquad\mathcal L = \frac1{2B}\sum_{i=1}^{2B}\ell_i .
 \]
-It is an in-batch InfoNCE (\cref{contrastive-learning:sec:batch}) in which both views of every other image are negatives: $N = 2B - 1$ candidates, $2B - 2$ of them
-negatives. The two views of one image are not independent of each other, so the hypothesis of \cref{contrastive-learning:thm:bound} on the negatives is not satisfied, and
-that theorem does not say that $\log(2B - 1) - \mathcal L$ is, in expectation, a lower bound of the mutual information. A batch is a $2B\times2B$ similarity matrix: the diagonal is excluded, each row is a softmax
-classification, and the target column of row $i$ is $\pi(i)$. In code:
+It is an in-batch InfoNCE (\cref{contrastive-learning:sec:batch}) in which both views of every other image are negatives: $N = 2B - 1$ candidates, one positive and $2B - 2$
+negatives.
+
+\smallskip
+\emph{Does the bound on the mutual information apply?} Not directly. \Cref{contrastive-learning:thm:bound} supposes that the negatives are independent of each other. Here they come in pairs: the views $2k - 1$ and $2k$ are two transformations of the same image $k$, and one says much about the other. So
+that theorem does not say that $\log(2B - 1) - \mathcal L$ is, in expectation, a lower bound of the mutual information. The loss is still a good training signal: it asks for the partner of each view among all the others.
+
+\smallskip
+\emph{As a matrix.} The numbers $s_{ij}$ form a $2B\times2B$ similarity matrix. The diagonal is excluded, each row is a softmax
+classification, and the target column of the row $i$ is $\pi(i)$. In code:
 \begin{lstlisting}[language=Python]
 import torch
 import torch.nn.functional as F
@@ -93,26 +99,51 @@ def nt_xent(z, tau):
     partner = torch.arange(z.shape[0]) ^ 1    # xor: 0<->1, 2<->3, ...
     return F.cross_entropy(sim, partner)      # mean of the l_i
 \end{lstlisting}
-Setting the diagonal to $-\infty$ gives it probability $0$ in the softmax, which
+The rows are numbered from $0$ in Python, so the partners are the rows $0$ and $1$, $2$ and $3$, and so on; the operation \texttt{\^{} 1} changes the last bit of the number. Setting the diagonal to $-\infty$ gives it the probability $0$ in the softmax: this
 removes the term $l = i$ from the
-denominator without changing the tensor's shape.
+denominator without changing the shape of the tensor.
 
 \begin{example}[Four views in the plane]\label{contrastive-practice:ex:ntxent}
-Two images, $B = 2$, with unit projections at angles $0^\circ$ and $20^\circ$ (image $1$) and $100^\circ$ and $140^\circ$ (image $2$). The
-cosine similarities are
+Two images, $B = 2$, with unit projections at angles $0^\circ$ and $20^\circ$ (image $1$) and $100^\circ$ and $140^\circ$ (image $2$), see \cref{contrastive-practice:fig:ntxent}. The cosine similarity of two unit vectors of the plane is the cosine of the angle between them, for instance $s_{12} = \cos20^\circ = 0.9397$ and $s_{13} = \cos100^\circ = -0.1736$. The
+similarity matrix is
 \[
   S = \begin{bmatrix}1 & 0.9397 & -0.1736 & -0.7660\\ 0.9397 & 1 & 0.1736 & -0.5000\\ -0.1736 & 0.1736 & 1 & 0.7660\\ -0.7660 & -0.5000 & 0.7660 & 1\end{bmatrix}.
 \]
-With $\tau = 0.5$, view $1$ has $\ell_1 = -\log\frac{e^{1.8794}}{e^{1.8794} + e^{-0.3473} + e^{-1.5321}} = 0.1318$, and similarly $\ell_2 = 0.2408$, $\ell_3 = 0.3774$, $\ell_4 = 0.1188$, so
-$\mathcal L = 0.2172$. View $3$ has the largest loss: its partner is $40^\circ$ away, and view $2$ is only $80^\circ$ away. The
+With $\tau = 0.5$ the exponents are the double of the similarities. The partners are $\pi(1) = 2$, $\pi(2) = 1$, $\pi(3) = 4$, $\pi(4) = 3$. Without the diagonal, the four rows give
+\begin{align*}
+  \ell_1 &= -\log\frac{e^{1.8794}}{e^{1.8794} + e^{-0.3473} + e^{-1.5321}} = -\log\frac{6.549}{6.549 + 0.707 + 0.216} = 0.1318,\\[4pt]
+  \ell_2 &= -\log\frac{6.549}{6.549 + 1.415 + 0.368} = 0.2408,\\[4pt]
+  \ell_3 &= -\log\frac{4.628}{0.707 + 1.415 + 4.628} = 0.3774,\\[4pt]
+  \ell_4 &= -\log\frac{4.628}{0.216 + 0.368 + 4.628} = 0.1188 .
+\end{align*}
+Their average is
+$\mathcal L = 0.2172$. View $3$ has the largest loss: its partner is $40^\circ$ away, and the negative $2$ is only $80^\circ$ away. The
 function \texttt{nt\_xent} returns the same value.
 \end{example}
 
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.4, >=Stealth]
+  \draw[gray!60] (0,0) circle (1);
+  \draw[gray!40] (-1.25,0) -- (1.25,0) (0,-0.35) -- (0,1.25);
+  \foreach \a/\c/\n/\l/\p in {
+      0/bookaccent/1/0.1318/right, 20/bookaccent/2/0.2408/right,
+      100/bookpitfall/3/0.3774/above, 140/bookpitfall/4/0.1188/left} {
+    \draw[->, thick, \c] (0,0) -- (\a:1);
+    \node[\p, font=\scriptsize, \c] at (\a:1.05)
+      {$z_{\n}$: $\ell_{\n}=\l$};
+  }
+\end{tikzpicture}
+\caption{The four unit projections of \cref{contrastive-practice:ex:ntxent}, at the angles $0^\circ$ and
+$20^\circ$ (image $1$, blue) and $100^\circ$ and $140^\circ$ (image $2$, red), with the loss of each view for $\tau = 0.5$.}
+\label{contrastive-practice:fig:ntxent}
+\end{figure}
+
 \paragraph{The projection head.} The loss is computed on $z = g(h)$, but the representation kept for
 downstream tasks is $h$. Chen et al.\ report that a linear classifier on $h$ is more than $10$ percentage
-points more accurate than on $z$. The usual explanation: the contrastive loss makes $z$ invariant to
-the augmentations, discarding information such as colour or orientation, which may be useful
-downstream; the head absorbs this loss of information, and $h$ keeps it.
+points more accurate than on $z$. The usual explanation is the following. The contrastive loss makes $z$ invariant to
+the augmentations: $z$ loses information such as colour or orientation, which may be useful
+downstream. The information is lost in the head, and $h$, computed before the head, still contains it.
 
 \paragraph{Batch size and optimization.} With in-batch negatives, the number of negatives is
 tied to the batch size, and SimCLR benefits from very large batches (up to $8192$, trained with the
@@ -125,8 +156,7 @@ a $4\times$ wider network, the accuracy of the supervised ResNet-50.
 A self-supervised representation is judged by what it makes easy downstream.
 \begin{itemize}
   \item \textbf{Linear probing.} Freeze the encoder and train a linear classifier (logistic
-        regression) on its representations of a labelled dataset. This measures how linearly
-        separable the classes are; it is the standard ImageNet benchmark.
+        regression) on its representations of a labelled dataset. The accuracy measures how well the classes are separated by hyperplanes in the space of the representations; this is the standard ImageNet benchmark.
   \item \textbf{$k$-nearest neighbours.} Classify a test image by a vote among its nearest training
         images in representation space; no training at all.
   \item \textbf{Fine-tuning and transfer.} Use the encoder as initialization and train it on a
@@ -141,43 +171,69 @@ mutual information does not imply a better downstream accuracy
 
 SimCLR's negatives are limited by the batch. MoCo (He, Fan, Wu, Xie and Girshick, \emph{Momentum
 Contrast for Unsupervised Visual Representation Learning}, 2020) keeps a \emph{queue} of the
-$K$ most recently encoded keys ($K = 65\,536$ in the paper) and uses them as negatives, so the
-number of negatives no longer depends on the batch size. A \emph{query encoder}
+$K$ most recently encoded views ($K = 65\,536$ in the paper) and uses them as negatives, so the
+number of negatives no longer depends on the batch size. In the vocabulary of MoCo, the anchor is a \emph{query}, which must be matched with the right \emph{key} among many. A \emph{query encoder}
 $\phi_q$, with parameters $\theta_q$, and a
 \emph{key encoder} $\phi_k$, with parameters $\theta_k$, have the same
-architecture. For a query $q = \phi_q(\tilde x)$ and its positive key
+architecture (\cref{contrastive-practice:fig:moco}). For a query $q = \phi_q(\tilde x)$ and its positive key
 $k_+ = \phi_k(\tilde x')$ (normalized vectors), and the keys $k_1,\dots,k_K$ of
 the queue,
 \[
   \ell = -\log\frac{e^{q^\top k_+/\tau}}{e^{q^\top k_+/\tau} + \sum_{i=1}^Ke^{q^\top k_i/\tau}},
 \]
-with $\tau = 0.07$. The keys in the queue were computed by the key encoder at earlier steps, and no gradient
-flows into them. If the key encoder were the query encoder itself, the queue would contain
+with $\tau = 0.07$. This is InfoNCE with $K$ negatives: the queue replaces the rest of the batch. The keys in the queue were computed by the key encoder at earlier steps, and no gradient
+flows into them.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, minimum height=7mm, inner sep=3pt, font=\small, align=center},
+  ar/.style={-{Stealth[length=1.8mm]}, thick},
+  lab/.style={font=\scriptsize, inner sep=1.5pt}]
+  \node[box, fill=bookaccent!12] (xq) at (0,1.1) {view $\tilde x$};
+  \node[box, fill=bookaccent!12] (xk) at (0,-1.1) {view $\tilde x'$};
+  \node[box, fill=bookexample!15] (eq) at (3.0,1.1) {query encoder $\phi_q$};
+  \node[box, fill=gray!12] (ek) at (3.0,-1.1) {key encoder $\phi_k$};
+  \node[box] (q) at (5.9,1.1) {$q$};
+  \node[box] (k) at (5.9,-1.1) {$k_+$};
+  \node[box, fill=bookkey!12] (que) at (9.2,-1.1) {queue $k_1,\dots,k_K$};
+  \node[box, fill=bookdef!12] (l) at (9.2,1.1) {loss: $q$ against $k_+, k_1,\dots,k_K$};
+  \draw[ar] (xq) -- (eq); \draw[ar] (xk) -- (ek); \draw[ar] (eq) -- (q); \draw[ar] (ek) -- (k);
+  \draw[ar] (q) -- (l); \draw[ar] (que) -- (l); \draw[ar] (k) -- (l.south west);
+  \draw[ar, dashed] (k) -- node[lab, below=2pt] {enqueue} (que);
+  \draw[ar, bookpitfall] (l.north) -- ++(0,0.45) -| node[lab, pos=0.25, above, text=bookpitfall] {gradient} (eq.north);
+  \draw[ar, bookaccent] (eq) -- node[lab, right, align=left, text=bookaccent] {moving average\\of the parameters} (ek);
+\end{tikzpicture}
+\caption{MoCo. The gradient (red) reaches the query encoder only. The key encoder follows by a moving average of the parameters (blue). After the step the new key enters the queue (dashed), and the oldest one leaves it.}
+\label{contrastive-practice:fig:moco}
+\end{figure}
+
+If the key encoder were the query encoder itself, the queue would contain
 keys from many different versions of a rapidly changing network, which are not comparable
 with each other or with the current query. MoCo makes the key encoder a slowly moving
 average of the query encoder,
 \[
   \theta_k\leftarrow m\,\theta_k + (1 - m)\,\theta_q,\qquad m = 0.999,
 \]
-so that consecutive keys are produced by nearly the same function; with $m = 0$ (the key encoder
+so that consecutive keys are produced by nearly the same function: at each step the key encoder moves by one thousandth of its distance to the query encoder. It averages the query encoder over about the last thousand steps (\cref{contrastive-practice:exr:4}). With $m = 0$ (the key encoder
 copied at each step) the authors report that training fails. A training step, in
 which \texttt{enc\_q} and \texttt{enc\_k} are the two
 encoders $\phi_q$ and $\phi_k$:
 \begin{lstlisting}[language=Python]
-def moco_step(x_q, x_k):                       # two augmented views of the same batch
-    global queue                               # (K, d) normalized keys of earlier batches
+def moco_step(x_q, x_k):                       # two views of one batch
+    global queue                               # (K, d) unit keys, earlier
     q = F.normalize(enc_q(x_q), dim=1)         # queries, (B, d)
-    with torch.no_grad():                      # no gradient flows into the keys
+    with torch.no_grad():                      # no gradient into the keys
         for p_k, p_q in zip(enc_k.parameters(), enc_q.parameters()):
-            p_k.mul_(m).add_((1 - m) * p_q)    # momentum update of the key encoder
+            p_k.mul_(m).add_((1 - m) * p_q)    # momentum update
         k = F.normalize(enc_k(x_k), dim=1)     # positive keys, (B, d)
     l_pos = (q * k).sum(1, keepdim=True)       # (B, 1)
-    l_neg = q @ queue.T                        # (B, K) similarities to the queue
+    l_neg = q @ queue.T                        # (B, K)
     logits = torch.cat([l_pos, l_neg], 1) / tau
     labels = torch.zeros(len(q), dtype=torch.long)   # the positive is column 0
     loss = F.cross_entropy(logits, labels)
     opt.zero_grad(); loss.backward(); opt.step()
-    queue = torch.cat([k, queue])[:K]          # enqueue the new keys, drop the oldest
+    queue = torch.cat([k, queue])[:K]          # add new, drop oldest
     return loss
 \end{lstlisting}
 MoCo~v2 (Chen, Fan, Girshick and He, \emph{Improved Baselines with Momentum Contrastive Learning}, 2020) added SimCLR's projection head and stronger augmentations, and exceeded its accuracy
@@ -200,14 +256,20 @@ column (which image matches text $j$?):
   \frac12\Bigl(-\frac1B\sum_i\log\frac{e^{s_{ii}/\tau}}{\sum_je^{s_{ij}/\tau}}
   - \frac1B\sum_j\log\frac{e^{s_{jj}/\tau}}{\sum_ie^{s_{ij}/\tau}}\Bigr).
 \]
-The batch size is $32\,768$, and the temperature is learned: the trained parameter is $\log(1/\tau)$, with $1/\tau$ initialized to
+For example, take $B = 2$, $\tau = 0.1$ and the similarities
+\[
+  \begin{bmatrix}s_{11} & s_{12}\\ s_{21} & s_{22}\end{bmatrix} = \begin{bmatrix}0.3 & 0.1\\ 0.2 & 0.25\end{bmatrix} .
+\]
+Each term is $\log(1 + e^{(\text{wrong} - \text{right})/\tau})$. The rows give $\log(1 + e^{-2}) = 0.1269$ and $\log(1 + e^{-0.5}) = 0.4741$; the columns give $\log(1 + e^{-1}) = 0.3133$ and $\log(1 + e^{-1.5}) = 0.2014$. So $\mathcal L = \frac12\bigl(\frac{0.1269 + 0.4741}2 + \frac{0.3133 + 0.2014}2\bigr) = 0.2789$. The two directions are different tasks: the image $2$ hesitates between the two texts more than the text $2$ hesitates between the two images.
+
+In CLIP the batch size is $32\,768$, and the temperature is learned: the trained parameter is $\log(1/\tau)$, with $1/\tau$ initialized to
 $1/0.07$ and never allowed above $100$. Because the text encoder can embed any phrase, CLIP classifies images
-\emph{zero-shot}: embed the prompts ``a photo of a \{label\}'' for every class name, and assign the image to
-the class whose prompt embedding has the highest cosine with the image embedding.
+\emph{zero-shot}, that is without any training image of the classes: embed the prompts $P_c$ = ``a photo of a $c$'' for every class name $c$, and assign the image $I$ to
+the class $\arg\max_c\phi_I(I)^\top\phi_T(P_c)$, whose prompt embedding has the highest cosine with the image embedding. The prompts play the role of the weight vectors of a linear classifier.
 
 \section{Alignment and uniformity}\label{contrastive-practice:sec:alignment}
 
-Wang and Isola (\emph{Understanding Contrastive Representation Learning through Alignment
+Where on the sphere does a contrastive loss place the representations? Wang and Isola (\emph{Understanding Contrastive Representation Learning through Alignment
 and Uniformity on the Hypersphere}, 2020) describe what the contrastive loss does to normalized
 representations $\phi(x)\in S^{d-1}$ (the unit sphere of $\R^d$) with two
 quantities,
@@ -219,8 +281,13 @@ $p_{\mathrm{data}}$ that of the inputs:
   \mathcal L_{\mathrm{uniform}} = \log\E_{x,x'\sim
   p_{\mathrm{data}}}e^{-2\norm{\phi(x) - \phi(x')}^2} .
 \]
-Alignment is small when positives are mapped close together; uniformity is small when the
-representations spread over the sphere (the expectation is over independent pairs).
+In the second formula $x$ and $x'$ are independent. The number $\mathcal L_{\mathrm{align}}$ is small when positives are mapped close together. In $\mathcal L_{\mathrm{uniform}}$ each pair of near representations contributes a number near $1$ and each pair of distant ones a number near $0$, so $\mathcal L_{\mathrm{uniform}}$ is small when the
+representations spread over the sphere. Three cases on the unit circle ($d = 2$):
+\begin{itemize}[nosep]
+  \item All the representations are equal: $\mathcal L_{\mathrm{align}} = 0$, the best value, and $\mathcal L_{\mathrm{uniform}} = \log1 = 0$, the worst one.
+  \item The representations are two opposite points with the probability $\frac12$ each: two independent representations are equal with the probability $\frac12$, or at the distance $2$, and $\mathcal L_{\mathrm{uniform}} = \log\bigl(\frac12 + \frac12e^{-8}\bigr) = -0.693$.
+  \item The representations are uniform on the circle: with an angle $\alpha$ between the two points, $\norm{\phi(x) - \phi(x')}^2 = 2 - 2\cos\alpha$, and $\mathcal L_{\mathrm{uniform}} = \log\frac1{2\pi}\int_0^{2\pi}e^{-4 + 4\cos\alpha}\,d\alpha = -1.575$ (numerical integration).
+\end{itemize}
 
 \begin{theorem}[Asymptotic decomposition; Wang and Isola]\label{contrastive-practice:thm:alignment}
 Let the representations be normalized, the critic be
@@ -236,6 +303,8 @@ candidates satisfies
 \]
 where $x^-\sim p_{\mathrm{data}}$ is independent of $x$.
 \end{theorem}
+
+The loss itself grows with $M$, since the classification among $M + 1$ candidates becomes harder; without $\log M$ there would be no finite limit. The idea of the proof is that the denominator of the softmax contains the average of $M$ independent terms, which tends to an expectation.
 
 \begin{proof}
 Let $u_0 = \phi(x)^\top\phi(y)/\tau$ and $u_i = \phi(x)^\top\phi(x^-_i)/\tau$.
@@ -254,10 +323,10 @@ large numbers (\cref{lln-clt-inference:thm:lln}) their average converges
 almost surely to $G(x) = \E_{x^-}\bigl[e^{\phi(x)^\top\phi(x^-)/\tau}\bigr]$,
 while
 $e^{u_0}/M\to0$. Hence $A_M\to G(x)$ almost surely. Moreover
-$e^{-1/\tau}\leq A_M\leq\frac{M+1}Me^{1/\tau}\leq2e^{1/\tau}$, so
-$\abs{\log A_M}\leq\frac1\tau + \log2$ for every $M$, and the dominated
+all the exponentials lie in $[e^{-1/\tau}, e^{1/\tau}]$, so $e^{-1/\tau}\leq A_M\leq\frac{M+1}Me^{1/\tau}\leq2e^{1/\tau}$ and
+$\abs{\log A_M}\leq\frac1\tau + \log2$ for every $M$. The random variables $\log A_M$ converge almost surely and are bounded by a constant; therefore, by the dominated
 convergence theorem (Durrett, \emph{Probability: Theory and Examples}, 5th
-ed., Theorem~1.6.7) gives $\E[\log A_M]\to\E[\log G(x)]$.
+ed., Theorem~1.6.7), $\E[\log A_M]\to\E[\log G(x)]$, which is the second term of the statement.
 \end{proof}
 
 The first term equals $\frac1{2\tau}\mathcal L_{\mathrm{align}} - \frac1\tau$, since $\norm{a - b}^2 = 2 - 2a^\top b$ for unit vectors
@@ -275,16 +344,16 @@ both quantities predict downstream accuracy.
 \paragraph{Two kinds of collapse.} \emph{Complete collapse} maps every input to the same vector: the
 positive pairs are perfectly aligned and the representation is useless. \emph{Dimensional
 collapse} is subtler: the representations vary, but they stay in, or close to, an affine subspace of dimension much lower
-than $d$. It is measured by the spectrum of the covariance matrix of the representations,
+than $d$. It is measured by the spectrum (the eigenvalues) of the covariance matrix of the representations,
 $\Sigma = \E\bigl[(\phi(x) - \mu)(\phi(x) - \mu)^\top\bigr]$ with $\mu =
-\E\phi(x)$: many near-zero eigenvalues indicate dimensional collapse. Negatives
+\E\phi(x)$: many near-zero eigenvalues indicate dimensional collapse. For example, if $\phi(x) = (a, 2a)$ with a random number $a$ of variance $1$, the representations are on a line of $\R^2$, and $\Sigma = \begin{bsmallmatrix}1 & 2\\ 2 & 4\end{bsmallmatrix}$ has the eigenvalues $5$ and $0$: the second coordinate adds nothing to the first. Negatives
 prevent complete collapse, since the uniformity term penalizes it, but Jing et al.\
 (\emph{Understanding Dimensional Collapse in Contrastive Self-Supervised Learning}, 2022)
 observe dimensional collapse in contrastive methods too, and relate it to strong
 augmentations and to the implicit regularization of training.
 
 \paragraph{Methods without negatives.} A loss on positive pairs alone, $\norm{z_1 - z_2}^2$, is minimized by complete
-collapse. Several methods nonetheless learn good representations from positives only.
+collapse: if all the $z$ are equal, the loss is $0$. Several methods nonetheless learn good representations from positives only. The first two treat the two views differently: one branch must predict the output of the other one, and this output is treated as a constant when the gradient is computed.
 \begin{itemize}
   \item \textbf{BYOL} (Grill et al., \emph{Bootstrap Your Own Latent}, 2020): an \emph{online} network with an extra
         predictor MLP, written $\operatorname{pred}$, predicts the projection
@@ -293,31 +362,33 @@ collapse. Several methods nonetheless learn good representations from positives 
         With $z_1$ the online projection of the first view, $z'_2$ the
         target network's projection of the second view and
         $\bar v = v/\norm v$ the normalization of a vector, the loss is
-        $\norm{\overline{\operatorname{pred}(z_1)} - \bar z'_2}^2$, symmetrized
+        $\norm{\overline{\operatorname{pred}(z_1)} - \bar z'_2}^2 = 2 - 2\cos\bigl(\operatorname{pred}(z_1), z'_2\bigr)$, symmetrized
         by exchanging the two views.
   \item \textbf{SimSiam} (Chen and He, \emph{Exploring Simple Siamese Representation Learning}, 2021):
         no momentum encoder; the same network on both views, a predictor on one side and a
-        \emph{stop-gradient} on the other. The authors observe that training collapses quickly when the stop-gradient is removed, and also
+        \emph{stop-gradient} on the other. The loss is $-\cos\bigl(\operatorname{pred}(z_1), \operatorname{sg}(z_2)\bigr)$, also symmetrized, where $\operatorname{sg}(z_2)$ has the value $z_2$ but counts as a constant in the backward pass (\texttt{z2.detach()} in PyTorch). The authors observe that training collapses quickly when the stop-gradient is removed, and also
         when the predictor is removed.
   \item \textbf{Barlow Twins} (Zbontar et al., \emph{Barlow Twins:
         Self-Supervised Learning via Redundancy Reduction}, 2021): standardize
         each dimension of the two batches of
-        embeddings, compute their $d\times d$ cross-correlation matrix $C$, and minimize
-        $\sum_i(1 - C_{ii})^2 + \lambda\sum_{i\neq j}C_{ij}^2$: corresponding dimensions of the two views must agree, different
-        dimensions must be decorrelated, which penalizes both complete and
-        dimensional collapse of the embeddings: the loss is $0$ only for $C = I$, and then every dimension takes the same standardized values in the two views, so $C$ is
-        also the correlation matrix of the embeddings, which has full rank.
+        embeddings (mean $0$, standard deviation $1$ over the batch). Let $\hat z_{b,i}$ and $\hat z'_{b,i}$ be the standardized coordinate $i$ of the two views of the image $b$. Compute the $d\times d$ cross-correlation matrix
+        \[
+          C_{ij} = \frac1B\sum_{b=1}^B\hat z_{b,i}\,\hat z'_{b,j},\qquad\text{and minimize}\qquad\sum_i(1 - C_{ii})^2 + \lambda\sum_{i\neq j}C_{ij}^2 .
+        \]
+        The first sum asks that the same dimension of the two views agree, the second one that different
+        dimensions be decorrelated. This penalizes both complete and
+        dimensional collapse of the embeddings. Indeed, the loss is $0$ only for $C = I$. Then $C_{ii} = 1$ is the equality case of the Cauchy--Schwarz inequality, so $\hat z_{b,i} = \hat z'_{b,i}$ for all $b$ and $i$, and $C$ is
+        also the correlation matrix of the embeddings of one view: it is $I$, of full rank.
   \item \textbf{VICReg} (Bardes, Ponce and LeCun, \emph{VICReg:
         Variance-Invariance-Covariance Regularization for Self-Supervised
-        Learning}, 2022): an invariance term (mean squared distance
-        between the two views), a variance term (a hinge keeping the standard deviation of every
-        dimension above a threshold) and a covariance term (penalizing off-diagonal
-        covariances).
+        Learning}, 2022): the loss is a weighted sum of three terms: an invariance term, the mean squared distance
+        between the two views; a variance term $\frac1d\sum_i\max(0, 1 - \sigma_i)$, which is positive as soon as the standard deviation $\sigma_i$ of a
+        dimension over the batch is below $1$; and a covariance term, the sum of the squares of the off-diagonal
+        covariances divided by $d$. (In the paper $\sigma_i$ contains a small constant for numerical stability.)
 \end{itemize}
-The first two avoid collapse, in the reported experiments, through the dynamics of training, not through the loss, whose
-global minimum is also attained by constant solutions; why the asymmetric architecture and the
-stop-gradient prevent the optimizer from reaching them is the subject of ongoing analysis. The last
-two put explicit anti-collapse terms in the loss, playing the role that negatives play in
+\emph{Why is there no collapse?} For the first two methods the loss does not answer the question. If the network and the predictor are constant with the same direction, $\operatorname{pred}(z_1)$ and $z_2$ have the cosine $1$, and the loss has its smallest possible value ($0$ for BYOL, $-1$ for SimSiam). So collapse is a global minimum. In the reported experiments the training does not go there, and the reason must be in the dynamics of the training; why the asymmetric architecture and the
+stop-gradient have this effect is the subject of ongoing analysis. The last
+two methods put explicit anti-collapse terms in the loss, playing the role that negatives play in
 InfoNCE.
 
 \begin{pitfall}[``Without negatives, representations collapse'']
@@ -350,7 +421,8 @@ having negatives does not rule out dimensional collapse.
 \addcontentsline{toc}{section}{Exercises}
 
 \begin{exercise}\label{contrastive-practice:exr:1}
-In \cref{contrastive-practice:ex:ntxent}, compute $\ell_3$. How does $\mathcal L$ change if $\tau\to0$? If $\tau\to\infty$?
+In \cref{contrastive-practice:ex:ntxent}, compute $\ell_3$. What is the limit of $\mathcal L$ when $\tau\to0$? When $\tau\to\infty$?
+\hint{compare in each row the similarity of the partner with the other ones, and use \cref{contrastive-learning:prop:temperature}.}
 \solutionlink{contrastive-practice:exr:1}
 \end{exercise}
 
@@ -360,12 +432,14 @@ Show that for unit vectors $\norm{a - b}^2 = 2 - 2a^\top b$, and deduce that
   -\frac1\tau\E[\phi(x)^\top\phi(y)] = \frac1{2\tau}\mathcal L_{\mathrm{align}}
   - \frac1\tau .
 \]
+\hint{expand $(a - b)^\top(a - b)$.}
 \solutionlink{contrastive-practice:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{contrastive-practice:exr:3}
 How many negatives does each anchor have in SimCLR with $B = 4096$? In MoCo with $B = 256$ and $K = 65\,536$? How
-many gradient-carrying embeddings does each method compute per step?
+many embeddings through which the gradient flows does each method compute per step?
+\hint{a batch contains $B$ images and two views of each; which encoder of MoCo is trained by gradient?}
 \solutionlink{contrastive-practice:exr:3}
 \end{exercise}
 
@@ -373,6 +447,7 @@ many gradient-carrying embeddings does each method compute per step?
 With the momentum update $\theta_k\leftarrow m\theta_k + (1 - m)\theta_q$ and $m = 0.999$, the key encoder is an exponential moving average of the
 query encoder. Give the weight of the query parameters of $1\,000$ steps ago, and the number of steps over
 which the weights sum to about $63\%$.
+\hint{replace $\theta_k$ on the right-hand side by its own update, several times; $1 - e^{-1}\approx0.63$.}
 \solutionlink{contrastive-practice:exr:4}
 \end{exercise}
 
@@ -381,6 +456,7 @@ Compute the Barlow Twins cross-correlation matrix $C$ and the loss when every em
 (complete collapse), assuming the standardization divides by the standard deviation plus a small
 $\varepsilon > 0$. What is the loss for two views whose standardized embeddings are equal and whose dimensions
 are uncorrelated, if $\varepsilon$ is neglected?
+\hint{what are the centred values of a coordinate that is constant over the batch?}
 \solutionlink{contrastive-practice:exr:5}
 \end{exercise}
 \end{notechapter}
