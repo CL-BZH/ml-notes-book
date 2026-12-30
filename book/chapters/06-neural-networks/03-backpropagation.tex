@@ -39,7 +39,10 @@ one row per output, one column per input. It is the matrix of the differential:
 $f(x + v) = f(x) + J_f(x)v + o(\norm v)$. Three objects must be kept apart for a scalar function $\ell:\R^n\to\R$. The differential at $x$ is
 a linear form, $v\mapsto\sum_k\frac{\partial\ell}{\partial x_k}v_k$; the Jacobian $J_\ell(x)$ is its matrix, a $1\times n$ row; the gradient
 $\nabla\ell(x)$ is the vector of $\R^n$ whose dot product with $v$ gives the differential, so its column is the transpose,
-$\nabla\ell(x) = J_\ell(x)^\top$ (\cref{gradient-tangent-space:sec:differential}).
+$\nabla\ell(x) = J_\ell(x)^\top$ (\cref{gradient-tangent-space:sec:differential}). For $\ell(x_1, x_2) = x_1^2 + 3x_2$ at $x = (1, 5)$: the differential is
+$v\mapsto2v_1 + 3v_2$, the Jacobian $\begin{bmatrix}2&3\end{bmatrix}$ and the gradient $(2, 3)$.
+
+A network is a composition of maps, so we need the derivative of a composition.
 
 \begin{theorem}[Chain rule]\label{backpropagation:thm:chain}
 If $f:\R^n\to\R^m$ is differentiable at $x$ and $g:\R^m\to\R^p$ at $f(x)$, then
@@ -48,16 +51,15 @@ $g\circ f$ is differentiable at $x$ and
   J_{g\circ f}(x) = J_g\bigl(f(x)\bigr)\,J_f(x),\qquad\text{that is}\qquad
   \frac{\partial(g\circ f)_i}{\partial x_k} = \sum_{j=1}^m\frac{\partial g_i}{\partial y_j}\,\frac{\partial f_j}{\partial x_k} .
 \]
-For a scalar $g = \ell$, transposing gives $\nabla(\ell\circ f)(x) = J_f(x)^\top\,\nabla\ell\bigl(f(x)\bigr)$.
+For a scalar $g = \ell$, transposing $J_{\ell\circ f}(x) = J_\ell\bigl(f(x)\bigr)J_f(x)$ gives $\nabla(\ell\circ f)(x) = J_f(x)^\top\,\nabla\ell\bigl(f(x)\bigr)$.
 \end{theorem}
 
 The proof is given in \cref{rnn-bptt:sec:chain-proof}
 (\cref{rnn-bptt:thm:chain}); it uses nothing from the chapters in between.
 
-The second form is the one backpropagation uses: the gradient with respect to the inputs of
-a map is obtained by multiplying the gradient with respect to its outputs by the
-\emph{transposed} Jacobian. The sum over $j$ is a sum over the intermediate variables
-through which $x_k$ influences the result.
+In the sum over $j$, the variables $y_j = f_j(x)$ are the intermediate variables
+through which $x_k$ influences the result. The last formula is the one that backpropagation uses: \emph{the gradient with respect to the inputs of
+a map is the transposed Jacobian of the map multiplied by the gradient with respect to its outputs}. The outputs come first, the inputs next: the computation goes backwards.
 
 \begin{example}[Developed and matrix forms]\label{backpropagation:ex:chain}
 Let $f(x,y,z) = (x^2 + yz,\ \sin x + e^{yz})$ and $g(u,v) = uv$, and $h = g\circ f$. The developed chain rule reads
@@ -66,34 +68,38 @@ Let $f(x,y,z) = (x^2 + yz,\ \sin x + e^{yz})$ and $g(u,v) = uv$, and $h = g\circ
   \frac{\partial h}{\partial y} = \frac{\partial g}{\partial u}\frac{\partial f_1}{\partial y} + \frac{\partial g}{\partial v}\frac{\partial f_2}{\partial y},\qquad
   \frac{\partial h}{\partial z} = \frac{\partial g}{\partial u}\frac{\partial f_1}{\partial z} + \frac{\partial g}{\partial v}\frac{\partial f_2}{\partial z} .
 \]
-In matrix form, with $J_g = \begin{bmatrix}v & u\end{bmatrix} = \begin{bmatrix}f_2 & f_1\end{bmatrix}$,
+In matrix form, with $J_g(u, v) = \begin{bmatrix}v & u\end{bmatrix}$, evaluated at $u = f_1$, $v = f_2$,
 \[
   J_h = J_gJ_f = \begin{bmatrix} f_2 & f_1\end{bmatrix}
   \begin{bmatrix} 2x & z & y\\ \cos x & ze^{yz} & ye^{yz}\end{bmatrix}
   = \begin{bmatrix} 2xf_2 + f_1\cos x & zf_2 + zf_1e^{yz} & yf_2 + yf_1e^{yz}\end{bmatrix} .
 \]
 Each entry of the product is one line of the developed form: matrix multiplication \emph{is}
-the sum over intermediate variables. The gradient is $\nabla h = J_f^\top(f_2,\,f_1)$, the
-transpose.
+the sum over intermediate variables. The gradient of $g$ at $(f_1, f_2)$ is the vector $(f_2, f_1)$, and $\nabla h = J_f^\top(f_2,\,f_1)$ is the vector whose
+coordinates are the three entries of $J_h$.
 \end{example}
 
 \section{Three local rules}\label{backpropagation:sec:local}
 
+A network is built from affine maps, activations and an output unit. For each of these three pieces we ask the same question: if we know the gradient of the loss with respect to the output of the
+piece, what is the gradient with respect to its inputs? In each case
+the loss is a differentiable function of the output of the piece, and depends on the inputs of the piece only through this output.
+
 Write $\bar u = \nabla_u\ell$ for the gradient of the (scalar) loss with respect to an intermediate quantity
-$u$, with the shape of $u$. For a matrix $W$, $\bar W$ is the matrix of the partial derivatives
-$\partial\ell/\partial W_{jk}$; it is the gradient for the inner product $\sum_{jk}G_{jk}E_{jk} = \tr(G^\top E)$ of matrices. In each rule,
-the loss is a differentiable function of the output of the map, and depends on the inputs of the map only through this output. Backpropagation is built from three rules.
+$u$; it has the shape of $u$. For a matrix $W$, $\bar W$ is the matrix of the partial derivatives
+$\partial\ell/\partial W_{jk}$. When $W$ changes to $W + E$, the loss changes, to first order in $E$, by $\sum_{j,k}\bar W_{jk}E_{jk} = \tr(\bar W^\top E)$: this sum is the inner product of the matrices $\bar W$ and $E$, so $\bar W$
+is a gradient in the usual sense.
 
 \subsection{Through an affine map}\label{backpropagation:sec:affine}
 
 Let $y = Wh + b$ with $W\in\R^{m\times n}$, and suppose $\bar y\in\R^m$ is known.
 
-\paragraph{With respect to $h$ and $b$.} $J_y(h) = W$ and $J_y(b) = I$, so by \cref{backpropagation:thm:chain}
+\paragraph{With respect to $h$ and $b$.} As a function of $h$, $y = Wh + b$ has the Jacobian $W$; as a function of $b$, it has the Jacobian $I$. So by \cref{backpropagation:thm:chain}
 \[
-  \bar h = W^\top\bar y,\qquad\bar b = \bar y .
+  \bar h = W^\top\bar y,\qquad\bar b = I^\top\bar y = \bar y .
 \]
 Explicitly, $\bar h_k = \sum_{i=1}^m\bar y_iW_{ik}$: unit $k$ receives the gradients of all the units it feeds,
-weighted by the connecting weights, as in
+weighted by the connecting weights. The same formula written with rows is
 \[
   \bar h^\top = \bar y^\top W = \begin{bmatrix}\bar y_1 & \cdots & \bar y_m\end{bmatrix}
   \begin{bmatrix} W_{11} & \cdots & W_{1n}\\ \vdots & & \vdots\\ W_{m1} & \cdots & W_{mn}\end{bmatrix}
@@ -122,7 +128,8 @@ The chain rule sums over the intermediate variables $y_1, y_2$:
   &= \begin{bmatrix}\bar y_1h_1 & \bar y_1h_2 & \bar y_1h_3\\ \bar y_2h_1 & \bar y_2h_2 & \bar y_2h_3\end{bmatrix}
   = \begin{bmatrix}\bar y_1\\ \bar y_2\end{bmatrix}\begin{bmatrix}h_1 & h_2 & h_3\end{bmatrix} .
 \end{align*}
-In general $\bar W_{jk} = \sum_i\bar y_i\,\partial y_i/\partial W_{jk} = \bar y_jh_k$, since only $y_j$ depends on $W_{jk}$, so
+For all $m$ and $n$ the computation is the same, entry by entry: $W_{jk}$ appears in $y_j$ only, with $\partial y_j/\partial W_{jk} = h_k$, so
+$\bar W_{jk} = \sum_i\bar y_i\,\partial y_i/\partial W_{jk} = \bar y_jh_k$, which is the entry $(j,k)$ of the matrix $\bar yh^\top$. The three gradients of the affine map are therefore
 \[
   \boxed{\bar W = \bar y\,h^\top,\qquad\bar h = W^\top\bar y,\qquad\bar b = \bar y .}
 \]
@@ -132,40 +139,50 @@ three-index array never needs to be stored; it is sparse, and its contraction wi
 the outer product.
 
 \begin{remark}[Flattening]
-Equivalently, flatten $W$ row by row into $\operatorname{vec}(W)\in\R^{mn}$. Then $y = (I_m\otimes h^\top)\operatorname{vec}(W) + b$, the
-Jacobian $\partial y/\partial\operatorname{vec}(W) = I_m\otimes h^\top$ is an ordinary $m\times mn$ matrix, and
-$(I_m\otimes h^\top)^\top\bar y = \bar y\otimes h = \operatorname{vec}(\bar yh^\top)$. Both views give the same numbers.
+A three-index array can be avoided from the start: write the entries of $W$, row by row, as one vector $\operatorname{vec}(W)\in\R^{mn}$. For $m = 2$, $n = 3$,
+$\operatorname{vec}(W) = (W_{11}, W_{12}, W_{13}, W_{21}, W_{22}, W_{23})$ and
+\[
+  y = K\operatorname{vec}(W) + b,\qquad K = \begin{bmatrix}h_1&h_2&h_3&0&0&0\\0&0&0&h_1&h_2&h_3\end{bmatrix} .
+\]
+So the Jacobian $\partial y/\partial\operatorname{vec}(W) = K$ is an ordinary $m\times mn$ matrix (its usual name is $I_m\otimes h^\top$, a Kronecker product), and the chain rule gives the gradient
+\[
+  K^\top\bar y = (\bar y_1h_1,\ \bar y_1h_2,\ \bar y_1h_3,\ \bar y_2h_1,\ \bar y_2h_2,\ \bar y_2h_3) = \operatorname{vec}(\bar yh^\top),
+\]
+the same numbers.
 \end{remark}
 
 \subsection{Through a coordinatewise activation}\label{backpropagation:sec:activation}
 
-Let $a = \phi(z)$ coordinatewise, $z\in\R^n$. Since $a_i$ depends on $z_i$ only, $\partial a_i/\partial z_j = 0$ for $i\neq j$, and
-the Jacobian is diagonal:
+Let $a = \phi(z)$ coordinatewise, $z\in\R^n$, that is $a_i = \phi(z_i)$. Since $a_i$ depends on $z_i$ only, $\partial a_i/\partial z_j = 0$ for $i\neq j$ and $\partial a_i/\partial z_i = \phi'(z_i)$:
+the Jacobian is diagonal,
 \[
   J_a(z) = \begin{bmatrix}\phi'(z_1) & 0 & 0\\ 0 & \phi'(z_2) & 0\\ 0 & 0 & \phi'(z_3)\end{bmatrix} = \diag\bigl(\phi'(z)\bigr)\qquad(n = 3).
 \]
-Multiplying a vector by a diagonal matrix multiplies coordinates:
+A diagonal matrix is its own transpose, and multiplying a vector by it multiplies each coordinate by the diagonal entry:
 \[
   \bar z = \diag(\phi'(z))\,\bar a = (\phi'(z_1)\bar a_1,\,\phi'(z_2)\bar a_2,\,\phi'(z_3)\bar a_3)
-  = \bar a\odot\phi'(z) .
+  = \bar a\odot\phi'(z),
 \]
-This is where the Hadamard product $\odot$ comes from: it is a product by a diagonal Jacobian,
-stored as a vector. For ReLU, $\bar z = \bar a\odot\bbone[z>0]$ lets the gradient through the active units and
-blocks it at the others; for the sigmoid, $\phi'(z) = a\odot(1 - a)$ is computed from the stored output.
+where $\odot$ is the product coordinate by coordinate, the \emph{Hadamard product}, and $\phi'(z)$ is the vector of the numbers $\phi'(z_i)$. So the Hadamard product is a product by a diagonal Jacobian,
+stored as a vector. For ReLU, $\bar z = \bar a\odot\bbone[z>0]$, where $\bbone[z>0]$ is the vector of the numbers $\bbone[z_i>0]$: the gradient passes through the active units ($z_i>0$) and
+is blocked at the others. For instance $\bar a = (3, -2)$ and $z = (0.5, -1)$ give $\bar z = (3, -2)\odot(1, 0) = (3, 0)$. For the sigmoid, $\phi'(z_i) = a_i(1 - a_i)$ is computed from the stored output $a$.
 
 \subsection{At the output}\label{backpropagation:sec:output}
 
 The backward pass starts from the gradient of the loss with respect to the output
 pre-activation, $\delta^{(L)} = \nabla_{z^{(L)}}\ell$. For the three most usual pairs of output unit and loss of \cref{ch:output-distributions}
-it takes the same form, prediction minus target:
+it takes the same form, prediction minus target. In this list $z = z^{(L)}$.
 \begin{itemize}
-  \item \textbf{identity output, squared error} $\ell = \frac12\norm{\hat y - y}^2$, $\hat y = z^{(L)}$: $\delta^{(L)} = \hat y - y$;
-  \item \textbf{sigmoid output, binary cross-entropy} $\ell = -y\log\hat y - (1 - y)\log(1 - \hat y)$, $\hat y = \sigma(z)$:
+  \item \textbf{Identity output, squared error} $\ell = \frac12\norm{\hat y - y}^2 = \frac12\sum_k(z_k - y_k)^2$, since $\hat y = z$. The partial derivatives are $z_k - y_k$, so $\delta^{(L)} = \hat y - y$.
+  \item \textbf{Sigmoid output, binary cross-entropy} $\ell = -y\log\hat y - (1 - y)\log(1 - \hat y)$, with one number $z$ and $\hat y = \sigma(z)$. The chain rule and $\sigma'(z) = \hat y(1 - \hat y)$ give
         \[
-          \frac{\partial\ell}{\partial z} = \Bigl(-\frac y{\hat y} + \frac{1 - y}{1 - \hat y}\Bigr)\hat y(1 - \hat y) = -y(1 - \hat y) + (1 - y)\hat y = \hat y - y ;
+          \frac{\partial\ell}{\partial z} = \Bigl(-\frac y{\hat y} + \frac{1 - y}{1 - \hat y}\Bigr)\hat y(1 - \hat y) = -y(1 - \hat y) + (1 - y)\hat y = \hat y - y .
         \]
-  \item \textbf{softmax output, cross-entropy} $\ell = -\sum_ky_k\log\hat y_k$, $\hat y = \softmax(z)$, $y$ one-hot or a
-        probability vector: $\delta^{(L)} = \hat y - y$ (\cref{ch:sigmoid-softmax}).
+  \item \textbf{Softmax output, cross-entropy} $\ell = -\sum_ky_k\log\hat y_k$, with $\hat y_k = e^{z_k}/\sum_je^{z_j}$, and $y$ one-hot or a
+        probability vector ($y_k\geq0$, $\sum_ky_k = 1$). Since $\log\hat y_k = z_k - \log\sum_je^{z_j}$, we have $\ell = -\sum_ky_kz_k + \log\sum_je^{z_j}$, and
+        \[
+          \frac{\partial\ell}{\partial z_k} = -y_k + \frac{e^{z_k}}{\sum_je^{z_j}} = \hat y_k - y_k,\qquad\text{so}\qquad\delta^{(L)} = \hat y - y .
+        \]
 \end{itemize}
 The factor $\hat y(1 - \hat y)$ of the sigmoid cancels against the derivative of the log: the gradient does
 not vanish when the output saturates on the wrong side, which is the reason for pairing
@@ -173,12 +190,49 @@ these output units with these losses (\cref{sigmoid-softmax:sec:mse}).
 
 \section{The algorithm}\label{backpropagation:sec:algorithm}
 
-Use the notation of \cref{feedforward-networks:def:mlp}: $a^{(0)} = x$, $z^{(l)} = W^{(l)}a^{(l-1)} + b^{(l)}$, $a^{(l)} = \phi(z^{(l)})$ for $l<L$,
-$\hat y = a^{(L)} = \psi(z^{(L)})$ with an output unit $\psi$, and a loss $\ell(\hat y, y)$. Define the \emph{error signals}
+It remains to put the three rules together. Use the notation of \cref{feedforward-networks:def:mlp}: $a^{(0)} = x$, $z^{(l)} = W^{(l)}a^{(l-1)} + b^{(l)}$, $a^{(l)} = \phi(z^{(l)})$ for $l<L$,
+$\hat y = a^{(L)} = \psi(z^{(L)})$ with an output unit $\psi$, and a loss $\ell(\hat y, y)$. The example $(x, y)$ is fixed, and the unknowns are the gradients for all $W^{(l)}$ and $b^{(l)}$. Every weight acts on the loss through a pre-activation.
+So we first compute the gradients for the pre-activations, called \emph{error signals},
 \[
-  \delta^{(l)} = \nabla_{z^{(l)}}\ell\in\R^{n_l},\qquad l = 1,\dots,L .
+  \delta^{(l)} = \nabla_{z^{(l)}}\ell\in\R^{n_l},\qquad l = 1,\dots,L,
 \]
+from the last layer to the first (\cref{backpropagation:fig:chain}), and then those for the weights.
 
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[>=Stealth, x=2.75cm, y=1cm, font=\small,
+  nd/.style={draw=bookaccent, thick, fill=bookaccent!10, rounded corners=2pt, minimum width=10mm, minimum height=7mm, inner sep=2pt},
+  pa/.style={draw=bookdef, thick, fill=bookdef!10, rounded corners=2pt, minimum width=14mm, minimum height=6mm, inner sep=2pt}]
+  \node[nd] (x) at (0,0) {$x$};
+  \node[nd] (z1) at (1,0) {$z^{(1)}$};
+  \node[nd] (a1) at (2,0) {$a^{(1)}$};
+  \node[nd] (z2) at (3,0) {$z^{(2)}$};
+  \node[nd] (y) at (4,0) {$\hat y$};
+  \node[nd] (l) at (5,0) {$\ell$};
+  \node[pa] (p1) at (1,1.7) {$W^{(1)}, b^{(1)}$};
+  \node[pa] (p2) at (3,1.7) {$W^{(2)}, b^{(2)}$};
+  \foreach \a/\b in {x/z1,z1/a1,a1/z2,z2/y,y/l} \draw[->, thick, bookaccent] (\a) -- (\b);
+  \draw[->, thick, bookdef] (p1) -- (z1);
+  \draw[->, thick, bookdef] (p2) -- (z2);
+  \node[font=\footnotesize, bookaccent] at (1.5,0.3) {$\phi$};
+  \node[font=\footnotesize, bookaccent] at (3.5,0.3) {$\psi$};
+  \node[bookpitfall] (d2) at (3,-1.5) {$\delta^{(2)}$};
+  \node[bookpitfall] (ab) at (2,-1.5) {$W^{(2)\top}\delta^{(2)}$};
+  \node[bookpitfall] (d1) at (1,-1.5) {$\delta^{(1)}$};
+  \draw[->, thick, dashed, bookpitfall] (l) |- (d2);
+  \draw[->, thick, dashed, bookpitfall] (d2) -- (ab);
+  \draw[->, thick, dashed, bookpitfall] (ab) -- (d1);
+  \draw[densely dotted, bookpitfall] (z2) -- (d2);
+  \draw[densely dotted, bookpitfall] (a1) -- (ab);
+  \draw[densely dotted, bookpitfall] (z1) -- (d1);
+  \node[font=\footnotesize, bookpitfall] at (1.42,-1.95) {$\odot\,\phi'(z^{(1)})$};
+\end{tikzpicture}
+\caption{A network with $L = 2$ layers. The forward pass (blue, solid) goes from the input to the loss; the parameters (green) enter at the pre-activations. The backward pass
+(red, dashed) computes, below each quantity, the gradient of the loss with respect to this quantity.}
+\label{backpropagation:fig:chain}
+\end{figure}
+
+\Needspace{17\baselineskip}
 \begin{theorem}[Backpropagation]\label{backpropagation:thm:backprop}
 Assume that $\ell(\cdot,y)$ is differentiable at $\hat y$, that $\psi$ is
 differentiable at $z^{(L)}$, and that $\phi$ is differentiable at every
@@ -194,14 +248,21 @@ and for $l = 1,\dots,L$,
 \end{theorem}
 
 \begin{proof}
-The loss is differentiable at $z^{(L)}$, as the composition of $\ell(\cdot,y)$ and $\psi$. Let $l<L$, and suppose that the loss is a
-differentiable function of $z^{(l+1)}$.
-The loss depends on $z^{(l)}$ only through $a^{(l)} = \phi(z^{(l)})$, and on $a^{(l)}$ only through
-$z^{(l+1)} = W^{(l+1)}a^{(l)} + b^{(l+1)}$. By \cref{backpropagation:sec:affine}, $\nabla_{a^{(l)}}\ell = W^{(l+1)\top}\delta^{(l+1)}$; by
-\cref{backpropagation:sec:activation}, $\delta^{(l)} = \nabla_{a^{(l)}}\ell\odot\phi'(z^{(l)})$, and the loss is a differentiable function of $z^{(l)}$, so that
-the argument can be repeated for $l - 1$, down to $l = 1$. The parameters $W^{(l)}, b^{(l)}$ influence the loss
-only through $z^{(l)} = W^{(l)}a^{(l-1)} + b^{(l)}$, with $a^{(l-1)}$ fixed; \cref{backpropagation:sec:affine} gives the last two
-formulas.
+\emph{Error signals,} by induction from $l = L$ down to $l = 1$. The loss is a differentiable function of $z^{(L)}$, as the composition of $\ell(\cdot,y)$ and $\psi$. Let $l<L$, and suppose that the loss is a
+differentiable function of $z^{(l+1)}$, with the gradient $\delta^{(l+1)}$.
+The vector $z^{(l)}$ acts on the loss only through $a^{(l)} = \phi(z^{(l)})$, and $a^{(l)}$ only through
+$z^{(l+1)} = W^{(l+1)}a^{(l)} + b^{(l+1)}$. The affine rule (\cref{backpropagation:sec:affine}), with $y = z^{(l+1)}$ and $h = a^{(l)}$, gives
+$\nabla_{a^{(l)}}\ell = W^{(l+1)\top}\delta^{(l+1)}$. The rule for activations
+(\cref{backpropagation:sec:activation}), with $a = a^{(l)}$ and $z = z^{(l)}$, gives
+\[
+  \delta^{(l)} = \nabla_{a^{(l)}}\ell\odot\phi'(z^{(l)}) = \bigl(W^{(l+1)\top}\delta^{(l+1)}\bigr)\odot\phi'(z^{(l)}) .
+\]
+Moreover the loss is a differentiable function of $z^{(l)}$, as a composition of differentiable functions, so that
+the argument can be repeated for $l - 1$.
+
+\emph{Parameters.} The parameters $W^{(l)}, b^{(l)}$ act on the loss
+only through $z^{(l)} = W^{(l)}a^{(l-1)} + b^{(l)}$, where $a^{(l-1)}$ does not depend on them. The affine rule with $y = z^{(l)}$, $\bar y = \delta^{(l)}$ and $h = a^{(l-1)}$ gives
+$\nabla_{W^{(l)}}\ell = \delta^{(l)}a^{(l-1)\top}$ and $\nabla_{b^{(l)}}\ell = \delta^{(l)}$.
 \end{proof}
 
 The proof uses only the fact that each quantity influences the loss through a single next
@@ -209,8 +270,8 @@ quantity; \cref{ch:computational-graphs} treats graphs where a value feeds sever
 ReLU is not differentiable at $0$: when a coordinate of $z^{(l)}$ is exactly
 $0$ the theorem does not apply, and software uses the convention
 $\phi'(0) = 0$ (the $\bbone[z>0]$ of \cref{backpropagation:sec:activation}). What it returns is then not always
-a derivative, even where the loss has one: the function $\mathrm{ReLU}(z) - \mathrm{ReLU}(-z)$ is equal to $z$, with derivative $1$ everywhere,
-and the convention gives $\phi'(0) + \phi'(0) = 0$ at $z = 0$.
+a derivative, even where the loss has one. For example, the function $\mathrm{ReLU}(z) - \mathrm{ReLU}(-z)$ is equal to $z$, with derivative $1$ everywhere;
+by the chain rule its derivative is $\phi'(z) + \phi'(-z)$ with $\phi = \mathrm{ReLU}$, and the convention gives $0 + 0 = 0$ at $z = 0$.
 
 \begin{algorithm}[ht]
 \caption{Backpropagation for one example}\label{backpropagation:alg:backprop}
@@ -228,9 +289,9 @@ and the convention gives $\phi'(0) + \phi'(0) = 0$ at $z = 0$.
 \end{algorithm}
 
 \paragraph{Cost.} The forward pass multiplies by each $W^{(l)}$ once, $\sum_ln_ln_{l-1}$ multiply-adds. The backward
-pass multiplies by each $W^{(l)\top}$ once and forms each outer product once: about twice the
-forward cost. Computing the same gradient by finite differences would need at least one forward
-pass per parameter. The price is memory: all the $z^{(l)}$ and $a^{(l)}$ of the forward pass are
+pass multiplies by each $W^{(l)\top}$, $l\geq2$, once and forms each outer product once: about twice the
+forward cost (\cref{backpropagation:exr:5}). Computing the same gradient by finite differences would need at least one forward
+pass per parameter: more than $100\,000$ of them for the network $784\to128\to64\to10$. The price is memory: all the $z^{(l)}$ and $a^{(l)}$ of the forward pass are
 stored for the backward pass.
 
 \section{A worked example}\label{backpropagation:sec:example}
@@ -245,22 +306,23 @@ output and the binary cross-entropy, on the example $x = (1,2)$, $y = 1$, with
 
 \paragraph{Forward pass.}
 \[
-  z^{(1)} = \begin{bmatrix} 1 & -1\\ 0.5 & 0.5\\ -1 & 0.5\end{bmatrix}(1,\,2) + (0,\,-0.5,\,0.5)
-  = (-1,\,1,\,0.5),\qquad
+  z^{(1)} = W^{(1)}x + b^{(1)} = (1 - 2,\ 0.5 + 1,\ -1 + 1) + (0,\,-0.5,\,0.5) = (-1,\,1,\,0.5),
+\]
+\[
   a^{(1)} = \mathrm{ReLU}(z^{(1)}) = (0,\,1,\,0.5),
 \]
 \[
   z^{(2)} = 1\cdot0 - 2\cdot1 + 0.5\cdot0.5 + 0.5 = -1.25,\quad\hat y = \sigma(-1.25) = 0.2227,\quad
   \ell = -\log\hat y = 1.5019 .
 \]
-The first hidden unit is off for this input.
+The first hidden unit is off for this input: $z^{(1)}_1<0$, so $a^{(1)}_1 = 0$.
 
 \paragraph{Backward pass.} Output: $\delta^{(2)} = \hat y - y = -0.7773$, so
 \[
   \nabla_{W^{(2)}}\ell = \delta^{(2)}a^{(1)\top} = -0.7773\begin{bmatrix}0 & 1 & 0.5\end{bmatrix} = \begin{bmatrix}0 & -0.7773 & -0.3886\end{bmatrix},\qquad
   \nabla_{b^{(2)}}\ell = -0.7773 .
 \]
-Hidden layer:
+Hidden layer, with $\phi'(z^{(1)}) = \bbone[z^{(1)}>0] = (0, 1, 1)$:
 \[
   \begin{aligned}
   W^{(2)\top}\delta^{(2)} &= -0.7773\,(1,\,-2,\,0.5) = (-0.7773,\,1.5546,\,-0.3886),\\
@@ -272,24 +334,55 @@ Hidden layer:
   = \begin{bmatrix}0 & 0\\ 1.5546 & 3.1092\\ -0.3886 & -0.7773\end{bmatrix},\qquad\nabla_{b^{(1)}}\ell = \delta^{(1)} .
 \]
 
-\paragraph{Reading the result.} The prediction $0.22$ is too low for the target $1$. The gradient
-for $W^{(2)}$ says: increase the weights from the active hidden units ($-\eta$ times a negative
-number), and leave the weight from the inactive unit alone. Unit $2$ has a negative outgoing
-weight, so the loss decreases if its activation decreases: its error signal is positive, and
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\footnotesize, x=3.4cm, y=1.2cm,
+  nd/.style={circle, draw=bookaccent, thick, fill=bookaccent!10, minimum size=8mm, inner sep=0pt},
+  off/.style={circle, draw=gray, thick, fill=gray!15, minimum size=8mm, inner sep=0pt}]
+  \node[nd] (x1) at (0,0.6) {$1$};
+  \node[nd] (x2) at (0,-0.6) {$2$};
+  \node[off] (h1) at (1,1.3) {$0$};
+  \node[nd] (h2) at (1,0) {$1$};
+  \node[nd] (h3) at (1,-1.3) {$0.5$};
+  \node[nd] (o) at (2,0) {$0.22$};
+  \foreach \a in {x1,x2} \foreach \b in {h1,h2,h3} \draw[->, gray] (\a) -- (\b);
+  \draw[->, gray] (h1) -- node[above, sloped, black] {$1$} (o);
+  \draw[->, gray] (h2) -- node[above, black] {$-2$} (o);
+  \draw[->, gray] (h3) -- node[below, sloped, black] {$0.5$} (o);
+  \node[left=1mm of x1] {$x_1$};
+  \node[left=1mm of x2] {$x_2$};
+  \node[bookpitfall, above=0.3mm of h1] {$\delta^{(1)}_1 = 0$};
+  \node[bookpitfall] at (1.31,-0.27) {$\delta^{(1)}_2 = 1.5546$};
+  \node[bookpitfall, below=0.3mm of h3] {$\delta^{(1)}_3 = -0.3886$};
+  \node[bookpitfall, right=1mm of o] {$\delta^{(2)} = \hat y - y = -0.7773$};
+\end{tikzpicture}
+\caption{The worked example. Inside the nodes: the input and the activations of the forward pass; the grey hidden unit is off. On the
+arrows to the output: the weights $W^{(2)}$. In red: the error signals of the backward pass. Each $\delta^{(1)}_j$ is
+$-0.7773$ times the outgoing weight of unit $j$, or $0$ for the unit that is off.}
+\label{backpropagation:fig:example}
+\end{figure}
+
+\paragraph{Reading the result} (\cref{backpropagation:fig:example}). The prediction $0.22$ is too low for the target $1$. The step $-\eta\nabla_{W^{(2)}}\ell$
+increases the weights that come from the active hidden units, because their partial derivatives are negative, and leaves the weight from the inactive unit alone. Unit $2$ has a negative outgoing
+weight, so the loss decreases if the activation of unit $2$ decreases: its error signal is positive, and
 the step decreases its incoming weights (both inputs are positive). The inactive unit $1$ receives no gradient at all.
 
 \paragraph{Check and step.} Central finite differences
-$(\ell(\theta + h e_k) - \ell(\theta - he_k))/(2h)$ with $h = 10^{-6}$ reproduce every entry to $10^{-9}$. One gradient step with
-$\eta = 0.5$ gives $\hat y = 0.8855$ and $\ell = 0.1216$.
+$(\ell(\theta + h e_k) - \ell(\theta - he_k))/(2h)$, where $\theta$ is the vector of the $13$ parameters and $e_k$ the $k$-th vector of the standard basis, reproduce every entry to $10^{-9}$ for $h = 10^{-6}$. One gradient step with
+$\eta = 0.5$ gives for instance $W^{(2)} = \begin{bmatrix}1&-1.6113&0.6943\end{bmatrix}$ and $b^{(2)} = 0.5 + 0.3886 = 0.8886$. With all the new parameters, $z^{(2)} = 2.0454$, $\hat y = 0.8855$ and $\ell = 0.1216$.
 
 \section{Mini-batches and the row convention}\label{backpropagation:sec:batch}
 
 For a mini-batch of $B$ examples, software stores the activations of layer $l$ in a matrix
 $A^{(l)}\in\R^{B\times n_l}$, one example per row, and computes $Z^{(l)} = A^{(l-1)}W^{(l)\top} + \mathbf 1b^{(l)\top}$ (\cref{feedforward-networks:rem:rows}). The
-loss is the mean $\ell = \frac1B\sum_i\ell_i$. Let $\Delta^{(l)} = \partial\ell/\partial Z^{(l)}\in\R^{B\times n_l}$; its row $i$ is $\frac1B\delta^{(l)\top}_i$, the
-error signal of example $i$ scaled by $\frac1B$, because row $i$ of $Z^{(l)}$ influences $\ell_i$ only (batch
-normalization, \cref{ch:normalization}, breaks this). Summing the single-example formulas over the
-batch:
+loss is the mean $\ell = \frac1B\sum_{i=1}^B\ell_i$ of the losses of the examples. Let $\Delta^{(l)}\in\R^{B\times n_l}$ be the matrix of the derivatives of $\ell$ with respect to the entries of $Z^{(l)}$. The $i$-th row of $Z^{(l)}$ influences $\ell_i$ only (batch
+normalization, \cref{ch:normalization}, breaks this), so the $i$-th row of $\Delta^{(l)}$ is $\frac1B\delta^{(l)\top}_i$, where $\delta^{(l)}_i$ is the error signal of example $i$.
+
+The formulas for a batch follow from those of one example. Drop the number $l$ of the layer, and let $a_i$ be the input of the layer for example $i$. For the weights, the gradients of the examples add up:
+\[
+  \bar W = \frac1B\sum_{i=1}^B\delta_ia_i^\top = \sum_{i=1}^B(\text{row $i$ of }\Delta)^\top(\text{row $i$ of }A) = \Delta^\top A .
+\]
+For the inputs, the $i$-th row of $\bar A$ is $\frac1B(W^\top\delta_i)^\top = \bigl(\frac1B\delta_i^\top\bigr)W$, that is row $i$ of $\Delta$ multiplied by $W$. For the biases, $\bar b = \frac1B\sum_i\delta_i$ is the sum of the rows of $\Delta$. In summary:
 
 \begin{center}
 \begin{tabular}{lll}
@@ -298,7 +391,7 @@ batch:
 \midrule
 forward & $z = Wa + b$ & $Z = AW^\top + \mathbf 1b^\top$ \\
 input gradient & $\bar a = W^\top\delta$ & $\bar A = \Delta W$ \\
-weight gradient & $\bar W = \delta a^\top$ & $\bar W = \Delta^\top A = \sum_i\Delta_{i:}^\top A_{i:}$ \\
+weight gradient & $\bar W = \delta a^\top$ & $\bar W = \Delta^\top A$ \\
 bias gradient & $\bar b = \delta$ & $\bar b = \Delta^\top\mathbf 1$ \\
 activation & $\delta = \bar a\odot\phi'(z)$ & $\Delta = \bar A\odot\phi'(Z)$ \\
 \bottomrule
@@ -306,8 +399,19 @@ activation & $\delta = \bar a\odot\phi'(z)$ & $\Delta = \bar A\odot\phi'(Z)$ \\
 \end{center}
 
 Shapes check every formula: $\Delta^\top A$ is $n_l\times n_{l-1}$, the shape of $W$. The batch gradient
-$\Delta^\top A$ is a sum of $B$ outer products (in the table, $\Delta_{i:}$ and $A_{i:}$ are the $i$-th rows of $\Delta$ and $A$), computed as one matrix product, which is what makes
+$\Delta^\top A$ is a sum of $B$ outer products computed as one matrix product, which is what makes
 mini-batches efficient on parallel hardware.
+
+\begin{example}[A mini-batch of two examples]\label{backpropagation:ex:batch}
+To the example $x_1 = (1, 2)$, $y_1 = 1$ of \cref{backpropagation:sec:example} add $x_2 = (2, 0)$, $y_2 = 0$, with the same parameters. The second forward pass gives $z^{(1)} = (2, 0.5, -1.5)$, $a^{(1)} = (2, 0.5, 0)$,
+$z^{(2)} = 2 - 1 + 0 + 0.5 = 1.5$, $\hat y = \sigma(1.5) = 0.8176$ and the error signal $\delta^{(2)} = 0.8176 - 0 = 0.8176$. For the output layer, one example per row,
+\[
+  A^{(1)} = \begin{bmatrix}0&1&0.5\\2&0.5&0\end{bmatrix},\quad
+  \Delta^{(2)} = \frac12\begin{bmatrix}-0.7773\\0.8176\end{bmatrix},\quad
+  \Delta^{(2)\top}A^{(1)} = \begin{bmatrix}0.818&-0.184&-0.194\end{bmatrix} .
+\]
+This is the mean of the gradients $\begin{bmatrix}0&-0.7773&-0.3886\end{bmatrix}$ and $\begin{bmatrix}1.6351&0.4088&0\end{bmatrix}$ of the two examples.
+\end{example}
 
 The script \texttt{code/backpropagation/main.py} of the repository trains
 a $2\to4\to1$ network on a two-class problem in the plane with these row
@@ -318,9 +422,15 @@ $\phi(z) = z$ for $z>0$ and $\phi(z) = 0.001\,z$ for $z\leq0$.
 
 \section{Checking gradients and common mistakes}\label{backpropagation:sec:pitfalls}
 
-\paragraph{Gradient checking.} Compare each computed partial derivative with
-$(\ell(\theta + he_k) - \ell(\theta - he_k))/(2h)$. Where the loss is smooth, by Taylor expansion the central difference has error $O(h^2)$, against
-$O(h)$ for the one-sided difference; rounding adds an error of order $10^{-16}\abs\ell/h$ in double precision, so $h$ must not be too small. Report the relative error
+\paragraph{Gradient checking.} A hand-written backward pass is easily wrong, and nothing in the program says so. The test is to compare each computed partial derivative with a difference quotient. Let $f(h) = \ell(\theta + he_k)$, so that the
+derivative we want is $f'(0)$. Where the loss is smooth, Taylor's formula gives $f(\pm h) = f(0)\pm hf'(0) + \frac{h^2}2f''(0) + O(h^3)$, hence
+\[
+  \frac{f(h) - f(0)}h = f'(0) + O(h),\qquad\frac{f(h) - f(-h)}{2h} = f'(0) + O(h^2) :
+\]
+in the central difference the terms in $h^2$ cancel. For the entry $\nabla_{W^{(2)}_{12}}\ell = -0.7773$ of the worked example and $h = 10^{-3}$, the errors are $8.7\times10^{-5}$ for the one-sided difference and
+$1.6\times10^{-8}$ for the central one. But $h$ must not be too small: in double precision the values of $\ell$ carry a rounding error of order $10^{-16}\abs\ell$, which becomes $10^{-16}\abs\ell/h$ after the division.
+
+Let $g$ be the computed derivative and $g_{\mathrm{num}}$ the central difference. Report the relative error
 $\abs{g - g_{\mathrm{num}}}/\max(\abs g, \abs{g_{\mathrm{num}}})$ (and $0$ when both are $0$); in double precision, with $h\approx10^{-5}$, values above $10^{-6}$ usually signal a
 bug. The test is unreliable when the perturbation changes the sign of the input of a ReLU, when both numbers are
 so small that rounding dominates, and in single
@@ -329,7 +439,7 @@ precision.
 \begin{pitfall}[A ReLU on the output]
 Take $x = (1,2,3)$, $W^{(1)} = \begin{bmatrix}1&0&-1\\0&1&1\end{bmatrix}$, $W^{(2)} = \begin{bmatrix}2 & -1\end{bmatrix}$, no biases, ReLU on both
 layers, squared error with target $5$. Then $z^{(1)} = (-2, 5)$, $a^{(1)} = (0,5)$, $z^{(2)} = -5$ and $\hat y = 0$. Since
-the output ReLU is off, $\delta^{(2)} = (\hat y - y)\cdot\bbone[z^{(2)}>0] = 0$, and \emph{all} gradients vanish, including the one
+the output ReLU is off, $\delta^{(2)} = (\hat y - y)\cdot\bbone[z^{(2)}>0] = -5\cdot0 = 0$, and \emph{all} gradients vanish, including the one
 for $W^{(2)}$: $\nabla_{W^{(2)}}\ell = \delta^{(2)}a^{(1)\top} = 0$. A frequent mistake is to use $\nabla_{\hat y}\ell = -5$ in place of $\delta^{(2)}$ in the
 weight gradient, which gives the wrong value $\begin{bmatrix}0&-25\end{bmatrix}$. The formula needs the gradient with
 respect to the \emph{pre}-activation. With these weights, nothing can be learned from this example; a ReLU
@@ -337,6 +447,7 @@ respect to the \emph{pre}-activation. With these weights, nothing can be learned
 (\cref{backpropagation:exr:4} redoes the example with a linear output).
 \end{pitfall}
 
+Three more mistakes are frequent.
 \begin{itemize}
   \item \textbf{Shapes.} An outer product $\delta a^\top$ written as $a\delta^\top$ has the transposed shape; in the
         row convention, $A^\top\Delta$ instead of $\Delta^\top A$.
@@ -370,13 +481,15 @@ differentiating $h(x,y,z) = (x^2 + yz)(\sin x + e^{yz})$ directly.
 
 \begin{exercise}\label{backpropagation:exr:2}
 Let $\ell(W) = \frac12\norm{Wh - t}^2$ with $W\in\R^{m\times n}$. Compute $\nabla_W\ell$ by expanding
-$\ell(W + E) - \ell(W)$ to first order in $E$ and writing the linear term as $\tr(G^\top E) = \sum_{jk}G_{jk}E_{jk}$.
+$\ell(W + E) - \ell(W)$ to first order in $E$ and writing the linear term as $\tr(G^\top E) = \sum_{jk}G_{jk}E_{jk}$ with a matrix $G$.
+\hint{put $r = Wh - t$ and expand $\norm{r + Eh}^2$.}
 \solutionlink{backpropagation:exr:2}
 \end{exercise}
 
 \begin{exercise}\label{backpropagation:exr:3}
 Redo the backward pass of \cref{backpropagation:sec:example} with tanh hidden units instead of ReLU
-(same weights). Which hidden unit now receives the largest error signal?
+(same weights and biases). Which hidden unit now receives the largest error signal?
+\hint{redo the forward pass from $a^{(1)}$ on; $\tanh'(z) = 1 - \tanh^2(z)$ is computed from $a^{(1)}$.}
 \solutionlink{backpropagation:exr:3}
 \end{exercise}
 
@@ -390,6 +503,7 @@ $\ell = \frac12(\hat y - 5)^2$ and all the gradients.
 For an MLP with widths $n_0,\dots,n_L$, count the multiplications of the forward pass, and of the
 backward pass of \cref{backpropagation:alg:backprop} (ignore the activation functions). What
 is the ratio when all widths are equal?
+\hint{count apart the products $W^{(l)\top}\delta^{(l)}$ and the outer products; is $W^{(1)\top}\delta^{(1)}$ needed?}
 \solutionlink{backpropagation:exr:5}
 \end{exercise}
 \end{notechapter}
